@@ -12,7 +12,7 @@ git add -A; git -c user.name=t -c user.email=t@t commit -qm init
 "$CT" config set branch_prefix "feat/" --project "$T/base" >/dev/null
 [ -f cowtree.toml ] || fail project-config
 git add cowtree.toml; git -c user.name=t -c user.email=t@t commit -qm config
-free() { df -k "$T" | tail -1 | awk '{print $4}'; }
+free() { [ "$(uname)" = Darwin ] || sync; df -k "$T" | tail -1 | awk '{print $4}'; } # btrfs reports freed space only after a commit
 # df is shared with every other process on the machine, so disk-cost assertions get three tries
 try=0
 while :; do
@@ -31,7 +31,7 @@ grep -qF "base      $T/base" <<<"$("$CT" status "$W")" || fail status
 [ "$(git config --get branch.feat/topic.cowtree)" = "$W" ] || fail git-link
 [ "$("$CT" which feat/topic "$T/base")" = "$W" ] || fail which
 grep -qF "feat/topic" <<<"$("$CT" branches "$T/base")" || fail branches
-echo change >> "$W/a.txt"; dd if=/dev/urandom of="$W/blob.bin" bs=1m count=1 conv=notrunc status=none
+echo change >> "$W/a.txt"; dd if=/dev/urandom of="$W/blob.bin" bs=1048576 count=1 conv=notrunc status=none
 [ "$(cat a.txt)" = hello ] || fail base-changed
 cmp -s "$W/blob.bin" blob.bin && fail blob-shared
 [ "$(git -C "$W" status --porcelain | wc -l | tr -d ' ')" = 2 ] || fail status-count
