@@ -28,7 +28,7 @@ $ cowtree add ~/code/myapp payments-retry
 /Users/me/code/wt/myapp-payments-retry
 $ cowtree ls ~/code/myapp
 /Users/me/code/myapp  (base)
-/Users/me/code/wt/myapp-payments-retry  [payments-retry]  logical 704.3MB  owned 8.0KB  base /Users/me/code/myapp
+/Users/me/code/wt/myapp-payments-retry  [payments-retry]  real 8.0KB  shown 704.3MB  base /Users/me/code/myapp
 ```
 
 ## Install
@@ -73,12 +73,14 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | Command | What it does |
 |---|---|
 | `cowtree add <base> <topic> [--from <ref>] [--branch <name>] [--dest <path>] [--exclude <dir>]... [--also <path>]...` | Create a worktree of `<base>` at `<wt_root>/<repo>-<topic>` on branch `<topic>` (existing branch reused, new one cut from `--from`, default: the base's current branch). Clones every file and ignored dir except `--exclude`d ones, plus any `--also` path from outside the checkout. Records `branch.<name>.cowtree = <path>` in the repo's git config. Prints the path. |
+| `cowtree add <base> <topic> --only <path>...` | Light worktree for a small change: checks out just those tracked files or directories (git sparse-checkout) and no build directories, so the folder is as small as it looks. Commit, push and PR work as usual. |
+| `cowtree widen <worktree> <path>... \| --all` | Add paths to a light worktree, or turn it into a full copy-on-write one with `--all`. |
 | `cowtree rm <worktree> [--force]` | Remove the worktree and its git link; delete its branch if already merged into `main_branch`, keep it otherwise. |
 | `cowtree adopt <worktree>` | Take over an existing plain `git worktree`: write `.cowtree.toml`, record the branch link in git config, dedupe. |
 | `cowtree sweep [<base>] \| --all [--dry-run]` | Remove every worktree whose tree is completely clean (untracked files included) and whose branch is merged into `main_branch` (local or `origin/`), or whose GitHub PR is merged (squash or rebase) with the same head commit (needs `gh`). Anything else is listed and kept. |
 | `cowtree branches [<base>]` | Every local branch of the base and the worktree it is checked out in (`(base)`, a path, or `-`). Flags a branch whose git-config link disagrees with reality. |
 | `cowtree which <branch> [<base>]` | Print the worktree path for a branch. |
-| `cowtree ls [<base>] \| --all` | Worktrees of one base, or every cowtree worktree under `wt_root`, with branch, logical size and bytes actually owned. |
+| `cowtree ls [<base>] \| --all` | Worktrees of one base, or every cowtree worktree under `wt_root`, with branch, `real` size (what deleting it would free; on APFS read from the filesystem) and `shown` size (what Finder and `du` report, which counts shared blocks in every copy). |
 | `cowtree status [<worktree>]` | Base, branch, ahead/behind the base, uncommitted changes, owned bytes. |
 | `cowtree diff [<worktree>] [git-diff args]` | Diff of the worktree (committed + uncommitted) against the base's HEAD. |
 | `cowtree clear <worktree> [--dry-run] [--untracked]` | Reset a worktree's build files: every git-ignored path (`node_modules`, build dirs, caches, `.env` copies) is removed and re-cloned copy-on-write from the base, so it matches the base again and the blocks it owned are freed. Ignored paths the base does not have are removed; ignored paths only the base has are cloned in. Tracked files and their uncommitted edits are never touched. Untracked files that are not ignored may be new source, so they are listed and kept unless `--untracked` is given. Refuses to run on the base checkout. `--dry-run` prints the plan and the space it would free. Alias: `reset`. |
@@ -101,6 +103,7 @@ Most specific wins: flags › `COWTREE_<KEY>` environment variables (`COWTREE_WT
 | `branch_prefix` | empty | Prepended to `<topic>` for the branch name, e.g. `feat/`. |
 | `editor` | `code` | Used by `code` and `workspace --open`. |
 | `main_branch` | auto | Merge target for `sweep` and `rm` (`origin/HEAD`, else `main`, else `master`). |
+| `ticket` | off | Regex such as `"[A-Z]+-[0-9]+"`. When set, a topic must start with a ticket (`ABC-12-login`), the directory becomes `<ticket>-<repo>-<topic>`, and `add` refuses a second worktree for the same ticket and repo and prints the path of the first. |
 | `exclude` | `[]` | Directory names never cloned into a worktree, e.g. `["build", ".dart_tool"]`. |
 
 `~/.config/cowtree/config.toml` is yours; `cowtree.toml` is committed with the project so every session and

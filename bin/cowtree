@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cowtree — copy-on-write git worktrees (APFS clonefile). See README.md for every command.
 set -euo pipefail
-VERSION=0.5.0
+VERSION=0.6.0
 HERE=$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")/.." && pwd)
 [ -d "$HERE/lib" ] || HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GLOBAL_CFG="${COWTREE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cowtree/config.toml}"
@@ -13,6 +13,8 @@ usage() {
 cowtree $VERSION — copy-on-write git worktrees for parallel AI sessions and humans
 
   cowtree add <base> <topic> [--from <ref>] [--branch <name>] [--dest <path>] [--exclude <dir>]... [--also <path>]...
+  cowtree add <base> <topic> --only <path>...   # light: just these tracked files or dirs, no build dirs
+  cowtree widen <worktree> <path>... | --all    # add paths to a light worktree, or make it a full one
   cowtree rm <worktree> [--force]
   cowtree adopt <worktree>                      # link + dedupe an existing plain git worktree
   cowtree sweep [<base>] | --all [--dry-run]    # remove worktrees whose branch is merged and tree is clean
@@ -32,7 +34,8 @@ cowtree $VERSION — copy-on-write git worktrees for parallel AI sessions and hu
 
 Config precedence: flags > COWTREE_<KEY> env > <worktree>/$WT_CFG > <base>/$PROJECT_CFG > $GLOBAL_CFG > defaults.
 Keys: wt_root (default ~/dev/wt), layout (central|sibling|inside), branch_prefix, editor (code), exclude (dirs never cloned),
-      main_branch (merge target for sweep/rm; default: origin HEAD, else main).
+      main_branch (merge target for sweep/rm; default: origin HEAD, else main),
+      ticket (regex, e.g. [A-Z]+-[0-9]+): topic must start with a ticket, one worktree per ticket and repo, dir is <ticket>-<repo>-<topic>.
 The branch<->worktree link is also stored in git: \`git config --get-regexp 'branch\..*\.cowtree'\` in the base.
 USAGE
   exit 1
@@ -118,9 +121,30 @@ clone_tree() { # clone_tree <src> <dst> cow|copy <excluded names...>
   done
 }
 
+ticket_worktree() { # ticket_worktree <base> <ticket> -> path of the worktree whose branch or dir carries the ticket
+  git -C "$1" worktree list --porcelain | awk -v t="$2" '
+    function has(v,  i,c) { i=index(v,t); if (!i) return 0; c=substr(v,i+length(t),1); return c !~ /[0-9]/ }
+    /^worktree /{n++; w=substr($0,10); d=w; sub(".*/","",d); hit=(n>1 && has(d)); if (hit) {print w; exit}}
+    /^branch /{b=$2; sub("refs/heads/","",b); if (n>1 && has(b)) {print w; exit}}'
+}
+
+cmd_widen() { # add tracked paths to a light worktree, or turn it into a full one
+  [ $# -ge 2 ] || usage
+  local wt base; wt=$(cd "$1" && git rev-parse --show-toplevel); shift; base=$(wt_base "$wt")
+  [ "$(cfg_get "$wt/$WT_CFG" mode)" = light ] || die "$wt is not a light worktree"
+  if [ "$1" = --all ]; then
+    git -C "$wt" sparse-checkout disable
+    cfg_set "$wt/$WT_CFG" mode "$(backend "$base" "$wt")"
+    cmd_clear "$wt" >/dev/null
+    cmd_dedupe "$wt"
+  else
+    git -C "$wt" sparse-checkout add "${@/#//}"
+  fi
+}
+
 cmd_add() {
   [ $# -ge 2 ] || usage
-  local base topic ref="" branch="" dest="" excl=() also=()
+  local base topic ref="" branch="" dest="" excl=() also=() only=()
   base=$(cd "$1" && pwd -P); topic=$2; shift 2
   while [ $# -gt 0 ]; do
     case $1 in
@@ -128,22 +152,31 @@ cmd_add() {
       --branch) branch=$2; shift 2 ;;
       --dest) dest=$2; shift 2 ;;
       --exclude) excl+=("$2"); shift 2 ;;
+      --only) shift; while [ $# -gt 0 ] && [ "${1#--}" = "$1" ]; do only+=("$1"); shift; done; [ ${#only[@]} -gt 0 ] || die "--only needs at least one path" ;;
       --also) also+=("$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"); shift 2 ;;
       *) usage ;;
     esac
   done
   git -C "$base" rev-parse --is-inside-work-tree >/dev/null 2>&1 || die "$base is not a git checkout"
-  [ -z "$(git -C "$base" status --porcelain --untracked-files=no)" ] || die "$base has uncommitted changes; commit or stash them first"
-  local repo wt_root layout prefix
-  repo=$(basename "$base")
+  [ ${#only[@]} -gt 0 ] || [ -z "$(git -C "$base" status --porcelain --untracked-files=no)" ] || die "$base has uncommitted changes; commit or stash them first"
+  local repo wt_root layout prefix ticket_re ticket="" name
+  repo=$(basename "$base"); name="$repo-$topic"
+  ticket_re=$(resolve ticket "" "$base")
+  if [ -n "$ticket_re" ]; then
+    ticket=$(grep -oE "^($ticket_re)" <<<"$topic" || true)
+    [ -n "$ticket" ] || die "topic must start with a ticket ($ticket_re), e.g. ABC-12-short-topic"
+    local same; same=$(ticket_worktree "$base" "$ticket")
+    [ -z "$same" ] || die "$ticket already has a worktree for $repo: $same"
+    name="$ticket-$repo${topic#"$ticket"}"
+  fi
   wt_root=$(resolve wt_root "$HOME/dev/wt" "$base")
   layout=$(resolve layout central "$base")
   prefix=$(resolve branch_prefix "" "$base")
   while read -r e; do [ -n "$e" ] && excl+=("$e"); done < <(cfg_get_list "$base/$PROJECT_CFG" exclude; cfg_get_list "$GLOBAL_CFG" exclude)
   if [ -z "$dest" ]; then
     case $layout in
-      central) dest="$wt_root/$repo-$topic" ;;
-      sibling) dest="$(dirname "$base")/$repo-$topic" ;;
+      central) dest="$wt_root/$name" ;;
+      sibling) dest="$(dirname "$base")/$name" ;;
       inside)  dest="$base/.cowtree/wt/$topic" ;;
       *) die "unknown layout $layout" ;;
     esac
@@ -161,6 +194,14 @@ cmd_add() {
   else
     git -C "$base" worktree add --no-checkout -b "$branch" "$dest" "$ref"
   fi
+  if [ ${#only[@]} -gt 0 ]; then
+    mode=light
+    git -C "$dest" sparse-checkout set --no-cone "${only[@]/#//}"
+    git -C "$dest" read-tree -mu HEAD
+    if [ -z "$(git -C "$dest" ls-files -t | grep -m1 '^H' || true)" ]; then
+      git -C "$base" worktree remove --force "$dest"; die "--only matches no file in $ref: ${only[*]}"
+    fi
+  else
   clone_tree "$base" "$dest" "$mode" "${excl[@]+"${excl[@]}"}"
   local extra; for extra in "${also[@]+"${also[@]}"}"; do [ -e "$extra" ] && cp_tree "$mode" "$extra" "$dest"; done
   # populate the index without touching the clones, then rewrite only files that differ from the ref
@@ -168,6 +209,7 @@ cmd_add() {
   git -C "$dest" update-index -q --refresh || true
   git -C "$dest" diff --name-only -z | xargs -0 -r git -C "$dest" checkout -q --
   (cd "$dest" && git ls-files --others --exclude-standard -z | xargs -0 -r rm -f)
+  fi
   local common; common=$(git -C "$dest" rev-parse --path-format=absolute --git-common-dir)
   grep -qx "$WT_CFG" "$common/info/exclude" 2>/dev/null || echo "$WT_CFG" >> "$common/info/exclude"
   cat > "$dest/$WT_CFG" <<TOML
@@ -202,27 +244,8 @@ cmd_rm() {
   fi
 }
 
-owned_bytes() { # files whose size+mtime differ from the base path (clones keep both)
-  python3 - "$1" "$2" <<'PY'
-import os, sys
-root, base = sys.argv[1], sys.argv[2]
-total = 0
-for d, dirs, files in os.walk(root):
-    if '.git' in dirs: dirs.remove('.git')
-    rel = os.path.relpath(d, root)
-    for f in files:
-        p = os.path.join(d, f)
-        try: st = os.lstat(p)
-        except OSError: continue
-        if not os.path.isfile(p) or os.path.islink(p): continue
-        bp = os.path.join(base, f) if rel == '.' else os.path.join(base, rel, f)
-        try:
-            bst = os.lstat(bp)
-            if bst.st_size == st.st_size and bst.st_mtime_ns == st.st_mtime_ns: continue
-        except OSError: pass
-        total += st.st_blocks * 512
-print(total)
-PY
+owned_bytes() { # bytes only this worktree holds
+  python3 "$HERE/lib/owned.py" "$1" "$2" | cut -d' ' -f2
 }
 
 all_worktrees() { # every cowtree worktree under wt_root (by .cowtree.toml) plus git-registered ones for <base>
@@ -240,11 +263,10 @@ cmd_ls() {
   [ "$base" = --all ] || { base=$(cd "$base" && pwd -P); echo "$base  (base)"; }
   all_worktrees "$base" | while read -r wt; do
     [ -d "$wt" ] || continue
-    local main logical physical
+    local main shown owned
     main=$(wt_base "$wt")
-    logical=$(du -sk "$wt" 2>/dev/null | cut -f1); logical=$((logical*1024))
-    physical=$(owned_bytes "$wt" "$main")
-    printf "%s  [%s]  logical %s  owned %s  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$(human "$logical")" "$(human "$physical")" "$main"
+    read -r shown owned < <(python3 "$HERE/lib/owned.py" "$wt" "$main")
+    printf "%s  [%s]  real %s  shown %s  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$(human "$owned")" "$(human "$shown")" "$main"
   done
 }
 
@@ -277,31 +299,8 @@ cmd_dedupe() {
   done
 }
 
-owned_paths() { # owned_paths <wt> <base> <relpath>... -> bytes owned under those paths (size+mtime differ from base, or not in base)
-  python3 - "$@" <<'PY'
-import os, sys
-wt, base, rels = sys.argv[1], sys.argv[2], sys.argv[3:]
-def owned(p, bp):
-    try: st = os.lstat(p)
-    except OSError: return 0
-    if os.path.islink(p) or not os.path.isfile(p): return 0
-    try:
-        b = os.lstat(bp)
-        if b.st_size == st.st_size and b.st_mtime_ns == st.st_mtime_ns: return 0
-    except OSError: pass
-    return st.st_blocks * 512
-total = 0
-for r in rels:
-    p, bp = os.path.join(wt, r), os.path.join(base, r)
-    if os.path.isdir(p) and not os.path.islink(p):
-        for d, _, files in os.walk(p):
-            rel = os.path.relpath(d, p)
-            for f in files:
-                total += owned(os.path.join(d, f), os.path.join(bp, f) if rel == '.' else os.path.join(bp, rel, f))
-    else:
-        total += owned(p, bp)
-print(total)
-PY
+owned_paths() { # owned_paths <wt> <base> <relpath>... -> bytes only this worktree holds under those paths
+  python3 "$HERE/lib/owned.py" "$@" | cut -d' ' -f2
 }
 
 cmd_clear() { # throw away a worktree's git-ignored files and re-clone them from the base; tracked files are never touched
@@ -311,6 +310,7 @@ cmd_clear() { # throw away a worktree's git-ignored files and re-clone them from
   for a in "$@"; do case $a in --dry-run) dry=1 ;; --untracked) untracked=1 ;; *) usage ;; esac; done
   base=$(wt_base "$wt")
   [ "$wt" != "$base" ] || die "$wt is the base checkout; clear only resets worktrees"
+  [ "$(cfg_get "$wt/$WT_CFG" mode)" != light ] || die "$wt is a light worktree, it has no build files to reset"
   local mode excl=() p rel
   mode=$(backend "$base" "$wt")
   [ "$mode" = copy ] && echo "cowtree: no clonefile/reflink here (filesystem or different volume); re-cloned files are full copies" >&2
@@ -442,6 +442,7 @@ cmd_init() {
 # layout = "central"            # central | sibling | inside
 # branch_prefix = ""            # e.g. "feat/"
 # exclude = ["build", ".dart_tool"]   # dirs never cloned into a worktree
+# ticket = "[A-Z]+-[0-9]+"      # topics start with a ticket; one worktree per ticket and repo
 TOML
   echo "$base/$PROJECT_CFG"
 }
@@ -467,13 +468,14 @@ cmd_config() {
   printf "%-14s %s\n" branch_prefix "$(resolve branch_prefix "" "$base" "$wt")"
   printf "%-14s %s\n" editor "$(resolve editor code "$base" "$wt")"
   printf "%-14s %s\n" main_branch "$(resolve main_branch "(auto)" "$base" "$wt")"
+  printf "%-14s %s\n" ticket "$(resolve ticket "(off)" "$base" "$wt")"
   printf "%-14s %s\n" exclude "$( { cfg_get_list "$base/$PROJECT_CFG" exclude; cfg_get_list "$GLOBAL_CFG" exclude; } 2>/dev/null | tr '\n' ' ')"
 }
 
 AGENT_SNIPPET='## cowtree (git worktrees)
 This repository uses cowtree for worktrees. One task = one worktree = one branch; the base checkout stays on its
 main branch and is never edited directly. Start work with `cowtree add <base> <topic>` and work inside the printed
-path; `cowtree which <branch> <base>` / `cowtree branches <base>` show where a branch is checked out; after the PR
+path; for a small change add `--only <file or dir>...` to get just those files; `cowtree which <branch> <base>` / `cowtree branches <base>` show where a branch is checked out; after the PR
 merges run `cowtree rm <worktree>`. Never run plain `git worktree add`. Full reference: `cowtree --help`.'
 
 append_snippet() { # append_snippet <file>
@@ -520,6 +522,7 @@ case ${1:-} in
   adopt) shift; cmd_adopt "$@" ;;
   sweep) shift; cmd_sweep "$@" ;;
   branches) shift; cmd_branches "$@" ;;
+  widen) shift; cmd_widen "$@" ;;
   which) shift; cmd_which "$@" ;;
   ls) shift; cmd_ls "$@" ;;
   status) shift; cmd_status "$@" ;;

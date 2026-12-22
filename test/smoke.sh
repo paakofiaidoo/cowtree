@@ -79,4 +79,26 @@ git -C "$W" checkout -q -- a.txt
 grep -q "kept branch feat/topic" <<<"$("$CT" rm "$W")" || fail rm-kept
 [ ! -e "$W" ] || fail rm
 [ -z "$(git config --get branch.feat/topic.cowtree)" ] || fail rm-unlink
+# light worktree: only the named paths, no build dir; widen adds paths, --all makes it full
+mkdir -p src docs; echo s > src/s.txt; echo d > docs/d.txt; git add src docs; git -c user.name=t -c user.email=t@t commit -qm more
+L=$("$CT" add "$T/base" small --only src/s.txt | tail -1)
+[ "$(cd "$L" && find . -type f ! -name .git ! -name .cowtree.toml | sort | tr '\n' ' ')" = "./src/s.txt " ] || fail "light: $(ls -R "$L")"
+[ -z "$(git -C "$L" status --porcelain)" ] || fail light-dirty
+"$CT" clear "$L" >/dev/null 2>&1 && fail light-clear
+echo edit >> "$L/src/s.txt"; git -C "$L" -c user.name=t -c user.email=t@t commit -qam light
+[ "$(git -C "$L" show --stat --format= | grep -c '|')" = 1 ] || fail light-commit
+"$CT" widen "$L" docs; [ -f "$L/docs/d.txt" ] && [ ! -e "$L/blob.bin" ] || fail widen
+"$CT" widen "$L" --all >/dev/null; [ -f "$L/blob.bin" ] && [ -f "$L/build/out" ] || fail widen-all
+grep -q edit "$L/src/s.txt" || fail widen-kept-edit
+"$CT" rm "$L" >/dev/null
+"$CT" add "$T/base" nothing --only no/such/file >/dev/null 2>&1 && fail only-nomatch
+[ ! -e "$T/wt/base-nothing" ] || fail only-nomatch-left
+# ticket: required, first in the dir name, one worktree per ticket
+export COWTREE_TICKET='[A-Z]+-[0-9]+'
+"$CT" add "$T/base" noticket >/dev/null 2>&1 && fail ticket-required
+K=$("$CT" add "$T/base" ABC-1-pay --only src | tail -1); [ "$K" = "$T/wt/ABC-1-base-pay" ] || fail "ticket-name $K"
+out=$("$CT" add "$T/base" ABC-1-pay-again 2>&1) && fail ticket-dup
+grep -qF "$K" <<<"$out" || fail "ticket-dup-path: $out"
+K2=$("$CT" add "$T/base" ABC-12-other --only src | tail -1); [ -d "$K2" ] || fail ticket-prefix
+unset COWTREE_TICKET
 echo "PASS clone cost ${delta}KB for $(du -sk . | cut -f1)KB checkout, dedupe freed $((q-p))KB"
