@@ -43,6 +43,13 @@ seen boss 400; step; has "$(as opu switch)" "on" on
 no "being pinged" as opu takeover
 as M whoami >/dev/null; step; [ -z "$(sql "select value from settings where key='switch'")" ] || fail "an answer does not stop the switch"
 
+# what was there before the last sign of life of the master does not ping it again; news does
+u=$(as M task boss "own work" | grep -oE '[0-9]+' | head -1); as M done "$u" "proof" >/dev/null
+seen boss 400; for a in son opu old; do seen "$a" 500; done; step
+[ -z "$(sql "select value from settings where key='switch'")" ] || fail "pinged again for nothing new"
+seen opu 10; step; [ -n "$(sql "select value from settings where key='switch'")" ] || fail "no ping for an agent with nothing to do"
+as M whoami >/dev/null; step; for a in son opu old; do as "$a" whoami >/dev/null; done
+
 # the background wait of a stopped session is no sign of life, and neither is a usage limit message
 seen boss 400; ( as M inbox --wait 3 --peek >/dev/null & ); sleep 0.6; seen boss 400; sleep 1.5
 [ "$(sql "select seen<unixepoch()-300 from agents where name='boss'")" = 1 ] || fail "waiting counts as a sign"; sleep 1.5

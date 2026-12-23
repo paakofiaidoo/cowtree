@@ -202,12 +202,12 @@ def candidates(db, old, tried):
     return [x[-1] for x in sorted(out)]
 
 
-def needed(db, name):
-    """Somebody waits for the master: a message it has not read, an open question, work to check, or an agent with nothing to do."""
+def needed(db, name, last):
+    """Somebody waits for the master: a message it has not read, an open question, or, since its last sign of life, work to check or an agent with nothing to do."""
     return db.execute("""select 1 where exists(select 1 from messages m where recipient=:n and sender<>'system' and (ask=1 and closed=0 or not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)))
-      or exists(select 1 from tasks where status='done')
-      or exists(select 1 from agents a where a.status='active' and a.role<>'master' and a.seen>:t and not exists(select 1 from tasks t where t.agent=a.name and t.status<>'accepted'))""",
-                      {"n": name, "t": time.time() - NEAR}).fetchone() is not None
+      or exists(select 1 from tasks t join task_log l on l.task=t.id where t.status='done' and t.agent<>:n and l.actor=t.agent and l.at>:last)
+      or exists(select 1 from agents a where a.status='active' and a.role<>'master' and a.seen>:last and not exists(select 1 from tasks t where t.agent=a.name and t.status<>'accepted'))""",
+                      {"n": name, "last": last}).fetchone() is not None
 
 
 def due(db):
@@ -220,7 +220,7 @@ def due(db):
         return (now, m, s) if s["offer"] != "all" and now - s["at"] >= (OFFER if s["offer"] else GAP) else None
     if (m["seen"] or 0) > now - SILENT: return None
     t, _, busy = life(m)
-    if t > now - (BUSY if busy else SILENT) or not needed(db, m["name"]) or not candidates(db, m["name"], []): return None
+    if t > now - (BUSY if busy else SILENT) or not needed(db, m["name"], t) or not candidates(db, m["name"], []): return None
     return now, m, s
 
 
