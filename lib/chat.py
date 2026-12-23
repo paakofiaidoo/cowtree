@@ -1032,9 +1032,10 @@ def cmd_done(a):
     db = connect()
     with write(db):
         who, t = worker(db), get_task(db, a.id)
+        if not t["agent"]: raise Refused("nobody has task %d; take it first: cowtree chat claim %d" % (a.id, a.id))
         if who["name"] != t["agent"]: raise Refused("only %s says that task %d is done" % (t["agent"], a.id))
         if t["status"] not in ("open", "back"): raise Refused("task %d is %s already" % (a.id, t["status"]))
-        db.execute("update tasks set status='done' where id=?", (a.id,))
+        db.execute("update tasks set status='done', stage='' where id=?", (a.id,))
         log_task(db, a.id, who["name"], "done, proof", proof)
         g = db.execute("select name from agents where name=? and status='active' and role<>'agent' and name<>?", (t["giver"], who["name"])).fetchone() \
             or db.execute("select name from agents where status='active' and role<>'agent' and name<>? order by role<>'master'", (who["name"],)).fetchone()
@@ -1072,7 +1073,8 @@ def cmd_card(a):
     db = connect()
     with write(db):
         who, t = worker(db), get_task(db, a.id)
-        if who["name"] not in (t["agent"], t["giver"]) and who["role"] == "agent": raise Refused("task %d is not yours" % a.id)
+        tester = t["status"] == "done" and a.stage in board.TEST  # any agent may take finished work to test it
+        if who["name"] not in (t["agent"], t["giver"]) and who["role"] == "agent" and not (tester and [a.title, a.product, a.link, a.percent, a.urgent] == [None] * 5): raise Refused("task %d is not yours" % a.id)
         new = {k: short(clean(v), n) for k, v, n in (("title", a.title, 90), ("product", a.product, 30)) if v is not None}
         if a.link is not None:
             if a.link and not re.fullmatch(r"https://[^\s\"<>]{1,300}", a.link): raise Refused("a link starts with https://")
@@ -1083,7 +1085,7 @@ def cmd_card(a):
         if a.urgent: new["urgent"] = "1" if a.urgent == "yes" else ""
         if a.stage:
             if a.stage == "done": raise Refused("say it with proof: cowtree chat done %d \"...\"; somebody else accepts it" % a.id)
-            if t["status"] not in ("open", "back"): raise Refused("task %d is %s; its column follows from that" % (a.id, t["status"]))
+            if t["status"] not in ("open", "back") and not tester: raise Refused("task %d is %s; its column follows from that" % (a.id, t["status"]))
             new["stage"] = a.stage
             log_task(db, a.id, who["name"], "moved to " + board.STAGES[a.stage], "on the board")
         if not new: raise Refused("nothing to change; see cowtree chat card --help")
@@ -1354,7 +1356,7 @@ def parser():
     x = c("progress", cmd_progress, "note what is done and what is next, so that another can go on"); x.add_argument("id", type=int); text(x)
     x = c("done", cmd_done, "say your task is done, with proof"); x.add_argument("id", type=int); text(x)
     x = c("card", cmd_card, "how your task looks on the board: its column, a short title, product, link, percent"); x.add_argument("id", type=int)
-    x.add_argument("--stage", choices=("backlog", "todo", "mocking", "approval", "questions", "progress", "testing", "blocked")); x.add_argument("--title"); x.add_argument("--product")
+    x.add_argument("--stage", choices=("backlog", "todo", "mocking", "approval", "questions", "progress", "needtest", "testing", "blocked")); x.add_argument("--title"); x.add_argument("--product")
     x.add_argument("--link", help="a pull request or a ticket, https://..."); x.add_argument("--percent", type=int); x.add_argument("--urgent", choices=("yes", "no"))
     x = c("accept", cmd_accept, "master, lead: the work is good; say what you checked"); x.add_argument("id", type=int); text(x)
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")

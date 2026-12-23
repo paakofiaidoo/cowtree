@@ -4,17 +4,18 @@ import json, os, re, shutil, subprocess, threading, time
 import chat
 
 STAGES = {"backlog": "Backlog", "todo": "To do", "mocking": "Mocking", "approval": "Needs approval", "questions": "Questions",
-          "progress": "In progress", "testing": "Testing", "blocked": "Blocked", "done": "Done"}
+          "progress": "In progress", "needtest": "Needs testing", "testing": "Testing", "blocked": "Blocked", "done": "Done"}
+TEST = ("needtest", "testing")
 KEEP = 60
 
 
 # --- the board ---
 
 def stage_of(t, log):
-    """The column of a task. The status decides when it is stricter: finished work is tested until somebody accepts it."""
+    """The column of a task. The status decides when it is stricter: finished work needs a test until somebody accepts it."""
     if t["status"] == "accepted": return "done"
-    if t["status"] == "done": return "testing"
-    if t["status"] == "back" and t["stage"] in ("", "testing"): return "progress"
+    if t["status"] == "done": return "testing" if t["stage"] == "testing" else "needtest"
+    if t["status"] == "back" and t["stage"] in ("", "needtest", "testing"): return "progress"
     if t["stage"] in STAGES: return t["stage"]
     return "progress" if t["agent"] and any(l["what"] in ("progress", "claimed") for l in log) else "todo"
 
@@ -47,8 +48,8 @@ def move(db, i, stage, before=None):
                 if t["agent"]: chat.post(db, "user", t["agent"], "Task %d is accepted: the person moved it to Done" % i)
         else:
             if t["status"] == "accepted": chat.undo_points(db, t, "The person opened it again", "user")
-            db.execute("update tasks set status=?, stage=? where id=?", ("open" if t["status"] in ("done", "accepted") else t["status"], stage, i))
-            if t["status"] == "back" and stage == "testing": db.execute("update tasks set status='open' where id=?", (i,))
+            db.execute("update tasks set status=?, stage=? where id=?", ("open" if t["status"] == "accepted" or t["status"] == "done" and stage not in TEST else t["status"], stage, i))
+            if t["status"] == "back" and stage in TEST: db.execute("update tasks set status='open' where id=?", (i,))
             chat.log_task(db, i, "user", "moved to " + STAGES[stage], "before: " + STAGES[old])
             if t["agent"]: chat.post(db, "user", t["agent"], "The person moved task %d to %s (before: %s): %s" % (i, STAGES[stage], STAGES[old], chat.short(t["title"] or t["text"])))
         chat.event(db, "user", "move", "task %d" % i)
