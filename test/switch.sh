@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The automatic switch: pings, who is asked first, takeover, a master that answers, and what does not count as an answer.
+set -euo pipefail
+CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export COWTREE_HUB="$T/hub" CLAUDE_CONFIG_DIR="$T/claude" PYTHONDONTWRITEBYTECODE=1
+unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
+fail() { echo "FAIL $*" >&2; exit 1; }
+as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
+has() { grep -qF -- "$2" <<<"$1" || fail "$3: $1"; }
+hasnt() { if grep -qF -- "$2" <<<"$1"; then fail "$3: $1"; fi; }
+no() { local want=$1 out; shift; if out=$("$@" 2>&1); then fail "allowed: $*"; fi; has "$out" "$want" "wrong refusal for $*"; }
+sql() { python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); print(*[r[0] for r in d.execute(sys.argv[2])]); d.commit()" "$T/hub/hub.db" "$1"; }
+seen() { sql "update agents set seen=unixepoch()-$2 where name='$1'" >/dev/null; }
+# lets the time between two steps pass, then runs one step
+step() { python3 - "$T/hub/hub.db" "$(dirname "$CT")/../lib" <<'P'
+import json, sqlite3, sys
+sys.path.insert(0, sys.argv[2]); import chat
+d = sqlite3.connect(sys.argv[1]); r = d.execute("select value from settings where key='switch'").fetchone()
+if r and r[0]:
+    s = json.loads(r[0]); s["at"] -= 100; d.execute("update settings set value=? where key='switch'", (json.dumps(s),)); d.commit()
+chat.tick(chat.connect())
+P
+}
+# writes the log of a Claude Code session: id, age in seconds, model, stop reason
+turn() { mkdir -p "$T/claude/projects/p"; python3 -c "
+import json,sys,datetime as d
+t=(d.datetime.now(d.timezone.utc)-d.timedelta(seconds=int(sys.argv[2]))).isoformat().replace('+00:00','Z')
+open(sys.argv[1],'a').write(json.dumps({'type':'assistant','timestamp':t,'isApiErrorMessage':sys.argv[3]=='<synthetic>','message':{'model':sys.argv[3],'stop_reason':sys.argv[4]}})+'\n')" "$T/claude/projects/p/$1.jsonl" "$2" "$3" "$4"; }
+
+as M init boss >/dev/null
+for a in son opu old; do as "$a" join "$(as M invite "$a" | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as "$a" start >/dev/null; done
+as son model claude-sonnet-5-6 >/dev/null; as opu model claude-opus-5-6 >/dev/null; as old model claude-opus-4-1 >/dev/null
+has "$(as son switch)" "next in line: opu, old, son" "order by model"
+no "only master" as son switch off
+no "is here" as opu takeover
+t=$(as M task old "long work" | grep -oE '[0-9]+' | head -1)
+
+# a master that is there is never pinged; a silent one is, and its answer stops it
+step; [ "$(sql "select count(*) from messages where sender='system'")" = 0 ] || fail "pinged an active master"
+seen boss 400; step; has "$(as opu switch)" "on" on
+[ "$(sql "select count(*) from messages where sender='system' and recipient='boss'")" = 1 ] || fail "no ping"
+no "being pinged" as opu takeover
+as M whoami >/dev/null; step; [ -z "$(sql "select value from settings where key='switch'")" ] || fail "an answer does not stop the switch"
+
+# the background wait of a stopped session is no sign of life, and neither is a usage limit message
+seen boss 400; ( as M inbox --wait 3 --peek >/dev/null & ); sleep 0.6; seen boss 400; sleep 1.5
+[ "$(sql "select seen<unixepoch()-300 from agents where name='boss'")" = 1 ] || fail "waiting counts as a sign"; sleep 1.5
+sql "update agents set session='11111111-aaaa', seen=unixepoch()-400 where name='boss'" >/dev/null
+turn 11111111-aaaa 5 claude-opus-5-6 end_turn; sql "delete from settings where key='switch'" >/dev/null; step
+[ -z "$(sql "select value from settings where key='switch'")" ] || fail "pinged a master that works without the chat"
+rm "$T/claude/projects/p/11111111-aaaa.jsonl"; turn 11111111-aaaa 600 claude-opus-5-6 tool_use; step
+[ -z "$(sql "select value from settings where key='switch'")" ] || fail "pinged a master with a running tool"
+turn 11111111-aaaa 1 '<synthetic>' stop_sequence; step
+[ -n "$(sql "select value from settings where key='switch'")" ] || fail "a usage limit counts as a sign"
+
+# five pings, then the best model, then the next one, then everybody
+as son send master "are you there" >/dev/null
+for _ in 2 3 4 5; do step; done; no "being pinged" as opu takeover
+step; has "$(as opu inbox)" "cowtree chat takeover" offer; has "$(as opu start)" "THE MASTER DOES NOT ANSWER" "offer in start"
+no "offered to opu now" as son takeover
+step; no "offered to old now" as opu takeover; step; no "offered to son now" as opu takeover; step
+has "$(as opu inbox)" "The first agent" "offer to all"
+has "$(as opu takeover)" "you are the master now" takeover
+no "the master already" as opu takeover; no "is here" as son takeover
+has "$(as opu whoami)" "opu (master)" role; has "$(as M whoami)" "boss (lead)" "old master"
+[ "$(sql "select count(*) from agents where role='master'")" = 1 ] || fail "not one master"
+has "$(as opu inbox)" "are you there" "unread message moves"; has "$(as son inbox)" "opu is the master now" "all are told"
+as son send master "hello new master" >/dev/null; has "$(as opu inbox)" "hello new master" "master is a role"
+as opu invite zed >/dev/null
+
+# off stays off; removal frees work and keeps one master
+as opu switch off >/dev/null; seen opu 4000; step; [ -z "$(sql "select value from settings where key='switch'")" ] || fail "off is on"
+as opu switch on >/dev/null
+no "cannot be removed" as opu remove opu
+as opu remove old >/dev/null; no "was removed" as old inbox
+[ -z "$(sql "select agent from tasks where id=$t")" ] || fail "work of a removed agent is not free"
+echo "PASS switch: order by model, pings, answer, usage limit, running tool, offers, takeover, one master, on and off, remove"

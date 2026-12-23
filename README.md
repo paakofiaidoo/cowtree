@@ -119,7 +119,7 @@ cowtree chat page --open                    # the live page for people: http://1
 |---|---|
 | everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `deputies`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master (one) | also `send all`, `deputies`, `switch on/off`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
 | person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
@@ -167,6 +167,15 @@ cowtree chat page --open                    # the live page for people: http://1
   it also writes to all and reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
   The stand-in cannot invite, remove, change roles, hand over or give terminal rights. All agents are told at `start`,
   the events keep what it did, and it ends when the master runs its next command.
+- **The master role moves by itself.** The master gave no sign for 5 minutes (15 while a tool of it runs) and somebody
+  waits for it: the chat pings it 5 times within a minute. Without an answer the role is offered to the most capable
+  session that was here in the last 15 minutes, for a minute each, then to everybody; `takeover` takes it. The new master
+  has all rights and gets the unread messages and the open work of the old one, which is a lead when it comes back.
+  "Capable" is the model: Claude Code sessions are read from their own log, others say it with `model <name>`.
+  `switch` shows who is next; the master sets `switch off` or `switch --ranks fable,opus,gpt,sonnet,haiku`. A session that
+  hit its usage limit gives no sign, also when a background `inbox --wait` of it still runs. The page or any chat command
+  drives the switch; a closed session cannot be woken, so idle agents keep `inbox --wait 3600` running in the background.
+- **Old agents can go.** `remove`, or "Delete" on the page in the list of agents, stops the key and frees the open work.
 - **Nobody waits, nothing is lost.** `start` tells an agent without work to claim a free task or to ask, and it shows
   the master, the leads and the stand-in which agents are free. When the session of the master ended without `handover`, the person
   makes a join text for the name of the master on the page ("Add an agent"); the new session reads state, orders, open

@@ -15,5 +15,5 @@ The repo is also a Claude Code plugin (`.claude-plugin/`, `skills/cowtree`, `com
 `cowtree agent-install` wires it into Claude Code, Codex and Cursor.
 
 If you are changing cowtree itself: keep `bin/cowtree` bash 3.2 compatible (macOS default), keep `lib/`
-standard-library only, run `./test/smoke.sh`, `./test/mcp.sh`, `./test/chat.sh`, `./test/web.sh` and `./test/term.sh` before you open a PR, and document every new command and key in
+standard-library only, run `./test/smoke.sh`, `./test/mcp.sh`, `./test/chat.sh`, `./test/web.sh`, `./test/switch.sh` and `./test/term.sh` before you open a PR, and document every new command and key in
 `README.md`.

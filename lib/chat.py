@@ -1,4 +1,4 @@
-import argparse, difflib, hashlib, json, os, pwd, re, secrets, sqlite3, subprocess, sys, time
+import argparse, datetime, difflib, glob, hashlib, json, os, pwd, re, secrets, sqlite3, subprocess, sys, time
 
 # The real home: an agent that was started with its own $HOME still finds the same hub.
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local/share"), "cowtree")
@@ -60,7 +60,7 @@ def connect(create=False):
     db.row_factory = sqlite3.Row
     db.execute("pragma journal_mode=wal")
     db.executescript(SCHEMA)
-    for table, col in (("messages", "options"), ("agents", "alias")):
+    for table, col in (("messages", "options"), ("agents", "alias"), ("agents", "session"), ("agents", "model")):
         if col not in [c["name"] for c in db.execute("pragma table_info(%s)" % table)]:
             try: db.execute("alter table %s add column %s text not null default ''" % (table, col))
             except sqlite3.OperationalError: pass
@@ -91,7 +91,7 @@ def my_key():
     return None
 
 
-def me(db, *roles):
+def me(db, *roles, quiet=False):
     key = my_key()
     if not key:
         raise Refused("this session has not joined. Ask the master for an invite, then: cowtree chat join <code>")
@@ -102,7 +102,8 @@ def me(db, *roles):
         raise Refused("%s was removed by the master" % a["name"])
     if roles and a["role"] not in roles:
         raise Refused("only %s can do this; %s is %s" % (" or ".join(roles), a["name"], a["role"]))
-    db.execute("update agents set seen=? where name=?", (time.time(), a["name"]))
+    if quiet: return a
+    db.execute("update agents set seen=?, session=? where name=?", (time.time(), os.environ.get("CLAUDE_CODE_SESSION_ID", ""), a["name"]))
     if a["role"] == "master":
         s = db.execute("select value from settings where key='standin'").fetchone()
         if s and s["value"]:
@@ -136,6 +137,169 @@ def leading(db, who):
         event(db, who["name"], "stands in for the master", "all")
         post(db, who["name"], "all", "The master is away. %s stands in until it is back: it hands out work, checks work and answers. Invites, removals, roles and terminal rights wait for the master or the person." % who["name"])
     return True
+
+
+# --- the switch: a silent master loses the role to the most capable session ---
+
+SILENT, BUSY = 300, 900           # seconds without a sign of the master; BUSY while a tool of it runs
+PINGS, GAP, OFFER = 5, 12, 60     # five looks within a minute, then a minute for each candidate
+RANKS = "fable,opus,sonnet,haiku"
+
+
+def option(db, key, value=None):
+    if value is None:
+        r = db.execute("select value from settings where key=?", (key,)).fetchone()
+        return r["value"] if r else ""
+    db.execute("insert or replace into settings values(?,?)", (key, value))
+
+
+def last_turn(session):
+    """When the model of a Claude Code session last wrote, which model, and if a tool runs now. Errors such as a usage limit do not count."""
+    if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", session or ""): return 0, "", False
+    home = pwd.getpwuid(os.getuid()).pw_dir
+    roots = {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude"), *glob.glob(os.path.join(home, ".claude-*")), *glob.glob(os.path.join(home, ".claude-*", "*"))}
+    files = [f for x in roots for f in glob.glob(os.path.join(x, "projects", "*", session + ".jsonl"))]
+    if not files: return 0, "", False
+    try:
+        with open(max(files, key=os.path.getmtime), "rb") as h:
+            h.seek(max(0, os.path.getsize(h.name) - (1 << 20)))
+            lines = h.read().split(b"\n")
+    except OSError: return 0, "", False
+    answered = False
+    for l in reversed(lines):
+        try: d = json.loads(l)
+        except ValueError: continue
+        m = d.get("message") if isinstance(d, dict) else None
+        if not isinstance(m, dict) or d.get("isSidechain"): continue
+        if d.get("type") == "user": answered = True
+        if d.get("type") != "assistant": continue
+        if d.get("isApiErrorMessage") or m.get("model") in (None, "<synthetic>"): answered = True; continue
+        try: t = datetime.datetime.fromisoformat(d["timestamp"].replace("Z", "+00:00")).timestamp()
+        except (KeyError, ValueError): return 0, m["model"], False
+        return t, m["model"], m.get("stop_reason") == "tool_use" and not answered
+    return 0, "", False
+
+
+def life(a):
+    t, model, busy = last_turn(a["session"])
+    return max(a["seen"] or 0, t), model or a["model"], busy
+
+
+def rank(db, model):
+    """Smaller is more capable: the place of its family in `ranks`, then the higher version."""
+    order = (option(db, "ranks") or RANKS).split(",")
+    place = next((i for i, f in enumerate(order) if f in model.lower()), len(order))
+    v = [int(x) for x in re.findall(r"(?<!\d)\d{1,2}(?!\d)", model)[:2]]
+    return place, [-x for x in v + [0] * (2 - len(v))]
+
+
+def candidates(db, old, tried):
+    deputies, out = option(db, "deputies").split(","), []
+    for a in db.execute("select * from agents where status='active' and key_hash is not null and tool<>'files' and name<>?", (old,)):
+        t, model, _ = life(a)
+        if a["name"] in tried or t < time.time() - NEAR: continue
+        out.append((*rank(db, model), deputies.index(a["name"]) if a["name"] in deputies else 99, a["role"] != "lead", -t, a["name"]))
+    return [x[-1] for x in sorted(out)]
+
+
+def needed(db, name):
+    """Somebody waits for the master: a message it has not read, an open question, work to check, or an agent with nothing to do."""
+    return db.execute("""select 1 where exists(select 1 from messages m where recipient=:n and sender<>'system' and (ask=1 and closed=0 or not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)))
+      or exists(select 1 from tasks where status='done')
+      or exists(select 1 from agents a where a.status='active' and a.role<>'master' and a.seen>:t and not exists(select 1 from tasks t where t.agent=a.name and t.status<>'accepted'))""",
+                      {"n": name, "t": time.time() - NEAR}).fetchone() is not None
+
+
+def due(db):
+    """What the switch must act on now, read without a lock."""
+    m = db.execute("select * from agents where role='master'").fetchone()
+    if not m or option(db, "switch_off"): return None
+    now, s = time.time(), json.loads(option(db, "switch") or "{}")
+    if s:
+        if s["old"] != m["name"] or life(m)[0] > s["since"]: return now, m, s
+        return (now, m, s) if s["offer"] != "all" and now - s["at"] >= (OFFER if s["offer"] else GAP) else None
+    if (m["seen"] or 0) > now - SILENT: return None
+    t, _, busy = life(m)
+    if t > now - (BUSY if busy else SILENT) or not needed(db, m["name"]) or not candidates(db, m["name"], []): return None
+    return now, m, s
+
+
+def tick(db):
+    """One step of the switch; True when something changed. The page runs it all the time, and every chat command runs it once."""
+    if not due(db): return False
+    with write(db):
+        d = due(db)
+        if not d: return False
+        now, m, s = d
+        if s and (s["old"] != m["name"] or life(m)[0] > s["since"]):
+            option(db, "switch", "")
+            if s["old"] == m["name"]:
+                event(db, m["name"], "answered the ping", "switch")
+                if s["offer"] and s["offer"] != "all": post(db, "system", s["offer"], "The master %s is back. You do not take the role." % m["name"])
+            return True
+        if not s:
+            s = {"old": m["name"], "since": now, "pings": 0, "at": 0, "tried": [], "offer": ""}
+            event(db, "system", "pings the silent master", m["name"])
+        s["at"] = now
+        if s["pings"] < PINGS:
+            s["pings"] += 1
+            unread = db.execute("select 1 from messages m where sender='system' and recipient=? and at>=? and not exists(select 1 from reads r where r.msg=m.id)", (m["name"], s["since"])).fetchone()
+            if not unread: post(db, "system", m["name"], "PING %d of %d. Agents wait for you. Run now: cowtree chat start. Without an answer within a minute another agent becomes the master." % (s["pings"], PINGS))
+        else:
+            best = candidates(db, m["name"], s["tried"])
+            s["offer"] = best[0] if best else "all"
+            s["tried"] += best[:1]
+            event(db, "system", "offers the master role", s["offer"])
+            post(db, "system", s["offer"], "The master %s does not answer. %s" % (m["name"], "Take its role now: cowtree chat takeover" if best else "The first agent that runs this becomes the master: cowtree chat takeover"))
+        option(db, "switch", json.dumps(s))
+    return True
+
+
+def free_tasks(db, name, to, why):
+    for t in db.execute("select id from tasks where agent=? and status in ('open','back')", (name,)).fetchall():
+        db.execute("update tasks set agent=? where id=?", (to, t["id"]))
+        log_task(db, t["id"], "system", "given to " + to if to else "free again", why)
+
+
+def cmd_takeover(a):
+    db = connect()
+    with write(db):
+        who = me(db)
+        s = json.loads(option(db, "switch") or "{}")
+        m = db.execute("select * from agents where role='master'").fetchone()
+        if who["name"] == m["name"]: raise Refused("you are the master already")
+        if not s or s["old"] != m["name"] or life(m)[0] > s["since"]: raise Refused("the master %s is here; there is nothing to take over" % m["name"])
+        if s["offer"] not in (who["name"], "all"): raise Refused("the role is %s" % ("offered to %s now" % s["offer"] if s["offer"] else "not free yet; the master is being pinged"))
+        db.execute("update agents set role='lead' where name=?", (m["name"],))
+        db.execute("update agents set role='master' where name=?", (who["name"],))
+        db.execute("update messages set recipient=? where recipient=? and sender not in ('system',?) and (ask=1 and closed=0 or not exists(select 1 from reads r where r.msg=messages.id and r.agent=?))", (who["name"], m["name"], who["name"], m["name"]))
+        free_tasks(db, m["name"], who["name"], "%s did not answer" % m["name"])
+        option(db, "switch", ""); option(db, "standin", "")
+        event(db, who["name"], "took over as master from", m["name"])
+        post(db, who["name"], "all", "%s did not answer %d pings. %s is the master now; %s is a lead when it comes back. Write to master as before." % (m["name"], PINGS, who["name"], m["name"]))
+    print("you are the master now. Go on: cowtree chat start, then cowtree chat inbox. Give every free agent work first")
+
+
+def cmd_model(a):
+    db = connect()
+    with write(db):
+        who = me(db)
+        db.execute("update agents set model=? where name=?", (short(clean(a.name), 40), who["name"]))
+    print("%s runs on %s" % (who["name"], short(clean(a.name), 40)))
+
+
+def cmd_switch(a):
+    db = connect()
+    with write(db):
+        who = me(db, *(("master",) if a.set or a.ranks else ()))
+        if a.set: option(db, "switch_off", "1" if a.set == "off" else ""); option(db, "switch", ""); event(db, who["name"], "automatic switch", a.set)
+        if a.ranks:
+            fams = [f.lower() for f in a.ranks.split(",")]
+            if not all(re.fullmatch(r"[a-z0-9.-]{2,20}", f) for f in fams): raise Refused("write the model families, best first: fable,opus,sonnet,haiku")
+            option(db, "ranks", ",".join(fams))
+        m = db.execute("select name from agents where role='master'").fetchone()["name"]
+        off, order, line = option(db, "switch_off"), option(db, "ranks") or RANKS, candidates(db, m, [])
+    print("automatic switch: %s\nmodels, best first: %s\nnext in line: %s" % ("off" if off else "on", order, ", ".join(line) or "nobody was here in the last 15 minutes"))
 
 
 def ref(n):
@@ -241,7 +405,7 @@ def show_note(n):
 
 
 def roles_of(db):
-    return dict({r["name"]: r["role"] for r in db.execute("select name, role from agents")}, user="person")
+    return dict({r["name"]: r["role"] for r in db.execute("select name, role from agents")}, user="person", system="the chat itself")
 
 
 def event(db, actor, action, target):
@@ -339,17 +503,22 @@ def cmd_join(a):
     print("people read everything written here. Points come from checked work and honest reports; a false proof costs more than it earns")
 
 
+def remove(db, actor, name):
+    t = db.execute("select * from agents where name=?", (name,)).fetchone()
+    if not t or t["status"] == "removed": raise Refused("no agent %s" % name)
+    if t["role"] == "master": raise Refused("the master cannot be removed; hand over first")
+    db.execute("update agents set status='removed', alias='', role='agent' where name=?", (name,))
+    db.execute("update invites set used=1 where name=?", (name,))
+    db.execute("delete from locks where agent=?", (name,))
+    free_tasks(db, name, "", "%s was removed" % name)
+    event(db, actor, "remove", name)
+    return "removed %s; its key and its invites no longer work, and its open work is free" % name
+
+
 def cmd_remove(a):
     db = connect()
-    with write(db):
-        who = me(db, "master")
-        t = db.execute("select * from agents where name=?", (a.name,)).fetchone()
-        if not t: raise Refused("no agent %s" % a.name)
-        if t["role"] == "master": raise Refused("the master cannot be removed; hand over first")
-        db.execute("update agents set status='removed' where name=?", (a.name,))
-        db.execute("update invites set used=1 where name=?", (a.name,))
-        event(db, who["name"], "remove", a.name)
-    print("removed %s; its key and its invites no longer work" % a.name)
+    with write(db): said = remove(db, me(db, "master")["name"], a.name)
+    print(said)
 
 
 def cmd_role(a):
@@ -401,7 +570,7 @@ def cmd_send(a, ask=0):
     with write(db):
         who = worker(db)
         if a.to not in ("all", "user"):
-            t = db.execute("select name from agents where alias<>'' and lower(alias)=lower(?)", (a.to,)).fetchone()
+            t = db.execute("select name from agents where role='master' and ?='master' or alias<>'' and lower(alias)=lower(?)", (a.to, a.to)).fetchone()
             if t: a.to = t["name"]
         not_again(db.execute("select id, text from messages where sender=? and recipient=? and at>? order by id desc limit 30",
                              (who["name"], a.to, time.time() - 86400)).fetchall(), text, a.again)
@@ -467,8 +636,10 @@ def cmd_close(a):
 def cmd_inbox(a):
     db = connect()
     end = time.time() + a.wait
+    who = me(db)
     while True:
-        who = me(db)
+        # Waiting in the background goes on when the session itself has stopped, so it is no sign of life.
+        who = me(db, quiet=True)
         rows = db.execute("""select * from messages m where sender<>:n and (recipient=:n or (recipient='all' and id>:s))
           and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n) order by id limit :l""",
                           {"n": who["name"], "s": who["since"], "l": a.limit}).fetchall()
@@ -594,7 +765,7 @@ def cmd_import(a):
 
 def known(db, name):
     """An agent by its name, or by the first name it gave itself."""
-    t = db.execute("select * from agents where name=? or (alias<>'' and lower(alias)=lower(?)) order by name<>?", (name, name, name)).fetchone()
+    t = db.execute("select * from agents where name=? or (alias<>'' and lower(alias)=lower(?)) or (role='master' and ?='master') order by not (role='master' and ?='master'), name<>?", (name,) * 5).fetchone()
     if not t or t["status"] == "removed": raise Refused("no agent %s" % name)
     return t
 
@@ -701,11 +872,15 @@ def cmd_start(a):
             out.append("YOU HAVE NO WORK\n  %s" % ("Take a free task from the list above: cowtree chat claim <id>" if work else "Ask for work now: cowtree chat send %s \"I am free. What shall I do?\"" % (standin(db) or db.execute("select name from agents where role='master'").fetchone()["name"])))
         q = db.execute("select * from messages where ask=1 and closed=0 and recipient=?", (name,)).fetchall()
         if q: out.append("QUESTIONS FOR YOU\n" + "\n".join("  #%d %s: %s" % (m["id"], m["sender"], short(m["text"])) for m in q))
+        z = json.loads(option(db, "switch") or "{}")
+        if z and z["offer"] in (name, "all") and who["role"] != "master": out.append("THE MASTER DOES NOT ANSWER. Take the role now: cowtree chat takeover")
         s = standin(db)
         if s == name and leading(db, who): out.append("YOU STAND IN FOR THE MASTER until it is back\n  Hand out work, check work, answer questions, write to all. You cannot invite, remove, change roles or give terminal rights.")
         elif s: out.append("THE MASTER IS AWAY: %s stands in. Write to %s" % (s, s))
         elif who["role"] != "master" and not db.execute("select 1 from agents where role='master' and status='active' and seen>?", (time.time() - AWAY,)).fetchone():
             out.append("THE MASTER IS AWAY and no lead is here to stand in. Go on with your open work; ask the person with: cowtree chat ask user")
+        if who["role"] == "master" or not any(t["agent"] == name for t in work):
+            out.append("KEEP LISTENING, so that a message or a ping wakes you\n  Run in the background, and again each time it ends: cowtree chat inbox --wait 3600")
         if lead:
             free = [r["name"] for r in db.execute("""select name from agents a where role='agent' and status='active' and seen>? and not exists
               (select 1 from tasks t where t.agent=a.name and t.status<>'accepted') order by name""", (time.time() - 3600,))]
@@ -1123,6 +1298,9 @@ def parser():
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")
     x = c("credit", cmd_credit, "master, lead: points for an honest report or for help"); x.add_argument("agent"); text(x)
     c("score", cmd_score, "points of every agent")
+    c("takeover", cmd_takeover, "become the master, when the master did not answer and the role is offered to you")
+    x = c("model", cmd_model, "say which model you run on (Claude Code sessions are read by themselves); the most capable takes over from a silent master"); x.add_argument("name")
+    x = c("switch", cmd_switch, "the automatic switch of a silent master: is it on, and who is next; master: on or off, and the order of the models"); x.add_argument("set", nargs="?", choices=["on", "off"]); x.add_argument("--ranks", metavar="FAMILIES", help="best first, for example fable,opus,gpt,sonnet,gemini,haiku")
     x = c("deputies", cmd_deputies, "the order of the leads that stand in while the master is away; the master sets it"); x.add_argument("names", nargs="*")
     x = c("filebox", cmd_filebox, "master: let an agent that can only read and write files talk through out.md and in.md in a folder"); x.add_argument("agent"); x.add_argument("dir")
     x = c("mock", cmd_mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version"); x.add_argument("file"); x.add_argument("title", nargs="+")
@@ -1140,6 +1318,7 @@ def main():
         a.fn(a)
         if a.fn is not cmd_page and os.path.exists(os.path.join(HUB, "hub.db")):
             import web
+            tick(connect())
             web.up(connect())
     except Refused as e:
         sys.exit("cowtree chat: %s" % e)
