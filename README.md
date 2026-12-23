@@ -119,7 +119,7 @@ cowtree chat page --open                    # the live page for people: http://1
 |---|---|
 | everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master (one) | also `send all`, `deputies`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
 | person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
@@ -156,6 +156,23 @@ cowtree chat page --open                    # the live page for people: http://1
 - **Mocks.** `mock <file> "<title>"` shows an HTML page or a picture on the page, with the files in its folder. The person
   sees it at phone, tablet or full width and approves it, asks for changes or comments; the answer goes to the inbox of
   the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person.
+- **Five ways to talk.** The command in a shell; the MCP tool `cowtree_chat`; an HTTP call with the chat key, while the
+  page runs: `curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"args":["send","master","done"]}' http://127.0.0.1:8377/api/agent`
+  (the same words as the command; the answer is `{"ok": true, "out": "..."}`); a stream that tells an agent of new
+  messages without asking again and again: `curl -N -H "Authorization: Bearer $KEY" http://127.0.0.1:8377/api/agent/live`;
+  and two files for an agent that can only read and write files: `filebox <agent> <dir>` (master) makes `out.md`, `in.md`
+  and `HOW.md` there. A message in `out.md` starts with `@name`; `@user` asks the person. Whoever can write that folder
+  speaks as that agent, so give the folder to one agent only.
+- **A stand-in for the master.** When the master has run no command for 10 minutes, the first lead that is there leads:
+  it also writes to all and reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
+  The stand-in cannot invite, remove, change roles, hand over or give terminal rights. All agents are told at `start`,
+  the events keep what it did, and it ends when the master runs its next command.
+- **Nobody waits, nothing is lost.** `start` tells an agent without work to claim a free task or to ask, and it shows
+  the master, the leads and the stand-in which agents are free. When the session of the master ended without `handover`, the person
+  makes a join text for the name of the master on the page ("Add an agent"); the new session reads state, orders, open
+  work and events with `start` and goes on.
+- **Health check.** The button on the page writes to all agents and shows who answered since. An agent answers by its
+  next command; a session that is closed cannot answer, and the page shows it as "No answer".
 - **Only the person writes as the user.** The page asks for a PIN that the person chooses at the first visit, once per
   browser. Without it the server gives no data and takes no answer. It listens on this machine only and refuses a request
   that names another host or comes from another site.

@@ -103,7 +103,39 @@ def me(db, *roles):
     if roles and a["role"] not in roles:
         raise Refused("only %s can do this; %s is %s" % (" or ".join(roles), a["name"], a["role"]))
     db.execute("update agents set seen=? where name=?", (time.time(), a["name"]))
+    if a["role"] == "master":
+        s = db.execute("select value from settings where key='standin'").fetchone()
+        if s and s["value"]:
+            db.execute("update settings set value='' where key='standin'")
+            event(db, a["name"], "is back; the stand-in ends", s["value"])
+            post(db, s["value"], a["name"], "You were away and I stood in for you. What I did: cowtree chat events")
     return a
+
+
+AWAY, NEAR = 600, 900
+
+
+def standin(db):
+    """The lead that leads while the master has run no command for 10 minutes: the first of `deputies`, then the other leads by name."""
+    m = db.execute("select seen from agents where role='master' and status='active'").fetchone()
+    if m and (m["seen"] or 0) > time.time() - AWAY: return None
+    s = db.execute("select value from settings where key='deputies'").fetchone()
+    order = [n for n in (s["value"] if s else "").split(",") if n]
+    leads = {r["name"]: r["seen"] or 0 for r in db.execute("select name, seen from agents where role='lead' and status='active'")}
+    for n in order + sorted(set(leads) - set(order)):
+        if leads.get(n, 0) > time.time() - NEAR: return n
+
+
+def leading(db, who):
+    """The master, or the stand-in: it writes to all and reads the events, and nothing else of the master."""
+    if who["role"] == "master": return True
+    if who["role"] != "lead" or standin(db) != who["name"]: return False
+    s = db.execute("select value from settings where key='standin'").fetchone()
+    if not s or s["value"] != who["name"]:
+        db.execute("insert or replace into settings values('standin',?)", (who["name"],))
+        event(db, who["name"], "stands in for the master", "all")
+        post(db, who["name"], "all", "The master is away. %s stands in until it is back: it hands out work, checks work and answers. Invites, removals, roles and terminal rights wait for the master or the person." % who["name"])
+    return True
 
 
 def ref(n):
@@ -242,8 +274,9 @@ def cmd_init(a):
 def invite(db, by, name, role="", tool=""):
     check_name(name)
     old = db.execute("select * from agents where name=?", (name,)).fetchone()
-    if (old and old["role"] == "master") or (name == "master" and by != "master"):
-        raise Refused("the name of the master cannot be invited; see: cowtree chat handover")
+    # Only the person, on the page, gives the master a new session: for a master whose session ended without a handover.
+    if by != "user" and ((old and old["role"] == "master") or name == "master"):
+        raise Refused("the name of the master cannot be invited; see: cowtree chat handover, or the person does it on the page")
     if db.execute("select 1 from agents where lower(alias)=?", (name,)).fetchone(): raise Refused("%s is the first name of another agent" % name)
     code = "cti_" + secrets.token_hex(16)
     if not old:
@@ -379,7 +412,7 @@ def cmd_send(a, ask=0):
             if not 0 <= len(options) <= 4 or len(set(options)) != len(options) or "" in options: raise Refused("give up to 4 different answers with --option")
             not_again(db.execute("select id, text from messages where recipient='user' and ask=1 and closed=0").fetchall(), text, a.again)
         elif a.to == "all":
-            if who["role"] != "master": raise Refused("only the master writes to all")
+            if not leading(db, who): raise Refused("only the master writes to all")
             if ask: raise Refused("ask one agent, not all")
         else:
             t = db.execute("select status from agents where name=?", (a.to,)).fetchone()
@@ -387,7 +420,9 @@ def cmd_send(a, ask=0):
                 raise Refused("no agent %s. Active: %s" % (a.to, ", ".join(r["name"] for r in db.execute("select name from agents where status='active' order by name"))))
             if a.to == who["name"]: raise Refused("this is you")
         i = post(db, who["name"], a.to, text, ask, options=options)
+        away = standin(db) if db.execute("select 1 from agents where name=? and role='master'", (a.to,)).fetchone() else None
     print("sent #%d to %s%s" % (i, a.to, "; the answer comes to your inbox. Go on with other work" if a.to == "user" else ""))
+    if away and away != who["name"]: print("the master is away; %s stands in. Write to %s when it cannot wait" % (away, away))
 
 
 def cmd_ask(a):
@@ -662,9 +697,19 @@ def cmd_start(a):
         if state: out.append("STATE\n" + "\n".join("  %s: %s (%s, %s)" % (n["topic"], short(n["text"]), n["author"], when(n["at"])) for n in state))
         work = db.execute("select * from tasks where status<>'accepted' and (agent=? or agent='' or ?) order by agent<>?, id", (name, lead, name)).fetchall()
         if work: out.append("WORK\n" + "\n".join("  %d %s%s · %s: %s" % (t["id"], "ORDER OF THE USER · " if t["giver"] == "user" else "", t["agent"] or "FREE, claim it", t["status"], short(t["text"])) for t in work))
+        if not lead and not any(t["agent"] == name for t in work):
+            out.append("YOU HAVE NO WORK\n  %s" % ("Take a free task from the list above: cowtree chat claim <id>" if work else "Ask for work now: cowtree chat send %s \"I am free. What shall I do?\"" % (standin(db) or db.execute("select name from agents where role='master'").fetchone()["name"])))
         q = db.execute("select * from messages where ask=1 and closed=0 and recipient=?", (name,)).fetchall()
         if q: out.append("QUESTIONS FOR YOU\n" + "\n".join("  #%d %s: %s" % (m["id"], m["sender"], short(m["text"])) for m in q))
+        s = standin(db)
+        if s == name and leading(db, who): out.append("YOU STAND IN FOR THE MASTER until it is back\n  Hand out work, check work, answer questions, write to all. You cannot invite, remove, change roles or give terminal rights.")
+        elif s: out.append("THE MASTER IS AWAY: %s stands in. Write to %s" % (s, s))
+        elif who["role"] != "master" and not db.execute("select 1 from agents where role='master' and status='active' and seen>?", (time.time() - AWAY,)).fetchone():
+            out.append("THE MASTER IS AWAY and no lead is here to stand in. Go on with your open work; ask the person with: cowtree chat ask user")
         if lead:
+            free = [r["name"] for r in db.execute("""select name from agents a where role='agent' and status='active' and seen>? and not exists
+              (select 1 from tasks t where t.agent=a.name and t.status<>'accepted') order by name""", (time.time() - 3600,))]
+            if free: out.append("FREE AGENTS, here in the last hour and without work\n  %s\n  Give each one a task: cowtree chat task <agent> \"...\"" % ", ".join(free))
             z = quiet(db)
             if z: out.append("QUIET WITH OPEN WORK\n" + "\n".join("  %s: %d open, last seen %s" % (r["name"], r["n"], when(r["seen"])) for r in z))
         n = db.execute("select count(*) from messages m where sender<>:n and (recipient=:n or (recipient='all' and id>:s)) and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)", {"n": name, "s": who["since"]}).fetchone()[0]
@@ -878,6 +923,86 @@ def cmd_tasks(a):
     if not rows: print("no open tasks")
 
 
+def cmd_deputies(a):
+    db = connect()
+    with write(db):
+        if a.names:
+            me(db, "master")
+            for n in a.names:
+                if known(db, n)["role"] != "lead": raise Refused("%s is not a lead. First: cowtree chat role %s lead" % (n, n))
+            db.execute("insert or replace into settings values('deputies',?)", (",".join(known(db, n)["name"] for n in a.names),))
+        else: me(db)
+        s = db.execute("select value from settings where key='deputies'").fetchone()
+        now = standin(db)
+    print("order of the stand-ins: %s\n%s" % ((s["value"].replace(",", ", ") if s and s["value"] else "the leads by name"), "%s stands in now" % now if now else "nobody stands in now"))
+
+
+FILEBOX_HOW = """# Chat by files, for %s
+
+Write to `out.md` in this folder. Add at the end; do not change what is there.
+A message starts with @ and a name at the start of a line. It runs to the next such line.
+
+    @master The login page is ready. Proof: shots/login.png
+    @user Which colour do you want for the buttons?
+
+`@user` asks the person. Messages for you come at the end of `in.md`. The same rules count for you as for every agent.
+"""
+
+
+def cmd_filebox(a):
+    check_name(a.agent)
+    d = os.path.realpath(a.dir)
+    db = connect()
+    with write(db):
+        who = me(db, "master")
+        old = db.execute("select * from agents where name=?", (a.agent,)).fetchone()
+        if old and old["role"] != "agent": raise Refused("a file box is for an agent, not for the master or a lead")
+        os.makedirs(d, exist_ok=True)
+        for f, text in (("HOW.md", FILEBOX_HOW % a.agent), ("out.md", ""), ("in.md", "")):
+            if not os.path.exists(os.path.join(d, f)):
+                with open(os.path.join(d, f), "w") as h: h.write(text)
+        if not old: db.execute("insert into agents(name,role,tool,status,since) values(?,'agent','files','active',?)", (a.agent, top_id(db)))
+        else: db.execute("update agents set status='active' where name=?", (a.agent,))
+        db.execute("insert or replace into settings values(?,?)", ("filebox:" + a.agent, json.dumps({"dir": d, "at": os.path.getsize(os.path.join(d, "out.md"))})))
+        event(db, who["name"], "file box", a.agent)
+    print("%s talks by files in %s\n  it writes to out.md and reads in.md; HOW.md tells it how\n  whoever can write that folder speaks as %s. The page must run: cowtree chat page" % (a.agent, d, a.agent))
+
+
+def fileboxes(db):
+    """Moves messages between the hub and the folders of agents that can only read and write files."""
+    for r in db.execute("select key, value from settings where key like 'filebox:%'").fetchall():
+        name, box, notes = r["key"][8:], json.loads(r["value"]), []
+        out = os.path.join(box["dir"], "out.md")
+        try: st = os.stat(out)
+        except OSError: continue
+        with write(db):
+            who = db.execute("select * from agents where name=? and status='active'", (name,)).fetchone()
+            if not who: continue
+            if st.st_size < box["at"]: box["at"] = st.st_size
+            if st.st_size > box["at"] and time.time() - st.st_mtime > 1:
+                with open(out, "rb") as h:
+                    h.seek(box["at"]); new = h.read().decode("utf-8", "replace")
+                box["at"] = st.st_size
+                db.execute("update agents set seen=? where name=?", (time.time(), name))
+                for to, text in re.findall(r"(?ms)^@([A-Za-z0-9-]+)[ :]+(.*?)(?=^@[A-Za-z0-9-]+[ :]|\Z)", new):
+                    try:
+                        text = body([text])
+                        if to.lower() == "user": i = post(db, name, "user", text, 1)
+                        else:
+                            to = known(db, to)["name"]
+                            if to == name: raise Refused("this is you")
+                            i = post(db, name, to, text)
+                        notes.append("sent #%d to %s" % (i, to.lower() if to.lower() == "user" else to))
+                    except Refused as e: notes.append("NOT SENT to %s: %s" % (to, e))
+                db.execute("update settings set value=? where key=?", (json.dumps(box), r["key"]))
+            rows = db.execute("""select * from messages m where sender<>:n and (recipient=:n or (recipient='all' and id>:s))
+              and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n) order by id limit 50""", {"n": name, "s": who["since"]}).fetchall()
+            if rows or notes:
+                roles = roles_of(db)
+                with open(os.path.join(box["dir"], "in.md"), "a") as h: h.write("".join(x + "\n\n" for x in notes + [show_msg(m, roles) for m in rows]))
+                db.executemany("insert or ignore into reads values(?,?,?)", [(m["id"], name, time.time()) for m in rows])
+
+
 MOCK_FILES = (".html", ".htm", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf")
 
 
@@ -937,7 +1062,9 @@ def cmd_agents(a):
 
 
 def cmd_events(a):
-    db = connect(); me(db, "master")
+    db = connect()
+    with write(db):
+        if not leading(db, me(db)): raise Refused("only master, or its stand-in, reads the events")
     for r in db.execute("select * from (select * from events order by id desc limit ?) order by id", (a.limit,)):
         print("%s  %s  %s  %s" % (when(r["at"]), r["actor"], r["action"], r["target"]))
 
@@ -996,6 +1123,8 @@ def parser():
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")
     x = c("credit", cmd_credit, "master, lead: points for an honest report or for help"); x.add_argument("agent"); text(x)
     c("score", cmd_score, "points of every agent")
+    x = c("deputies", cmd_deputies, "the order of the leads that stand in while the master is away; the master sets it"); x.add_argument("names", nargs="*")
+    x = c("filebox", cmd_filebox, "master: let an agent that can only read and write files talk through out.md and in.md in a folder"); x.add_argument("agent"); x.add_argument("dir")
     x = c("mock", cmd_mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version"); x.add_argument("file"); x.add_argument("title", nargs="+")
     c("mocks", cmd_mocks, "the mocks and what the person said")
     x = c("page", cmd_page, "master, lead or a person at a terminal: start the live page, where people read everything and answer"); x.add_argument("--open", action="store_true"); x.add_argument("--port", type=int, help="default %d" % 8377); x.add_argument("--stop", action="store_true")
