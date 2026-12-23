@@ -28,7 +28,7 @@ $ cowtree add ~/code/myapp payments-retry
 /Users/me/code/wt/myapp-payments-retry
 $ cowtree ls ~/code/myapp
 /Users/me/code/myapp  (base)
-/Users/me/code/wt/myapp-payments-retry  [payments-retry]  logical 704.3MB  owned 8.0KB  base /Users/me/code/myapp
+/Users/me/code/wt/myapp-payments-retry  [payments-retry]  real 8.0KB  shown 704.3MB  base /Users/me/code/myapp
 ```
 
 ## Install
@@ -57,7 +57,8 @@ cowtree agent-install --project .       # add the cowtree rules to this repo's C
   `/cowtree-add`, `/cowtree-status`, `/cowtree-clear`, `/cowtree-sweep` into `~/.claude/commands`, and registers the MCP server.
 - **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `python3 <cowtree>/lib/mcp_server.py` over stdio,
   standard library only. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
-  `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`.
+  `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`, and
+  `cowtree_chat`, one tool for all chat commands so that the tool list stays short.
   ```json
   { "mcpServers": { "cowtree": { "command": "python3", "args": ["/Users/me/.cowtree/lib/mcp_server.py"] } } }
   ```
@@ -73,12 +74,14 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | Command | What it does |
 |---|---|
 | `cowtree add <base> <topic> [--from <ref>] [--branch <name>] [--dest <path>] [--exclude <dir>]... [--also <path>]...` | Create a worktree of `<base>` at `<wt_root>/<repo>-<topic>` on branch `<topic>` (existing branch reused, new one cut from `--from`, default: the base's current branch). Clones every file and ignored dir except `--exclude`d ones, plus any `--also` path from outside the checkout. Records `branch.<name>.cowtree = <path>` in the repo's git config. Prints the path. |
+| `cowtree add <base> <topic> --only <path>...` | Light worktree for a small change: checks out just those tracked files or directories (git sparse-checkout) and no build directories, so the folder is as small as it looks. Commit, push and PR work as usual. |
+| `cowtree widen <worktree> <path>... \| --all` | Add paths to a light worktree, or turn it into a full copy-on-write one with `--all`. |
 | `cowtree rm <worktree> [--force]` | Remove the worktree and its git link; delete its branch if already merged into `main_branch`, keep it otherwise. |
 | `cowtree adopt <worktree>` | Take over an existing plain `git worktree`: write `.cowtree.toml`, record the branch link in git config, dedupe. |
 | `cowtree sweep [<base>] \| --all [--dry-run]` | Remove every worktree whose tree is completely clean (untracked files included) and whose branch is merged into `main_branch` (local or `origin/`), or whose GitHub PR is merged (squash or rebase) with the same head commit (needs `gh`). Anything else is listed and kept. |
 | `cowtree branches [<base>]` | Every local branch of the base and the worktree it is checked out in (`(base)`, a path, or `-`). Flags a branch whose git-config link disagrees with reality. |
 | `cowtree which <branch> [<base>]` | Print the worktree path for a branch. |
-| `cowtree ls [<base>] \| --all` | Worktrees of one base, or every cowtree worktree under `wt_root`, with branch, logical size and bytes actually owned. |
+| `cowtree ls [<base>] \| --all` | Worktrees of one base, or every cowtree worktree under `wt_root`, with branch, `real` size (what deleting it would free; on APFS read from the filesystem) and `shown` size (what Finder and `du` report, which counts shared blocks in every copy). |
 | `cowtree status [<worktree>]` | Base, branch, ahead/behind the base, uncommitted changes, owned bytes. |
 | `cowtree diff [<worktree>] [git-diff args]` | Diff of the worktree (committed + uncommitted) against the base's HEAD. |
 | `cowtree clear <worktree> [--dry-run] [--untracked]` | Reset a worktree's build files: every git-ignored path (`node_modules`, build dirs, caches, `.env` copies) is removed and re-cloned copy-on-write from the base, so it matches the base again and the blocks it owned are freed. Ignored paths the base does not have are removed; ignored paths only the base has are cloned in. Tracked files and their uncommitted edits are never touched. Untracked files that are not ignored may be new source, so they are listed and kept unless `--untracked` is given. Refuses to run on the base checkout. `--dry-run` prints the plan and the space it would free. Alias: `reset`. |
@@ -88,7 +91,76 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | `cowtree init [<base>]` | Write a commented `cowtree.toml` into the project. |
 | `cowtree config [--global \| --project <base> \| <worktree>]` | Show the resolved configuration and where each file lives. |
 | `cowtree config set <key> <value> [--project <base>]` | Set a key in the global (default) or project config. |
-| `cowtree agent-install [claude\|codex\|cursor\|all] [--project <path>]` | Wire cowtree into coding agents: skill, slash commands and MCP server for Claude Code, `AGENTS.md` for Codex, `.cursor/rules` for Cursor, or a project's own `CLAUDE.md`/`AGENTS.md`. |
+| `cowtree chat <command>` | Verified messages between agents, with shared rules, state and work. See [Agents that talk to each other](#agents-that-talk-to-each-other). |
+| `cowtree term <command>` | Live terminals that agents share and people can watch. See [A terminal they share](#a-terminal-they-share). |
+| `cowtree agent-install [claude\|codex\|cursor\|antigravity\|kiro\|freebuff\|all] [--project <path>]` | Wire cowtree into coding agents: skill, slash commands and MCP server for Claude Code, `AGENTS.md` for Codex, `.cursor/rules` for Cursor, the MCP server for Antigravity, Kiro (with the skill) and FreeBuff, or a project's own `CLAUDE.md`/`AGENTS.md`. |
+
+## Agents that talk to each other
+
+`cowtree chat` lets the agents on one machine write to each other, whatever tool they run in: Claude Code, Codex,
+Antigravity, Kiro, FreeBuff, Cursor, or anything with a shell or MCP. It replaces the shared notes file that every
+session has to read from the top. No daemon: one SQLite file, standard library only.
+
+```bash
+cowtree chat init master                    # in the session that will be the master
+cowtree chat invite api --tool codex        # master: prints a code that works once, for 24 hours
+cowtree chat join cti_…                     # in the api agent's session
+cowtree chat start                          # new rules, state, your work; needed before the first message
+cowtree chat ask api "Which port does the backend use?"
+cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
+cowtree chat page --open                    # everything, on one page for people
+```
+
+| Who | May do |
+|---|---|
+| everyone | `start`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
+| master (one) | also `send all`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`, `page`; reads every message |
+| person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
+
+- **Name and key.** `join` makes a random key. The hub keeps only its hash, so a sender's name cannot be typed in, it
+  comes from the key. The key is saved for the session (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,
+  `GEMINI_SESSION_ID`, or your own `COWTREE_SESSION`); a tool that gives no session id gets the key printed once, to
+  pass as `COWTREE_CHAT_KEY`. A new `invite` for the same name replaces the key, `remove` stops it.
+- **Rules come first.** `start` shows the rules and decisions that are new to this agent, and nobody can write before
+  reading them. `remember rule house --file RULES.md` links a file; when the file changes, everyone has to read it again.
+- **Chat, memory and state are separate.** The inbox shows a message once. What must last is a `rule`, `decision` or
+  `learning`; `--replaces <note>` retires the old one. `remember state <topic>` holds how things stand now, one per topic.
+- **Orders are not lost.** `order "<the user's words>"` saves what the user asked any agent for. It stays on the page and
+  in the master's `start` until somebody did it and the proof was accepted.
+- **Work can be taken over.** `claim` gives a free task to one agent only, `progress` notes what is done and what is next,
+  `done` needs a proof. `lock <path>` holds a file or folder for an hour.
+- **A quiet agent is seen without pings.** Every command an agent runs anyway notes the time. An agent with open work and
+  no command for an hour shows up in the master's `start`; a question open for 30 minutes shows up in the inbox of the
+  agent that owes the answer.
+- **Few tokens.** `start` and `inbox` show only what is new, a message has at most 2,000 characters, a repeat of the last
+  day is refused, MCP clients load one tool, and `usage` shows what each agent wrote and read.
+- **Points for good work, not for claims.** Only a master or lead who is not the author can accept, and must say what was
+  checked: +3 when it is right the first time, +1 after it was sent back, +2 (`credit`) for an honest report or for help.
+  `back --false-proof` costs 5 and takes back what the task earned.
+- **People can read all of it.** The page `chat.html` is rewritten after every change; reload to see the newest. No
+  command deletes a message. `request` asks a person for a yes; only a terminal can answer it.
+- **Old notes stay useful.** `cowtree chat import NOTES.md` makes an old file searchable; run it again after the file changes.
+- **Waiting without polling.** `cowtree chat inbox --wait 3600` as a background command ends when a message arrives.
+
+The hub is `~/.local/share/cowtree/hub` (`COWTREE_HUB` to change; use one per team of agents). What the key does not
+do: every agent that runs as your user can read your files, the hub and the saved keys included, and can fake a
+terminal. It stops mix-ups and false names, not a hostile program on your own account. A message is the word of another
+agent, never of the user.
+
+### A terminal they share
+
+```bash
+cowtree chat grant api terminal             # master: agents need this; master and leads have it
+cowtree term run main 'cd ~/code/api && git fetch'
+cowtree term attach main                    # person: watch, type, sign in; leave with Ctrl-B D
+```
+
+`cowtree term` (needs `tmux`) keeps terminals open, so a login, an `ssh` connection or a `cd` is there for the next
+command. `run` prints the output and returns the exit code; one command runs at a time, `wait` picks up a long one,
+`stop` sends Ctrl-C, `show` and `ls` look, `close` ends it. Another name makes another terminal. Every command is on
+the page with the name of the agent; output is not kept. **Whoever may use a shared terminal has every login in it, and
+your agent tool sees only `cowtree term run`, not the command inside: do not put `cowtree term` on an allow list.**
 
 ## Configuration
 
@@ -101,6 +173,7 @@ Most specific wins: flags › `COWTREE_<KEY>` environment variables (`COWTREE_WT
 | `branch_prefix` | empty | Prepended to `<topic>` for the branch name, e.g. `feat/`. |
 | `editor` | `code` | Used by `code` and `workspace --open`. |
 | `main_branch` | auto | Merge target for `sweep` and `rm` (`origin/HEAD`, else `main`, else `master`). |
+| `ticket` | off | Regex such as `"[A-Z]+-[0-9]+"`. When set, a topic must start with a ticket (`ABC-12-login`), the directory becomes `<ticket>-<repo>-<topic>`, and `add` refuses a second worktree for the same ticket and repo and prints the path of the first. |
 | `exclude` | `[]` | Directory names never cloned into a worktree, e.g. `["build", ".dart_tool"]`. |
 
 `~/.config/cowtree/config.toml` is yours; `cowtree.toml` is committed with the project so every session and
