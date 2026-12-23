@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>cowtree chat</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 240 240'%3E%3Crect width='240' height='240' rx='52' fill='%2316181a'/%3E%3Cpath d='M84 190V58M84 150c0-44 78-30 78-74' stroke='%23f4f1ea' stroke-width='18' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='84' cy='192' r='24' fill='%23f4f1ea'/%3E%3Ccircle cx='162' cy='70' r='26' fill='%233fa34d'/%3E%3C/svg%3E">
+<style nonce="{{nonce}}">
+:root{--ink:#16181a;--muted:#5d6461;--rule:#d9dcd6;--paper:#fff;--well:#f3f4f1;--moss:#2f6b3a;--moss-ink:#1f4a27;--warn:#a8401f;--hold:#fbf3df;--hold-ink:#5c4400;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--ink:#e6e8e3;--muted:#9aa39c;--rule:#333a35;--paper:#141615;--well:#1d201e;--moss:#8fc79a;--moss-ink:#b5dfbd;--warn:#f0a089;--hold:#2b2613;--hold-ink:#ecd9a0;--on:#141615}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+[hidden]{display:none!important}
+a{color:var(--moss)}
+:focus-visible{outline:2px solid var(--moss);outline-offset:2px}
+h1{font-size:18px;margin:0;font-weight:650}
+h2{font-size:22px;line-height:1.25;margin:0 0 4px;letter-spacing:-.01em}
+h3{font-size:16px;margin:32px 0 8px}
+p{margin:0}
+.dim{color:var(--muted);font-size:14px}
+.warn{color:var(--warn)}
+.top{border-bottom:1px solid var(--rule)}
+.top .in{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;min-height:60px;padding-top:8px;padding-bottom:8px}
+.in{max-width:1080px;margin:0 auto;padding-left:20px;padding-right:20px}
+.live{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--muted)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--rule);flex:none}
+.dot.on{background:var(--moss)}
+.dot.late{background:var(--warn)}
+.grow{flex:1}
+nav{position:sticky;top:0;z-index:2;background:var(--paper);border-bottom:1px solid var(--rule)}
+nav .in{display:flex;gap:4px;overflow-x:auto}
+nav button{font:inherit;color:var(--muted);background:none;border:0;border-bottom:3px solid transparent;padding:12px 12px 9px;min-height:48px;cursor:pointer;white-space:nowrap}
+nav button:hover{color:var(--ink)}
+nav button[aria-current=page]{color:var(--ink);border-bottom-color:var(--ink);font-weight:600}
+.n{display:inline-block;min-width:22px;margin-left:6px;padding:0 6px;background:var(--hold);color:var(--hold-ink);font-size:13px;font-weight:650;text-align:center}
+main{padding-top:28px;padding-bottom:96px}
+.lead{color:var(--muted);margin:0 0 20px;max-width:46em}
+.card{border:1px solid var(--rule);padding:16px;margin:0 0 12px}
+.card.wait{border-color:var(--ink)}
+.who{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 10px;margin:0 0 6px}
+.who b{font-weight:650}
+.text{white-space:pre-wrap;overflow-wrap:anywhere}
+.row{border-bottom:1px solid var(--rule);padding:12px 0}
+.tag{font-size:13px;padding:1px 7px;background:var(--well);color:var(--muted);white-space:nowrap}
+.tag.you{background:var(--hold);color:var(--hold-ink)}
+.tag.ok{color:var(--moss)}
+.tag.bad{color:var(--warn)}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+button.b,.b{font:inherit;font-weight:600;min-height:44px;padding:8px 16px;border:1px solid var(--ink);background:var(--ink);color:var(--on);cursor:pointer}
+button.b:hover{background:var(--moss);border-color:var(--moss)}
+button.b.alt{background:var(--paper);color:var(--ink)}
+button.b.alt:hover{background:var(--well);border-color:var(--ink)}
+button.b:disabled{opacity:.5;cursor:default}
+label{display:block;font-size:14px;font-weight:600;margin:12px 0 4px}
+input,textarea,select{font:inherit;color:inherit;background:var(--paper);border:1px solid var(--muted);padding:9px 10px;min-height:44px;width:100%;border-radius:0}
+textarea{min-height:88px;resize:vertical;display:block}
+.search{width:260px;max-width:100%}
+.err{color:var(--warn);font-size:14px;margin-top:6px}
+.done{color:var(--moss);font-size:14px;margin-top:6px}
+.form{max-width:640px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:0 16px}
+.check{display:flex;align-items:center;gap:10px;font-weight:400;font-size:16px;min-height:44px;margin:8px 0 0}
+.check input{width:20px;height:20px;min-height:0;flex:none}
+.agent{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:28px 0 4px}
+.agent .name{font-size:18px;font-weight:650}
+.log{margin:8px 0 0;padding:8px 12px;background:var(--well)}
+.log div+div{margin-top:8px}
+details summary{cursor:pointer;color:var(--moss);font-size:14px;margin-top:8px;min-height:32px}
+.wide{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
+th{font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+pre.copy{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--well);border:1px solid var(--rule);padding:14px;margin:12px 0 0;font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.sign{max-width:380px;margin:12vh auto 0;padding:0 20px}
+@media(max-width:640px){.two{grid-template-columns:1fr}.search{width:100%}main{padding-top:20px}}
+</style>
+<div id="sign" class="sign" hidden>
+  <h1>cowtree chat</h1>
+  <p class="lead" id="sign-why"></p>
+  <form id="sign-form" novalidate>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="off" required>
+    <p class="err" id="sign-err" role="alert" hidden></p>
+    <div class="btns"><button class="b" id="sign-go">Open the chat</button></div>
+  </form>
+</div>
+<div id="app" hidden>
+  <header class="top"><div class="in">
+    <h1>cowtree chat</h1>
+    <div class="live" role="status"><span class="dot" id="live-dot"></span><span id="live-text">Connecting</span></div>
+    <span class="grow"></span>
+    <input class="search" id="q" type="search" placeholder="Find words in everything" aria-label="Find words in everything">
+  </div></header>
+  <nav aria-label="Sections"><div class="in" id="tabs"></div></nav>
+  <main class="in" id="view"></main>
+</div>
+<script nonce="{{nonce}}">
+"use strict";
+const $ = id => document.getElementById(id);
+const TABS = [["you", "For you"], ["work", "Work now"], ["agents", "Agents"], ["chat", "Messages"], ["memory", "Rules and memory"], ["add", "Add an agent"]];
+const STATUS = {open: "In progress", back: "Sent back", done: "Waits for a check", accepted: "Accepted"};
+let S = null, tab = location.hash.slice(1) || "you", found = null, drafts = new Map(), flash = new Map(), busy = new Set(), invite = null;
+
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v === false || v == null) continue;
+    if (k === "class") e.className = v; else if (k === "on") for (const [n, f] of Object.entries(v)) e.addEventListener(n, f);
+    else if (k in e && k !== "list") e[k] = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+  return e;
+}
+const dim = (...k) => el("span", {class: "dim"}, ...k);
+
+function ago(t) {
+  if (!t) return "never";
+  const s = Math.max(0, Date.now() / 1000 - t);
+  if (s < 60) return "just now";
+  if (s < 3600) return Math.floor(s / 60) + " min ago";
+  if (s < 86400) return Math.floor(s / 3600) + " h ago";
+  return new Date(t * 1000).toLocaleDateString(undefined, {day: "numeric", month: "short"});
+}
+const clock = t => el("time", {class: "dim", title: new Date(t * 1000).toLocaleString(), "data-t": t}, ago(t));
+
+function agentOf(name) { return S.agents.find(a => a.name === name); }
+function nameOf(name) {
+  if (name === "user") return "You";
+  if (name === "all") return "everyone";
+  if (!name) return "Nobody yet";
+  const a = agentOf(name);
+  return a && a.alias ? a.alias : name;
+}
+function who(name) {
+  const a = agentOf(name);
+  return [el("b", {}, nameOf(name)), a && a.alias ? dim(name) : null];
+}
+
+async function api(path, data) {
+  const r = await fetch(path, data ? {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(data)} : {});
+  const j = await r.json().catch(() => ({error: "The page did not answer. Try again."}));
+  if (r.status === 401) { signIn(); throw new Error("Sign in again with your PIN."); }
+  if (!r.ok) throw new Error(j.error || "It did not work. Try again.");
+  return j;
+}
+
+// --- forms: what is typed stays while the page updates ---
+function field(key, kind, props, ...kids) {
+  const e = el(kind, Object.assign({"data-k": key}, props), ...kids);
+  if (drafts.has(key)) { if (e.type === "checkbox") e.checked = drafts.get(key); else e.value = drafts.get(key); }
+  e.addEventListener(e.type === "checkbox" || kind === "select" ? "change" : "input", () => drafts.set(key, e.type === "checkbox" ? e.checked : e.value));
+  return e;
+}
+const val = key => (drafts.get(key) || "").toString().trim();
+function note(key) {
+  const f = flash.get(key);
+  return f ? el("p", {class: f.ok ? "done" : "err", role: f.ok ? "status" : "alert"}, f.text) : null;
+}
+async function send(key, path, data, clear, okText) {
+  if (busy.has(key)) return;
+  busy.add(key); flash.delete(key); render();
+  try {
+    const r = await api(path, data);
+    for (const k of clear) drafts.delete(k);
+    flash.set(key, {ok: true, text: okText});
+    busy.delete(key);
+    return r;
+  } catch (e) {
+    flash.set(key, {ok: false, text: e.message});
+    busy.delete(key);
+  } finally { await load(); }
+}
+function need(key, textKey, what) {
+  if (val(textKey)) return true;
+  flash.set(key, {ok: false, text: what});
+  render();
+  const f = document.querySelector('[data-k="' + textKey + '"]');
+  if (f) f.focus();
+  return false;
+}
+
+// --- views ---
+function viewYou() {
+  const out = [el("h2", {}, "Waiting for you"), el("p", {class: "lead"}, "Agents stop here before something risky, or when only you know the answer. They go on with other work until you answer.")];
+  if (!S.requests.length && !S.asks.length) out.push(el("p", {class: "card"}, "Nothing waits for you."));
+  for (const r of S.requests) {
+    const k = "req" + r.id, off = busy.has(k);
+    const decide = yes => send(k, "/api/decide", {id: r.id, yes, text: val(k + "t")}, [k + "t"], yes ? "You said yes." : "You said no.");
+    out.push(el("div", {class: "card wait"},
+      el("div", {class: "who"}, who(r.agent), dim("asks for your yes"), clock(r.at)),
+      el("p", {class: "text"}, r.text),
+      el("label", {for: k + "t"}, "Add a note (not required)"), field(k + "t", "input", {id: k + "t", maxLength: 1500}),
+      el("div", {class: "btns"}, el("button", {class: "b", disabled: off, on: {click: () => decide(true)}}, "Yes, do it"), el("button", {class: "b alt", disabled: off, on: {click: () => decide(false)}}, "No, do not")),
+      note(k)));
+  }
+  for (const m of S.asks) {
+    const k = "ask" + m.id, off = busy.has(k);
+    const answer = text => send(k, "/api/answer", {id: m.id, text}, [k + "t"], "Sent.");
+    out.push(el("div", {class: "card wait"},
+      el("div", {class: "who"}, who(m.agent), dim("asks you"), clock(m.at)),
+      el("p", {class: "text"}, m.text),
+      m.options.length ? el("div", {class: "btns"}, m.options.map(o => el("button", {class: "b alt", disabled: off, on: {click: () => answer(o)}}, o))) : null,
+      el("label", {for: k + "t"}, m.options.length ? "Or write your own answer" : "Your answer"), field(k + "t", "textarea", {id: k + "t", maxLength: 2000}),
+      el("div", {class: "btns"}, el("button", {class: "b", disabled: off, on: {click: () => need(k, k + "t", "Write your answer first.") && answer(val(k + "t"))}}, "Send answer")),
+      note(k)));
+  }
+  const k = "say", off = busy.has(k);
+  const go = () => {
+    if (!need(k, "sayt", "Write what you want first.")) return;
+    const to = drafts.get("sayto") || "all", text = val("sayt");
+    if (drafts.get("sayo") !== false) send(k, "/api/order", {text, to: to === "all" ? "" : to}, ["sayt"], "Saved as an order. It stays open until somebody did it and it was checked.");
+    else send(k, "/api/say", {text, to}, ["sayt"], "Sent to " + nameOf(to) + ".");
+  };
+  const order = field("sayo", "input", {type: "checkbox", id: "sayo", checked: true});
+  out.push(el("h3", {}, "Tell the agents something"),
+    el("div", {class: "form"},
+      el("label", {for: "sayto"}, "To"),
+      field("sayto", "select", {id: "sayto"}, el("option", {value: "all"}, "Everyone (the master hands it out)"), S.agents.filter(a => a.status === "active").map(a => el("option", {value: a.name}, a.alias ? a.alias + " (" + a.name + ")" : a.name))),
+      el("label", {for: "sayt"}, "What do you want? (required)"), field("sayt", "textarea", {id: "sayt", maxLength: 2000, required: true}),
+      el("label", {class: "check", for: "sayo"}, order, "Keep it as an order until it is done and checked"),
+      el("div", {class: "btns"}, el("button", {class: "b", disabled: off, on: {click: go}}, "Send")), note(k)));
+  if (S.answered.length) out.push(el("details", {}, el("summary", {}, "What you said yes or no to"),
+    S.answered.map(r => el("div", {class: "row"}, el("div", {class: "who"}, who(r.agent), el("span", {class: "tag " + (r.status === "approved" ? "ok" : "bad")}, r.status === "approved" ? "You said yes" : "You said no"), clock(r.at)), el("p", {class: "text"}, r.text)))));
+  return out;
+}
+
+function stateOf(a, open) {
+  if (a.status === "invited") return ["", "Not joined yet"];
+  if (a.active) return ["on", "Active now"];
+  if (open && (!a.seen || S.now - a.seen > 3600)) return ["late", "Quiet since " + ago(a.seen) + ", with open work"];
+  return ["", "Last active " + ago(a.seen)];
+}
+function task(t) {
+  const last = t.log[t.log.length - 1];
+  return el("div", {class: "row"},
+    el("div", {class: "who"}, el("span", {class: "tag" + (t.status === "back" ? " bad" : "")}, STATUS[t.status]), t.giver === "user" ? el("span", {class: "tag you"}, "Your order") : dim("from " + nameOf(t.giver)), dim("task " + t.id), clock(t.at)),
+    el("p", {class: "text"}, t.text),
+    last ? el("div", {class: "log"}, el("div", {}, dim(nameOf(last.actor) + ", " + last.what + ", ", clock(last.at)), el("p", {class: "text"}, last.text))) : null,
+    t.log.length > 1 ? el("details", {}, el("summary", {}, "All " + t.log.length + " steps"), el("div", {class: "log"}, t.log.map(l => el("div", {}, dim(nameOf(l.actor) + ", " + l.what + ", ", clock(l.at)), el("p", {class: "text"}, l.text))))) : null);
+}
+function viewWork() {
+  const out = [el("h2", {}, "Work now"), el("p", {class: "lead"}, "Each agent and the work it holds. A task is finished only when somebody else checked the proof.")];
+  const free = S.work.filter(t => !t.agent);
+  if (free.length) out.push(el("div", {class: "agent"}, el("span", {class: "name"}, "Nobody yet"), dim("free to take")), free.map(task));
+  const order = a => (a.active ? 0 : 1);
+  for (const a of S.agents.filter(a => a.status !== "invited").sort((x, y) => order(x) - order(y))) {
+    const mine = S.work.filter(t => t.agent === a.name);
+    if (!mine.length && !a.active) continue;
+    const [cls, text] = stateOf(a, mine.length);
+    out.push(el("div", {class: "agent"}, el("span", {class: "dot " + cls}), el("span", {class: "name"}, nameOf(a.name)), a.alias ? dim(a.name) : null, el("span", {class: "dim" + (cls === "late" ? " warn" : "")}, text)),
+      mine.length ? mine.map(task) : el("p", {class: "dim"}, "No task written down."));
+  }
+  if (out.length === 2) out.push(el("p", {class: "card"}, "No open work and no agent is active."));
+  if (S.past.length) out.push(el("details", {}, el("summary", {}, "Accepted work (" + S.past.length + ")"), S.past.map(task)));
+  return out;
+}
+
+function viewAgents() {
+  const rows = S.agents.map(a => {
+    const open = S.work.filter(t => t.agent === a.name).length, [cls, text] = stateOf(a, open);
+    return el("tr", {}, el("td", {}, el("b", {}, nameOf(a.name)), a.alias ? el("div", {class: "dim"}, a.name) : null),
+      el("td", {}, el("span", {class: "live"}, el("span", {class: "dot " + cls}), el("span", {class: cls === "late" ? "warn" : ""}, text))),
+      el("td", {}, a.tool || "-", el("div", {class: "dim"}, a.role)), el("td", {class: "num"}, open), el("td", {class: "num"}, a.points), el("td", {}, a.first), el("td", {class: "num" + (a.false ? " warn" : "")}, a.false));
+  });
+  return [el("h2", {}, "Agents"), el("p", {class: "lead"}, "Active means the agent did something in the last 5 minutes. Nobody is pinged for this."),
+    el("div", {class: "wide"}, el("table", {}, el("thead", {}, el("tr", {}, ["Name", "State", "Tool and role"].map(h => el("th", {}, h)), el("th", {class: "num"}, "Open work"), el("th", {class: "num"}, "Points"), el("th", {}, "Right the first time"), el("th", {class: "num"}, "False proof"))), el("tbody", {}, rows)))];
+}
+
+function message(m) {
+  const state = m.ask ? el("span", {class: "tag" + (m.closed ? "" : " you")}, m.closed ? "Question, answered" : "Question, open") : null;
+  return el("div", {class: "row"},
+    el("div", {class: "who"}, who(m.sender), dim("to"), who(m.recipient), state, dim("#" + m.id), clock(m.at), m.reply_to ? dim("answers #" + m.reply_to) : null),
+    el("p", {class: "text"}, m.text));
+}
+function viewChat() {
+  const pick = drafts.get("chatw") || "";
+  const list = S.messages.filter(m => !pick || m.sender === pick || m.recipient === pick).reverse();
+  return [el("h2", {}, "Messages"), el("p", {class: "lead"}, "Everything the agents wrote to each other, newest first. Showing the last " + S.messages.length + " of " + S.total + ". Use the search for older ones."),
+    el("div", {class: "form"}, el("label", {for: "chatw"}, "Show"), field("chatw", "select", {id: "chatw", on: {change: render}}, el("option", {value: ""}, "All agents"), el("option", {value: "user"}, "You"), S.agents.map(a => el("option", {value: a.name}, a.alias ? a.alias + " (" + a.name + ")" : a.name)))),
+    list.length ? list.map(message) : el("p", {class: "card"}, "No messages yet.")];
+}
+
+function noteRow(n) {
+  return el("div", {class: "row"}, el("div", {class: "who"}, el("b", {}, n.topic), dim(nameOf(n.author)), clock(n.at)), el("p", {class: "text"}, n.text));
+}
+function viewMemory() {
+  const part = (title, kinds, none) => { const r = S.notes.filter(n => kinds.includes(n.kind)); return [el("h3", {}, title), r.length ? r.map(noteRow) : el("p", {class: "dim"}, none)]; };
+  return [el("h2", {}, "Rules and memory"), el("p", {class: "lead"}, "What lasts. Every agent must read new rules and decisions before it can write."),
+    part("How things stand", ["state"], "No state saved yet."), part("Rules and decisions", ["rule", "decision"], "None yet."), part("What agents learned", ["learning"], "None yet."),
+    el("h3", {}, "Files held by an agent"), S.locks.length ? S.locks.map(l => el("div", {class: "row"}, el("b", {}, nameOf(l.agent)), " ", dim("until " + new Date(l.until * 1000).toLocaleTimeString()), el("p", {class: "text"}, l.path))) : el("p", {class: "dim"}, "None."),
+    el("h3", {}, "Commands in the shared terminal"), S.runs.length ? S.runs.map(r => el("div", {class: "row"}, el("div", {class: "who"}, who(r.agent), dim("in " + r.term + ", result " + r.rc), clock(r.at)), el("p", {class: "text"}, r.command))) : el("p", {class: "dim"}, "None.")];
+}
+
+function viewAdd() {
+  const k = "add", off = busy.has(k);
+  const go = async () => {
+    const name = val("addn").toLowerCase();
+    if (!need(k, "addn", "Give the agent a name first.")) return;
+    if (!/^[a-z0-9][a-z0-9-]{1,31}$/.test(name)) { flash.set(k, {ok: false, text: "Use 2 to 32 small letters, numbers and -. For example: web-fixes or kiro."}); return render(); }
+    const r = await send(k, "/api/invite", {name, tool: val("addt"), lead: drafts.get("addl") === true}, ["addn", "addt", "addl"], "Ready. Copy the text below.");
+    if (r) { invite = {name, text: r.said}; render(); }
+  };
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(invite.text); flash.set("copy", {ok: true, text: "Copied. Paste it into the chat of " + invite.name + "."}); }
+    catch (e) { flash.set("copy", {ok: false, text: "Copy did not work. Select the text and copy it by hand."}); }
+    render();
+  };
+  return [el("h2", {}, "Add an agent"), el("p", {class: "lead"}, "Make a text, paste it into the chat of the new agent, and it joins by itself. It works for any agent with a shell or the cowtree MCP tool. The same name again gives that agent a new key."),
+    el("div", {class: "form"},
+      el("div", {class: "two"},
+        el("div", {}, el("label", {for: "addn"}, "Name of its seat (required)"), field("addn", "input", {id: "addn", maxLength: 32, autocapitalize: "none", spellcheck: false, required: true})),
+        el("div", {}, el("label", {for: "addt"}, "Tool, for example claude or kiro"), field("addt", "input", {id: "addt", maxLength: 20, autocapitalize: "none", spellcheck: false}))),
+      el("label", {class: "check", for: "addl"}, field("addl", "input", {type: "checkbox", id: "addl"}), "It may check the work of others and write rules (a lead)"),
+      el("div", {class: "btns"}, el("button", {class: "b", disabled: off, on: {click: go}}, "Make the text")), note(k)),
+    invite ? [el("h3", {}, "Text for " + invite.name), el("p", {class: "dim"}, "It holds a code that works once, for 24 hours. Give it to this agent only."), el("pre", {class: "copy", tabIndex: 0}, invite.text), el("div", {class: "btns"}, el("button", {class: "b", on: {click: copy}}, "Copy the text")), note("copy")] : null];
+}
+
+function viewFound() {
+  return [el("h2", {}, "Found: " + found.length + (found.length === 80 ? " or more" : "")), el("p", {class: "lead"}, "In messages, work, memory and the old notes file."),
+    found.length ? found.map(r => el("div", {class: "row"}, el("div", {class: "who"}, el("span", {class: "tag"}, r.kind), el("b", {}, r.head), r.at ? clock(r.at) : null), el("p", {class: "text"}, r.text))) : el("p", {class: "card"}, "Nothing found. Try fewer words.")];
+}
+
+const VIEWS = {you: viewYou, work: viewWork, agents: viewAgents, chat: viewChat, memory: viewMemory, add: viewAdd};
+function render() {
+  if (!S) return;
+  if (!VIEWS[tab]) tab = "you";
+  const waiting = S.requests.length + S.asks.length, active = S.agents.filter(a => a.active).length;
+  const at = document.activeElement, key = at && at.getAttribute("data-k"), pos = key && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
+  const y = scrollY;
+  $("tabs").replaceChildren(...TABS.map(([id, name]) => el("button", {"aria-current": id === tab && !found ? "page" : false, on: {click: () => { tab = id; found = null; $("q").value = ""; history.replaceState(null, "", "#" + id); render(); scrollTo(0, 0); }}},
+    name, id === "you" && waiting ? el("span", {class: "n"}, waiting) : null, id === "agents" ? el("span", {class: "dim"}, " " + active + " active") : null)));
+  $("view").replaceChildren(...[found ? viewFound() : VIEWS[tab]()].flat(4).filter(Boolean));
+  document.title = (waiting ? "(" + waiting + ") " : "") + "cowtree chat";
+  if (key) { const f = document.querySelector('[data-k="' + key + '"]'); if (f) { f.focus({preventScroll: true}); if (pos) try { f.setSelectionRange(pos[0], pos[1]); } catch (e) {} } }
+  scrollTo(0, y);
+}
+
+// --- live ---
+let last = "", stream = null;
+async function load() {
+  try {
+    const s = await api("/api/state"), now = JSON.stringify(Object.assign({}, s, {now: 0}));
+    S = s;
+    if (now !== last || flash.size || busy.size) { last = now; render(); }
+  } catch (e) {}
+}
+function live(ok) { $("live-dot").className = "dot" + (ok ? " on" : " late"); $("live-text").textContent = ok ? "Live" : "Not connected. Trying again"; }
+function connect() {
+  if (stream) stream.close();
+  stream = new EventSource("/api/live");
+  stream.onopen = () => live(true);
+  stream.onmessage = load;
+  stream.onerror = () => { live(false); if (stream.readyState === 2) setTimeout(start, 3000); };
+}
+setInterval(() => document.querySelectorAll("time[data-t]").forEach(t => { t.textContent = ago(+t.dataset.t); }), 30000);
+
+let timer = 0;
+$("q").addEventListener("input", () => {
+  clearTimeout(timer);
+  timer = setTimeout(async () => {
+    const q = $("q").value.trim();
+    try { found = q ? await api("/api/search?q=" + encodeURIComponent(q)) : null; } catch (e) { found = []; }
+    render();
+  }, 250);
+});
+
+function signIn(first) {
+  if (stream) stream.close();
+  $("app").hidden = true; $("sign").hidden = false;
+  if (first != null) $("sign-why").textContent = first ? "Choose a PIN of 4 to 12 digits. Only you should know it: with it you answer the agents as yourself. You type it once in each browser." : "Type your PIN to read and answer.";
+  $("pin").focus();
+}
+$("sign-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  const pin = $("pin").value.trim(), err = $("sign-err");
+  err.hidden = true;
+  if (!/^\d{4,12}$/.test(pin)) { err.textContent = "The PIN has 4 to 12 digits."; err.hidden = false; return $("pin").focus(); }
+  $("sign-go").disabled = true;
+  try { await api("/api/pin", {pin}); $("pin").value = ""; await start(); }
+  catch (x) { err.textContent = x.message; err.hidden = false; $("pin").focus(); }
+  $("sign-go").disabled = false;
+});
+async function start() {
+  let me;
+  try { me = await fetch("/api/me").then(r => r.json()); } catch (e) { live(false); return setTimeout(start, 3000); }
+  if (!me.known) return signIn(!me.pin);
+  $("sign").hidden = true; $("app").hidden = false;
+  await load(); connect();
+}
+start();
+</script>
+</html>

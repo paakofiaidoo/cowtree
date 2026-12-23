@@ -1,0 +1,323 @@
+import fcntl, glob, hashlib, hmac, http.server, json, os, pwd, secrets, subprocess, sys, threading, time
+from urllib.parse import parse_qs, urlsplit
+
+import chat
+
+PORT = 8377
+ACTIVE = 300
+SESSION_DAYS = 180
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOURCES = [os.path.join(HERE, f) for f in ("web.py", "chat.py", "web.html")]
+
+
+def setting(db, key, value=None):
+    if value is None:
+        r = db.execute("select value from settings where key=?", (key,)).fetchone()
+        return r["value"] if r else ""
+    db.execute("insert or replace into settings values(?,?)", (key, str(value)))
+
+
+def lock():
+    """The running server holds this lock; None means that it runs already."""
+    h = open(os.path.join(chat.HUB, "web.lock"), "a+")
+    try:
+        fcntl.flock(h, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return h
+    except OSError:
+        h.close()
+
+
+def running():
+    h = lock()
+    if h: h.close()
+    return not h
+
+
+def spawn():
+    keep = {k: os.environ[k] for k in ("PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR") if k in os.environ}
+    keep["COWTREE_HUB"] = chat.HUB
+    with open(os.path.join(chat.HUB, "web.log"), "w") as log:
+        subprocess.Popen([sys.executable, os.path.join(HERE, "web.py")], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd="/", env=keep)
+
+
+def up(db):
+    """Starts the page again when it was switched on and is not running, for example after a restart of the machine."""
+    if setting(db, "web_port") and not running(): spawn()
+
+
+def start(db, port=None):
+    old = setting(db, "web_port")
+    if port and old and int(old) != port: stop(db)
+    port = port or int(old or PORT)
+    setting(db, "web_port", port)
+    if not running(): spawn()
+    for _ in range(50):
+        if running() and setting(db, "web_ready") == str(port): return "http://127.0.0.1:%d" % port
+        time.sleep(0.1)
+    with open(os.path.join(chat.HUB, "web.log")) as h: raise chat.Refused("the page did not start. %s" % (h.read().strip().split("\n")[-1] or "Try again"))
+
+
+def stop(db):
+    setting(db, "web_port", "")
+    for _ in range(50):
+        if not running(): return
+        time.sleep(0.1)
+    raise chat.Refused("the page did not stop")
+
+
+# --- who is active ---
+
+def transcripts():
+    """Session ids of Claude Code and when each last wrote; it needs no ping and no tokens."""
+    home, out = pwd.getpwuid(os.getuid()).pw_dir, {}
+    for root in {os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(home, ".claude"), *glob.glob(os.path.join(home, ".claude-*", "")), *glob.glob(os.path.join(home, ".claude-*", "*", ""))}:
+        for f in glob.glob(os.path.join(root, "projects", "*", "*.jsonl")):
+            try: t = os.stat(f).st_mtime
+            except OSError: continue
+            if time.time() - t < 86400: out[os.path.basename(f)[:-6]] = t
+    return out
+
+
+def activity():
+    out = {}
+    for session, t in transcripts().items():
+        f = os.path.join(chat.HUB, "keys", chat.digest("CLAUDE_CODE_SESSION_ID:" + session)[:32])
+        try:
+            with open(f) as h: out[chat.digest(h.read().strip())] = t
+        except OSError: pass
+    return out
+
+
+class Live:
+    """Tells every open page that something changed."""
+    def __init__(self):
+        self.version, self.seen, self.cond = 1, {}, threading.Condition()
+
+    def bump(self):
+        with self.cond:
+            self.version += 1
+            self.cond.notify_all()
+
+    def watch(self, server):
+        db = chat.connect()
+        code = [os.stat(f).st_mtime for f in SOURCES]
+        port, last, checked = setting(db, "web_port"), None, 0
+        while True:
+            try:
+                now = db.execute("pragma data_version").fetchone()[0]
+                if setting(db, "web_port") != port or not os.path.exists(os.path.join(chat.HUB, "hub.db")): break
+                if time.time() - checked > 15:
+                    checked, seen = time.time(), activity()
+                    if [os.stat(f).st_mtime for f in SOURCES] != code: break
+                    on = lambda s: {k for k, t in s.items() if time.time() - t < ACTIVE}
+                    if on(seen) != on(self.seen): now = -checked
+                    self.seen = seen
+                if now != last: last = now; self.bump()
+            except Exception as e:
+                print("watch: %s" % e, flush=True); break
+            time.sleep(0.5)
+        server.shutdown()
+
+
+LIVE = Live()
+
+
+# --- what the page shows ---
+
+def state(db):
+    def rows(q, *p): return [dict(r) for r in db.execute(q, p)]
+    now, score = time.time(), chat.scores(db)
+    logs = {}
+    for l in rows("select task, actor, what, text, at from task_log order by id"): logs.setdefault(l.pop("task"), []).append(l)
+    tasks = rows("select id, agent, giver, text, status, at from tasks order by id desc")
+    for t in tasks: t["log"] = logs.get(t["id"], [])
+    agents = rows("select name, alias, role, tool, status, seen, key_hash, grants from agents where status<>'removed' order by role<>'master', role<>'lead', name")
+    for a in agents:
+        a["seen"] = max(a["seen"] or 0, LIVE.seen.get(a.pop("key_hash"), 0)) or None
+        a["active"] = a["status"] == "active" and bool(a["seen"]) and now - a["seen"] < ACTIVE
+        a.update(score[a["name"]])
+    msgs = rows("select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m order by id desc limit 400")
+    for m in msgs: m["options"] = json.loads(m["options"] or "[]")
+    asks = rows("select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id")
+    for m in asks: m["options"] = json.loads(m["options"] or "[]")
+    return {"now": now, "asks": asks,
+            "requests": rows("select id, agent, what text, at from approvals where status='open' order by id"),
+            "answered": rows("select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30"),
+            "work": [t for t in tasks if t["status"] != "accepted"], "past": [t for t in tasks if t["status"] == "accepted"][:100],
+            "agents": agents, "messages": msgs[::-1], "total": db.execute("select count(*) from messages").fetchone()[0],
+            "notes": rows("select id, kind, topic, text, author, at from notes where replaced_by is null order by id desc"),
+            "locks": rows("select * from locks where until>? order by path", now),
+            "runs": rows("select agent, term, command, rc, at from term_log order by id desc limit 100")}
+
+
+def search(db, q):
+    words = q.split()[:8]
+    if not words: return []
+    out = []
+    for kind, col, sql in (("Memory", "(topic||' '||text)", "select topic||', '||author head, text, at from notes"),
+                           ("Message", "text", "select '#'||id||' '||sender||' to '||recipient head, text, at from messages"),
+                           ("Work", "text", "select 'task '||id||' '||agent head, text, at from tasks"),
+                           ("Old notes", "text", "select source||':'||line head, substr(text,1,1500) text, null at from history")):
+        cond = " and ".join("%s like ? escape '\\'" % col for _ in words)
+        out += [dict(r, kind=kind) for r in db.execute("%s where %s order by id desc limit 20" % (sql, cond), [chat.like(w) for w in words])]
+    return out
+
+
+# --- the person ---
+
+class Guard:
+    """Only the person knows the PIN, so an agent does not answer as the user by a plain web request."""
+    def __init__(self): self.fails, self.until, self.lock = 0, 0, threading.Lock()
+
+    def pin(self, db, pin):
+        with self.lock:
+            if time.time() < self.until: raise chat.Refused("too many wrong PINs. Wait one minute")
+            if not (pin.isdigit() and 4 <= len(pin) <= 12): raise chat.Refused("the PIN has 4 to 12 digits")
+            old = setting(db, "web_pin")
+            salt = old.split(":")[0] if old else secrets.token_hex(16)
+            new = "%s:%s" % (salt, hashlib.pbkdf2_hmac("sha256", pin.encode(), bytes.fromhex(salt), 400000).hex())
+            if old and not hmac.compare_digest(old, new):
+                self.fails += 1
+                if self.fails >= 5: self.fails, self.until = 0, time.time() + 60
+                raise chat.Refused("this PIN is wrong")
+            self.fails = 0
+        token = secrets.token_urlsafe(32)
+        with chat.write(db):
+            if not old:
+                setting(db, "web_pin", new)
+                chat.event(db, "user", "set the PIN", "page")
+            db.execute("delete from web_sessions where at<?", (time.time() - SESSION_DAYS * 86400,))
+            db.execute("insert into web_sessions values(?,?)", (chat.digest(token), time.time()))
+        return token
+
+    def known(self, db, token):
+        return bool(token) and db.execute("select 1 from web_sessions where token_hash=? and at>?", (chat.digest(token), time.time() - SESSION_DAYS * 86400)).fetchone() is not None
+
+
+GUARD = Guard()
+
+
+def act(db, what, d):
+    def num(): return int(d["id"])
+    def text(): return chat.body([str(d.get("text") or "")])
+    if what == "answer": return chat.answer_question(db, num(), text())
+    if what == "decide":
+        if not isinstance(d["yes"], bool): raise ValueError
+        return chat.decide(db, num(), "approved" if d["yes"] else "denied", chat.body([str(d["text"])]) if str(d.get("text") or "").strip() else "")
+    if what == "say": return chat.say(db, str(d["to"]), text())
+    if what == "order": return chat.order(db, "user", text(), str(d.get("to") or ""))
+    if what == "invite":
+        name = str(d["name"]).strip().lower()
+        return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
+    raise chat.Refused("unknown action")
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    server_version, sys_version = "cowtree", ""
+
+    def log_message(self, *a): pass
+
+    def send(self, code, data, kind="application/json", headers=()):
+        raw = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(code)
+        for k, v in (("Content-Type", kind + "; charset=utf-8"), ("Content-Length", str(len(raw))), ("Cache-Control", "no-store"), ("X-Content-Type-Options", "nosniff"), ("Referrer-Policy", "no-referrer"), *headers): self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD": self.wfile.write(raw)
+
+    def hosts(self):
+        port = self.server.server_port
+        return ["127.0.0.1:%d" % port, "localhost:%d" % port]
+
+    def token(self):
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "cowtree_%d" % self.server.server_port: return v
+
+    # Another web site may know this address: its name in Host or Origin gives it away.
+    def do_GET(self): self.guarded(self.get)
+    def do_POST(self): self.guarded(self.post)
+
+    def guarded(self, fn):
+        if self.headers.get("Host") not in self.hosts(): return self.send(403, {"error": "wrong host"})
+        db = None
+        try:
+            db = chat.connect()
+            fn(db)
+        except chat.Refused as e: self.send(409, {"error": str(e)})
+        except (KeyError, ValueError, TypeError): self.send(400, {"error": "the request is not right"})
+        except (BrokenPipeError, ConnectionResetError): self.close_connection = True
+        except Exception as e:
+            print("error: %r" % e, flush=True)
+            self.send(500, {"error": "something failed; see web.log in the hub"})
+        finally:
+            if db: db.close()
+
+    def get(self, db):
+        url = urlsplit(self.path)
+        if url.path == "/":
+            nonce = secrets.token_urlsafe(16)
+            with open(os.path.join(HERE, "web.html"), encoding="utf-8") as h: page = h.read().replace("{{nonce}}", nonce)
+            csp = "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" % (nonce, nonce)
+            return self.send(200, page.encode(), "text/html", [("Content-Security-Policy", csp)])
+        if url.path == "/api/me": return self.send(200, {"known": GUARD.known(db, self.token()), "pin": bool(setting(db, "web_pin"))})
+        if not GUARD.known(db, self.token()): return self.send(401, {"error": "sign in with your PIN"})
+        if url.path == "/api/state": return self.send(200, state(db))
+        if url.path == "/api/search": return self.send(200, search(db, parse_qs(url.query).get("q", [""])[0][:200]))
+        if url.path == "/api/live": return self.live()
+        self.send(404, {"error": "not found"})
+
+    def live(self):
+        self.close_connection = True
+        self.send_response(200)
+        for k, v in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("Connection", "close")): self.send_header(k, v)
+        self.end_headers()
+        last = 0
+        while True:
+            with LIVE.cond:
+                if LIVE.version == last: LIVE.cond.wait(15)
+                same, last = LIVE.version == last, LIVE.version
+            self.wfile.write(b": still here\n\n" if same else b"data: %d\n\n" % last)
+            self.wfile.flush()
+
+    def post(self, db):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 20000: self.close_connection = True; return self.send(413, {"error": "too long"})
+        raw = self.rfile.read(n)
+        if self.headers.get("Origin") not in ["http://" + h for h in self.hosts()] or not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            return self.send(403, {"error": "wrong origin"})
+        d = json.loads(raw)
+        if not isinstance(d, dict): raise ValueError
+        if self.path == "/api/pin":
+            token = GUARD.pin(db, str(d["pin"]))
+            return self.send(200, {"ok": True}, headers=[("Set-Cookie", "cowtree_%d=%s; HttpOnly; SameSite=Strict; Path=/; Max-Age=%d" % (self.server.server_port, token, SESSION_DAYS * 86400))])
+        if not GUARD.known(db, self.token()): return self.send(401, {"error": "sign in with your PIN"})
+        with chat.write(db): said = act(db, self.path[len("/api/"):], d)
+        self.send(200, {"ok": True, "said": said})
+
+
+class Server(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+def serve():
+    os.umask(0o077)
+    held = lock()
+    if not held: return
+    db = chat.connect()
+    port = setting(db, "web_port")
+    if not port: return
+    setting(db, "web_ready", "")
+    try: server = Server(("127.0.0.1", int(port)), Handler)
+    except OSError as e:
+        setting(db, "web_port", "")
+        sys.exit("port %s is not free (%s). Choose one: cowtree chat page --port <number>" % (port, e.strerror))
+    setting(db, "web_ready", port)
+    db.close()
+    threading.Thread(target=LIVE.watch, args=(server,), daemon=True).start()
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    serve()

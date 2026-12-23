@@ -184,7 +184,6 @@ def main():
     a = p.parse_args()
     try:
         rc = a.fn(a) or 0
-        if a.cmd in ("run", "wait", "stop", "close") and os.path.exists(os.path.join(chat.HUB, "chat.html")): chat.write_page(chat.connect())
     except Refused as e: sys.exit("cowtree term: %s" % e)
     except (OSError, sqlite3.Error) as e: sys.exit("cowtree term: %s" % e)
     except KeyboardInterrupt: sys.exit(130)

@@ -1,13 +1,11 @@
-"""cowtree chat: verified messages between coding agents on one machine. Standard library only."""
-import argparse, difflib, hashlib, os, pwd, re, secrets, sqlite3, subprocess, sys, time
-
-from chat_page import page
+import argparse, difflib, hashlib, json, os, pwd, re, secrets, sqlite3, subprocess, sys, time
 
 # The real home: an agent that was started with its own $HOME still finds the same hub.
 DATA = os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".local/share"), "cowtree")
 HUB = os.path.expanduser(os.environ.get("COWTREE_HUB") or os.path.join(DATA, "hub"))
 SESSION_VARS = ("COWTREE_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", "GEMINI_SESSION_ID")
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
+ALIAS = re.compile(r"[A-Z][a-z]{1,15}")
 SECRET = re.compile(r"ct[ki]_[0-9a-f]{20,}")
 RESERVED = {"all", "user", "human", "system", "hub", "cowtree"}
 KINDS = ("rule", "decision", "learning", "state")
@@ -37,6 +35,8 @@ create table if not exists tasks(id integer primary key autoincrement, agent tex
 create table if not exists task_log(id integer primary key autoincrement, task integer not null, actor text not null, what text not null, text text not null, at real not null);
 create table if not exists points(id integer primary key autoincrement, agent text not null, points integer not null, why text not null,
   reason text not null, task integer, giver text not null, at real not null);
+create table if not exists settings(key text primary key, value text not null);
+create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 """
 
@@ -58,6 +58,10 @@ def connect(create=False):
     db.row_factory = sqlite3.Row
     db.execute("pragma journal_mode=wal")
     db.executescript(SCHEMA)
+    for table, col in (("messages", "options"), ("agents", "alias")):
+        if col not in [c["name"] for c in db.execute("pragma table_info(%s)" % table)]:
+            try: db.execute("alter table %s add column %s text not null default ''" % (table, col))
+            except sqlite3.OperationalError: pass
     return db
 
 
@@ -192,7 +196,7 @@ def show(text):
 
 
 def show_msg(m, roles):
-    tags = "".join([" · reply to #%d" % m["reply_to"] if m["reply_to"] else "",
+    tags = "".join([" · FROM THE PERSON, on the page" if m["sender"] == "user" else "", " · reply to #%d" % m["reply_to"] if m["reply_to"] else "",
                     " · QUESTION, %s" % ("closed" if m["closed"] else "open") if m["ask"] else ""])
     return "#%d %s (%s) → %s · %s%s\n%s" % (m["id"], m["sender"], roles.get(m["sender"], "?"), m["recipient"], when(m["at"]), tags, show(m["text"]))
 
@@ -210,10 +214,10 @@ def event(db, actor, action, target):
     db.execute("insert into events(actor,action,target,at) values(?,?,?,?)", (actor, action, target, time.time()))
 
 
-def post(db, sender, to, text, ask=0, reply_to=None):
+def post(db, sender, to, text, ask=0, reply_to=None, options=()):
     count(db, sender, wrote=len(text))
-    return db.execute("insert into messages(sender,recipient,text,ask,reply_to,at) values(?,?,?,?,?,?)",
-                      (sender, to, text, ask, reply_to, time.time())).lastrowid
+    return db.execute("insert into messages(sender,recipient,text,ask,reply_to,at,options) values(?,?,?,?,?,?,?)",
+                      (sender, to, text, ask, reply_to, time.time(), json.dumps(list(options)) if options else "")).lastrowid
 
 
 def top_id(db):
@@ -233,25 +237,53 @@ def cmd_init(a):
     print("hub %s\n%s is the master\n%s" % (HUB, a.name, save_key(key, a.name)))
 
 
+def invite(db, by, name, role="", tool=""):
+    check_name(name)
+    old = db.execute("select * from agents where name=?", (name,)).fetchone()
+    if (old and old["role"] == "master") or (name == "master" and by != "master"):
+        raise Refused("the name of the master cannot be invited; see: cowtree chat handover")
+    if db.execute("select 1 from agents where lower(alias)=?", (name,)).fetchone(): raise Refused("%s is the first name of another agent" % name)
+    code = "cti_" + secrets.token_hex(16)
+    if not old:
+        db.execute("insert into agents(name,role,tool,status,since) values(?,?,?,'invited',?)", (name, role or "agent", tool, top_id(db)))
+    else:
+        db.execute("update agents set role=?, tool=?, status=case status when 'removed' then 'invited' else status end where name=?", (role or old["role"], tool or old["tool"], name))
+    db.execute("update invites set used=1 where name=?", (name,))
+    db.execute("insert into invites(code_hash,name,expires) values(?,?,?)", (digest(code), name, time.time() + INVITE_HOURS * 3600))
+    event(db, by, "invite", name)
+    return code, bool(old and old["status"] == "active")
+
+
+def join_text(name, code):
+    return """You are invited to our agent chat (cowtree) as "%s". Do these steps now.
+1. Run in your shell: cowtree chat join %s
+   If you have no shell, call the MCP tool cowtree_chat with args ["join", "%s"].
+2. Run: cowtree chat start
+   Read the rules it shows and follow them.
+3. Give yourself a first name that people can say: cowtree chat alias <Name>
+4. From now on, talk to the other agents only there, and run "cowtree chat start" at the start of every session.
+The code works once, for %d hours. Do not show it to another agent.""" % (name, code, code, INVITE_HOURS)
+
+
 def cmd_invite(a):
-    check_name(a.name)
     db = connect()
     with write(db):
         who = me(db, "master")
-        old = db.execute("select * from agents where name=?", (a.name,)).fetchone()
-        if (old and old["role"] == "master") or (a.name == "master" and who["name"] != "master"):
-            raise Refused("the name of the master cannot be invited; see: cowtree chat handover")
-        code = "cti_" + secrets.token_hex(16)
-        if not old:
-            db.execute("insert into agents(name,role,tool,status,since) values(?,?,?,'invited',?)", (a.name, a.role or "agent", a.tool, top_id(db)))
-        else:
-            db.execute("update agents set role=?, tool=? where name=?", (a.role or old["role"], a.tool or old["tool"], a.name))
-        db.execute("update invites set used=1 where name=?", (a.name,))
-        db.execute("insert into invites(code_hash,name,expires) values(?,?,?)", (digest(code), a.name, time.time() + INVITE_HOURS * 3600))
-        event(db, who["name"], "invite", a.name)
+        code, had_key = invite(db, who["name"], a.name, a.role, a.tool)
     print("give this to %s only; it works once, for %d hours:\n  cowtree chat join %s" % (a.name, INVITE_HOURS, code))
-    if old and old["status"] == "active":
-        print("%s has a key now; it stops working when this code is used" % a.name)
+    if had_key: print("%s has a key now; it stops working when this code is used" % a.name)
+
+
+def cmd_alias(a):
+    if not ALIAS.fullmatch(a.name) or a.name.lower() in RESERVED: raise Refused("a first name is one word of 2 to 16 letters with a capital, like Mara")
+    db = connect()
+    with write(db):
+        who = me(db)
+        if db.execute("select 1 from agents where name<>? and (lower(alias)=lower(?) or name=lower(?))", (who["name"], a.name, a.name)).fetchone():
+            raise Refused("%s is taken. Pick another first name" % a.name)
+        db.execute("update agents set alias=? where name=?", (a.name, who["name"]))
+        event(db, who["name"], "alias " + a.name, who["name"])
+    print("%s is %s now. People and agents can write to either name" % (who["name"], a.name))
 
 
 def cmd_join(a):
@@ -333,9 +365,18 @@ def cmd_send(a, ask=0):
     db = connect()
     with write(db):
         who = worker(db)
+        if a.to not in ("all", "user"):
+            t = db.execute("select name from agents where alias<>'' and lower(alias)=lower(?)", (a.to,)).fetchone()
+            if t: a.to = t["name"]
         not_again(db.execute("select id, text from messages where sender=? and recipient=? and at>? order by id desc limit 30",
                              (who["name"], a.to, time.time() - 86400)).fetchall(), text, a.again)
-        if a.to == "all":
+        options = [short(clean(o), 40) for o in getattr(a, "option", None) or []]
+        if options and a.to != "user": raise Refused("--option is for a question to the user")
+        if a.to == "user":
+            if not ask: raise Refused("the person reads the page, not an inbox. Ask a question: cowtree chat ask user \"...\"; for a yes before something risky: cowtree chat request")
+            if not 0 <= len(options) <= 4 or len(set(options)) != len(options) or "" in options: raise Refused("give up to 4 different answers with --option")
+            not_again(db.execute("select id, text from messages where recipient='user' and ask=1 and closed=0").fetchall(), text, a.again)
+        elif a.to == "all":
             if who["role"] != "master": raise Refused("only the master writes to all")
             if ask: raise Refused("ask one agent, not all")
         else:
@@ -343,8 +384,8 @@ def cmd_send(a, ask=0):
             if not t or t["status"] == "removed":
                 raise Refused("no agent %s. Active: %s" % (a.to, ", ".join(r["name"] for r in db.execute("select name from agents where status='active' order by name"))))
             if a.to == who["name"]: raise Refused("this is you")
-        i = post(db, who["name"], a.to, text, ask)
-    print("sent #%d to %s" % (i, a.to))
+        i = post(db, who["name"], a.to, text, ask, options=options)
+    print("sent #%d to %s%s" % (i, a.to, "; the answer comes to your inbox. Go on with other work" if a.to == "user" else ""))
 
 
 def cmd_ask(a):
@@ -359,6 +400,7 @@ def cmd_reply(a):
         m = visible(db, who, a.id)
         to = m["recipient"] if m["sender"] == who["name"] else m["sender"]
         if to == "all": raise Refused("write to all with: cowtree chat send all")
+        if to == "user": raise Refused("the person answered on the page; a new question is: cowtree chat ask user")
         t = db.execute("select status from agents where name=?", (to,)).fetchone()
         if not t or t["status"] == "removed": raise Refused("%s was removed" % to)
         i = post(db, who["name"], to, text, reply_to=a.id)
@@ -369,7 +411,7 @@ def cmd_reply(a):
 
 def visible(db, who, i):
     m = db.execute("select * from messages where id=?", (i,)).fetchone()
-    if not m or (who["role"] != "master" and who["name"] not in (m["sender"], m["recipient"]) and m["recipient"] != "all"):
+    if not m or (who["role"] != "master" and who["name"] not in (m["sender"], m["recipient"]) and m["recipient"] not in ("all", "user")):
         raise Refused("no message #%d for you" % i)
     return m
 
@@ -417,14 +459,14 @@ def cmd_open(a):
 
 
 def mine_sql(who):
-    return "(%d or sender=:n or recipient=:n or recipient='all')" % (who["role"] == "master")
+    return "(%d or sender=:n or recipient=:n or recipient in ('all','user'))" % (who["role"] == "master")
 
 
 def cmd_log(a):
     db = connect(); who = me(db)
     q, p = "select * from messages where " + mine_sql(who), {"n": who["name"], "l": a.limit}
     if a.agent:
-        q += " and (sender=:w or recipient=:w)"; p["w"] = a.agent
+        q += " and (sender=:w or recipient=:w)"; p["w"] = a.agent if a.agent == "user" else known(db, a.agent)["name"]
     rows = db.execute(q + " order by id desc limit :l", p).fetchall()
     roles = roles_of(db)
     seen = {r["msg"] for r in db.execute("select distinct msg from reads")}
@@ -514,7 +556,8 @@ def cmd_import(a):
 
 
 def known(db, name):
-    t = db.execute("select * from agents where name=?", (name,)).fetchone()
+    """An agent by its name, or by the first name it gave itself."""
+    t = db.execute("select * from agents where name=? or (alias<>'' and lower(alias)=lower(?)) order by name<>?", (name, name, name)).fetchone()
     if not t or t["status"] == "removed": raise Refused("no agent %s" % name)
     return t
 
@@ -544,24 +587,30 @@ def cmd_task(a):
     db = connect()
     with write(db):
         who = worker(db)
-        known(db, a.agent)
+        a.agent = known(db, a.agent)["name"]
         if a.agent != who["name"] and who["role"] == "agent": raise Refused("the master or a lead gives work to others; you may open a task for yourself")
         i = db.execute("insert into tasks(agent,giver,text,at) values(?,?,?,?)", (a.agent, who["name"], text, time.time())).lastrowid
         if a.agent != who["name"]: post(db, who["name"], a.agent, "Task %d for you: %s" % (i, text))
     print("task %d is open for %s" % (i, a.agent))
 
 
+def order(db, by, text, to="", again=False):
+    """by is an agent that heard it, or 'user' when the person typed it."""
+    if to: to = known(db, to)["name"]
+    not_again(db.execute("select id, text from tasks where giver='user' and status<>'accepted'").fetchall(), text, again)
+    i = db.execute("insert into tasks(agent,giver,text,at) values(?,'user',?,?)", (to, text, time.time())).lastrowid
+    log_task(db, i, by, "typed on the page" if by == "user" else "heard it from the user", "recorded")
+    m = db.execute("select name from agents where role='master'").fetchone()["name"]
+    for name in {m, to} - {by, ""}: post(db, by, name, "Order %d from the user%s: %s" % (i, ", for you" if name == to else "", text))
+    if by == "user": event(db, "user", "order", "task %d" % i)
+    return "order %d is saved; it stays open until its proof is accepted" % i
+
+
 def cmd_order(a):
     text = body(a.text)
     db = connect()
     with write(db):
-        who = me(db)
-        not_again(db.execute("select id, text from tasks where giver='user' and status<>'accepted'").fetchall(), text, a.again)
-        i = db.execute("insert into tasks(agent,giver,text,at) values('','user',?,?)", (text, time.time())).lastrowid
-        log_task(db, i, who["name"], "heard it from the user", "recorded")
-        m = db.execute("select name from agents where role='master'").fetchone()["name"]
-        if m != who["name"]: post(db, who["name"], m, "Order %d from the user: %s" % (i, text))
-    print("order %d is saved; it stays open until its proof is accepted" % i)
+        print(order(db, me(db)["name"], text, again=a.again))
 
 
 def cmd_claim(a):
@@ -578,7 +627,7 @@ def cmd_give(a):
     db = connect()
     with write(db):
         who, t = me(db, "master", "lead"), get_task(db, a.id)
-        known(db, a.agent)
+        a.agent = known(db, a.agent)["name"]
         if t["status"] == "accepted": raise Refused("task %d is accepted already" % a.id)
         db.execute("update tasks set agent=?, status=case status when 'done' then 'open' else status end where id=?", (a.agent, a.id))
         log_task(db, a.id, who["name"], "given to " + a.agent, "before: " + (t["agent"] or "nobody"))
@@ -604,7 +653,8 @@ def cmd_start(a):
         who = me(db); name, lead = who["name"], who["role"] != "agent"
         new = unread_rules(db, name)
         rules = db.execute("select * from notes where replaced_by is null and kind in ('rule','decision') order by kind desc, id").fetchall() if a.all else new
-        out.append("%s (%s)" % (name, who["role"]))
+        out.append("%s (%s)" % (name + (", " + who["alias"] if who["alias"] else ""), who["role"]))
+        if not who["alias"]: out.append("YOU HAVE NO FIRST NAME YET\n  Pick one that a person can say and that nobody has: cowtree chat alias <Name>")
         if rules: out.append("RULES AND DECISIONS%s: follow them\n" % ("" if a.all else " NEW TO YOU") + "\n\n".join(show_note(n) for n in rules))
         state = db.execute("select * from notes where kind='state' and replaced_by is null order by topic").fetchall()
         if state: out.append("STATE\n" + "\n".join("  %s: %s (%s, %s)" % (n["topic"], short(n["text"]), n["author"], when(n["at"])) for n in state))
@@ -669,16 +719,32 @@ def cmd_requests(a):
     print("\n".join("%d · %s · %s · %s\n%s" % (r["id"], r["agent"], r["status"], when(r["at"]), show(r["what"])) for r in rows) or "no open requests")
 
 
+def decide(db, i, status, note=""):
+    r = db.execute("select * from approvals where id=? and status='open'", (i,)).fetchone()
+    if not r: raise Refused("no open request %d" % i)
+    db.execute("update approvals set status=? where id=?", (status, i))
+    event(db, "user", status, "request %d" % i)
+    post(db, "user", r["agent"], "Request %d is %s: %s%s" % (i, status, r["what"], "\nThe person adds: " + note if note else ""))
+    return "request %d is %s" % (i, status)
+
+
+def answer_question(db, i, text):
+    m = db.execute("select * from messages where id=? and recipient='user' and ask=1 and closed=0", (i,)).fetchone()
+    if not m: raise Refused("no open question #%d for you" % i)
+    db.execute("update messages set closed=1 where id=?", (i,))
+    event(db, "user", "answered", "#%d" % i)
+    return "sent #%d to %s" % (post(db, "user", m["sender"], text, reply_to=i), m["sender"])
+
+
+def say(db, to, text):
+    if to != "all": to = known(db, to)["name"]
+    return "sent #%d to %s" % (post(db, "user", to, text), to)
+
+
 def answer(a, status):
     person()
     db = connect()
-    with write(db):
-        r = db.execute("select * from approvals where id=? and status='open'", (a.id,)).fetchone()
-        if not r: raise Refused("no open request %d" % a.id)
-        db.execute("update approvals set status=? where id=?", (status, a.id))
-        event(db, "user", status, "request %d" % a.id)
-        post(db, "user", r["agent"], "Request %d is %s: %s" % (a.id, status, r["what"]))
-    print("request %d is %s" % (a.id, status))
+    with write(db): print(decide(db, a.id, status))
 
 
 def cmd_approve(a): answer(a, "approved")
@@ -689,16 +755,14 @@ def cmd_say(a):
     person()
     text = body(a.text)
     db = connect()
-    with write(db):
-        if a.to != "all": known(db, a.to)
-        i = post(db, "user", a.to, text)
-    print("sent #%d to %s" % (i, a.to))
+    with write(db): print(say(db, a.to, text))
 
 
 def cmd_grant(a):
     db = connect()
     with write(db):
         who, t = me(db, "master"), known(db, a.agent)
+        a.agent = t["name"]
         g = set(t["grants"].split()) | {a.what}
         if a.cmd == "revoke": g.discard(a.what)
         db.execute("update agents set grants=? where name=?", (" ".join(sorted(g)), a.agent))
@@ -776,7 +840,8 @@ def cmd_credit(a):
     db = connect()
     with write(db):
         who = me(db, "master", "lead")
-        if known(db, a.agent)["name"] == who["name"]: raise Refused("nobody gives points to themselves")
+        a.agent = known(db, a.agent)["name"]
+        if a.agent == who["name"]: raise Refused("nobody gives points to themselves")
         award(db, a.agent, HONEST, "honest", text, who["name"])
         post(db, who["name"], a.agent, "+%d points: %s" % (HONEST, text))
     print("%s +%d" % (a.agent, HONEST))
@@ -801,6 +866,7 @@ def cmd_score(a):
 
 def cmd_tasks(a):
     db = connect(); me(db)
+    if a.agent: a.agent = known(db, a.agent)["name"]
     rows = db.execute("select * from tasks where (? or status<>'accepted') and (?='' or agent=?) order by id", (a.all, a.agent, a.agent)).fetchall()
     for t in rows:
         print("task %d · %s · %s · from %s · %s\n%s" % (t["id"], t["agent"] or "FREE", t["status"], t["giver"], when(t["at"]), show(t["text"])))
@@ -811,24 +877,21 @@ def cmd_tasks(a):
 
 
 def cmd_page(a):
+    import web
     db = connect()
-    if not (sys.stdin.isatty() and sys.stdout.isatty()): me(db, "master")
-    write_page(db)
-    f = os.path.join(HUB, "chat.html"); print(f)
-    if a.open: subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", f], check=False)
-
-
-def write_page(db):
-    f = os.path.join(HUB, "chat.html"); tmp = "%s.%d" % (f, os.getpid())
-    with open(tmp, "w", encoding="utf-8") as h: h.write(page(db, scores(db), 1000))
-    os.replace(tmp, f)
+    if not (sys.stdin.isatty() and sys.stdout.isatty()): me(db, "master", "lead")
+    if a.stop:
+        web.stop(db); print("the page is off"); return
+    url = web.start(db, a.port)
+    print("%s\nIt runs until: cowtree chat page --stop. Only this machine reaches it. The person sets a PIN at the first visit" % url)
+    if a.open: subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", url], check=False)
 
 
 def cmd_agents(a):
     db = connect(); me(db)
     late = {r["name"] for r in quiet(db)}
     for r in db.execute("select * from agents order by role<>'master', role<>'lead', name"):
-        print("%-32s %-7s %-8s %-12s %-9s last seen %s%s" % (r["name"], r["role"], r["status"], r["tool"] or "-", r["grants"] or "-", when(r["seen"]), " · QUIET with open work" if r["name"] in late else ""))
+        print("%-32s %-12s %-7s %-8s %-12s %-9s last seen %s%s" % (r["name"], r["alias"] or "-", r["role"], r["status"], r["tool"] or "-", r["grants"] or "-", when(r["seen"]), " · QUIET with open work" if r["name"] in late else ""))
 
 
 def cmd_events(a):
@@ -851,6 +914,7 @@ def parser():
     x = c("init", cmd_init, "start the hub; this session becomes the master"); x.add_argument("name"); x.add_argument("--tool", default="")
     x = c("invite", cmd_invite, "master: make a code for one agent (again for a new key)"); x.add_argument("name"); x.add_argument("--role", choices=["agent", "lead"]); x.add_argument("--tool", default="")
     x = c("join", cmd_join, "join with a code from the master"); x.add_argument("code")
+    x = c("alias", cmd_alias, "give yourself a first name that people can say, like Mara; messages reach you by it too"); x.add_argument("name")
     x = c("remove", cmd_remove, "master: stop the key of an agent"); x.add_argument("name")
     x = c("role", cmd_role, "master: make an agent a lead, or an agent again"); x.add_argument("name"); x.add_argument("role", choices=["agent", "lead"])
     x = c("handover", cmd_handover, "master: give the master role to another agent"); x.add_argument("name")
@@ -858,7 +922,7 @@ def parser():
     again = lambda x: x.add_argument("--again", action="store_true", help="send it although it looks like a repeat")
     x = c("start", cmd_start, "read this first: new rules and decisions, state, your work"); x.add_argument("--all", action="store_true", help="every rule and decision again")
     x = c("send", cmd_send, "send a message to one agent, or (master) to all"); x.add_argument("to"); text(x); again(x)
-    x = c("ask", cmd_ask, "send a question; it stays open until it is answered"); x.add_argument("to"); text(x); again(x)
+    x = c("ask", cmd_ask, "send a question; it stays open until it is answered. To the person: ask user"); x.add_argument("to"); text(x); again(x); x.add_argument("--option", action="append", metavar="ANSWER", help="to the user only: a short answer to pick, up to 4")
     x = c("reply", cmd_reply, "answer a message; closes a question"); x.add_argument("id", type=int); text(x)
     x = c("close", cmd_close, "close your own question"); x.add_argument("id", type=int)
     x = c("inbox", cmd_inbox, "show new messages once"); x.add_argument("--wait", type=float, default=0, metavar="SECONDS", help="wait for a message"); x.add_argument("--peek", action="store_true", help="do not mark as read"); x.add_argument("--limit", type=int, default=20)
@@ -890,14 +954,10 @@ def parser():
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")
     x = c("credit", cmd_credit, "master, lead: points for an honest report or for help"); x.add_argument("agent"); text(x)
     c("score", cmd_score, "points of every agent")
-    x = c("page", cmd_page, "master, or a person at a terminal: a page to read everything; it stays up to date"); x.add_argument("--open", action="store_true")
+    x = c("page", cmd_page, "master, lead or a person at a terminal: start the live page, where people read everything and answer"); x.add_argument("--open", action="store_true"); x.add_argument("--port", type=int, help="default %d" % 8377); x.add_argument("--stop", action="store_true")
     c("agents", cmd_agents, "who is in the hub"); c("whoami", cmd_whoami, "name and role of this session")
     x = c("events", cmd_events, "master: who joined, left or changed role"); x.add_argument("--limit", type=int, default=50)
     return p
-
-
-# Changes that people should see at once rewrite the page; reading does not.
-READ_ONLY = {cmd_inbox, cmd_open, cmd_log, cmd_memory, cmd_search, cmd_agents, cmd_whoami, cmd_events, cmd_tasks, cmd_score, cmd_page, cmd_start, cmd_locks, cmd_requests, cmd_usage}
 
 
 def main():
@@ -905,7 +965,9 @@ def main():
     a = parser().parse_args()
     try:
         a.fn(a)
-        if a.fn not in READ_ONLY and os.path.exists(os.path.join(HUB, "chat.html")): write_page(connect())
+        if a.fn is not cmd_page and os.path.exists(os.path.join(HUB, "hub.db")):
+            import web
+            web.up(connect())
     except Refused as e:
         sys.exit("cowtree chat: %s" % e)
     except (OSError, sqlite3.Error) as e:
@@ -915,4 +977,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # One copy of this module, also for web.py and term.py that import it.
+    import chat
+    chat.main()
