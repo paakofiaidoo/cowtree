@@ -1,0 +1,106 @@
+import { useState } from "react"
+import { ArrowLeftIcon } from "lucide-react"
+import { MockPreview, mockAddress } from "@/components/mock-preview"
+import { Page, PageHead } from "@/components/page-head"
+import { Ago } from "@/components/time"
+import { Badge } from "@/components/ui/badge"
+import { Button } from "@/components/ui/button"
+import { Card, CardContent } from "@/components/ui/card"
+import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
+import { nameOf } from "@/data/agents"
+import { useHub } from "@/data/hub"
+import type { Mock } from "@/data/types"
+import { view } from "@/state/view"
+import { MockAnswer } from "../chat/need-card"
+
+const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"] } as const
+const WIDTHS = [
+  ["390", "Phone"],
+  ["768", "Tablet"],
+  ["full", "Full width"],
+] as const
+
+export function MocksPage() {
+  const s = useHub((x) => x)
+  const open = view.use((v) => v.mock)
+  const mock = s.mocks.find((m) => m.id === open)
+  if (mock) return <Big mock={mock} />
+  return (
+    <Page>
+      <PageHead title="Mocks" text="Screens the agents drew before they build them. Open one to look at it and answer." />
+      {s.mocks.length === 0 && (
+        <Empty>
+          <EmptyHeader>
+            <EmptyTitle>No mocks yet</EmptyTitle>
+            <EmptyDescription>An agent shows one with: cowtree chat mock &lt;file&gt; &lt;title&gt;</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
+      )}
+      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {s.mocks.map((m) => (
+          <li key={m.id} data-id={m.id}>
+            <Card className="h-full gap-3 pt-3">
+              <CardContent className="flex flex-col gap-2 px-3">
+                <MockPreview mock={m} />
+                <Button variant="link" className="h-auto justify-start p-0 text-left text-base font-semibold whitespace-normal text-foreground" onClick={() => view.set({ mock: m.id })}>
+                  {m.title}
+                </Button>
+                <p className="text-sm text-muted-foreground">
+                  From {nameOf(s, m.agent)}, version {m.version}, <Ago at={m.at} />
+                </p>
+                <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
+              </CardContent>
+            </Card>
+          </li>
+        ))}
+      </ul>
+    </Page>
+  )
+}
+
+function Big({ mock: m }: { mock: Mock }) {
+  const s = useHub((x) => x)
+  const [width, setWidth] = useState<string>("full")
+  const src = mockAddress(m)
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
+      <div className="flex min-h-[70dvh] min-w-0 flex-1 flex-col gap-3 p-4 lg:min-h-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <Button variant="ghost" onClick={() => view.set({ mock: 0 })}>
+            <ArrowLeftIcon data-icon="inline-start" />
+            Mocks
+          </Button>
+          <h1 className="min-w-0 flex-1 truncate text-lg font-bold">{m.title}</h1>
+          <ToggleGroup variant="outline" value={[width]} onValueChange={(v) => v[0] && setWidth(String(v[0]))} aria-label="Width of the preview">
+            {WIDTHS.map(([w, name]) => (
+              <ToggleGroupItem key={w} value={w}>
+                {name}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <Button variant="link" nativeButton={false} render={<a href={src} target="_blank" rel="noopener" />}>
+            Open in a new tab
+          </Button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-x-auto">
+          <iframe
+            key={m.version}
+            title="Preview of the mock"
+            src={`${src}?v=${m.version}`}
+            sandbox="allow-scripts"
+            className={`mx-auto block h-full rounded-lg border bg-white ${width === "390" ? "w-[390px]" : width === "768" ? "w-[768px]" : "w-full"}`}
+          />
+        </div>
+      </div>
+      <aside className="flex w-full shrink-0 flex-col gap-3 border-t p-4 lg:w-80 lg:overflow-y-auto lg:border-t-0 lg:border-l">
+        <h2 className="font-bold">Your answer</h2>
+        <p className="text-sm text-muted-foreground">
+          From {nameOf(s, m.agent)}, version {m.version}.
+        </p>
+        <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
+        <MockAnswer key={m.id} need={{ key: "mock" + m.id, kind: "mock", id: m.id, agent: m.agent, mock: m } as Parameters<typeof MockAnswer>[0]["need"]} />
+      </aside>
+    </div>
+  )
+}

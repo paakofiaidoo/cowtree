@@ -219,7 +219,7 @@ pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<Strin
 
 fn query() -> String {
     let part = |name: &str, filter: &str| format!("{name}: search(query:\"is:pr author:@me {filter}\", type:ISSUE, first:100) {{ issueCount nodes {{ ... on PullRequest {{
-  number title url isDraft updatedAt mergedAt mergeable headRefName repository {{ name nameWithOwner }}
+  number title url isDraft updatedAt mergedAt mergeable headRefName headRefOid repository {{ name nameWithOwner }}
   commits(last:1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} }} }} }}");
     format!("{{ {} {} }}", part("open", "is:open archived:false sort:updated-desc"), part("merged", "is:merged sort:updated-desc"))
 }
@@ -234,8 +234,10 @@ fn pull(n: &Value) -> Option<Value> {
         else if check == "SUCCESS" { "ready" }
         else if matches!(check, "PENDING" | "EXPECTED") { "runs" }
         else { "open" };
-    Some(json!({"repo": n.get("repository")?.get("name")?, "number": n.get("number")?, "title": n.get("title")?, "url": n.get("url")?,
-        "branch": n.get("headRefName")?, "state": state, "at": if merged { n.get("mergedAt")? } else { n.get("updatedAt")? }}))
+    let mut out = json!({"repo": n.get("repository")?.get("name")?, "number": n.get("number")?, "title": n.get("title")?, "url": n.get("url")?,
+        "branch": n.get("headRefName")?, "state": state, "at": if merged { n.get("mergedAt")? } else { n.get("updatedAt")? }});
+    if let Some(head) = n.get("headRefOid").filter(|h| h.is_string()) { out["head"] = head.clone() }
+    Some(out)
 }
 
 fn pull_lists(raw: &[u8]) -> Option<Value> {
@@ -251,9 +253,40 @@ fn which(name: &str, folders: &str) -> Option<PathBuf> {
 struct Pulls {
     asked: Option<Instant>,
     data: Value,
+    /// (owner/name, number) of the open ones, which the page does not get.
+    full: Vec<(String, i64)>,
 }
 
-static PULLS: LazyLock<Mutex<Pulls>> = LazyLock::new(|| Mutex::new(Pulls { asked: None, data: json!({"open": [], "merged": [], "total": 0, "error": "", "at": 0}) }));
+pub struct Listed {
+    pub full: String,
+    pub title: String,
+    pub url: String,
+}
+
+/// An open pull request as GitHub listed it.
+pub fn listed(repo: &str, number: i64) -> Option<Listed> {
+    pulls_json(GH_FALLBACK);
+    let p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+    let one = p.data["open"].as_array()?.iter().find(|x| x["repo"] == repo && x["number"] == number)?;
+    let full = p.full.iter().find(|f| f.1 == number && f.0.rsplit('/').next() == Some(repo))?;
+    Some(Listed { full: full.0.clone(), title: one["title"].as_str()?.into(), url: one["url"].as_str()?.into() })
+}
+
+pub fn forget_pulls() {
+    PULLS.lock().unwrap_or_else(PoisonError::into_inner).asked = None;
+}
+
+pub fn gh() -> Option<PathBuf> {
+    which("gh", &std::env::var("PATH").unwrap_or_default()).or_else(|| which("gh", GH_FALLBACK))
+}
+
+fn owners(raw: &[u8]) -> Vec<(String, i64)> {
+    let d: Value = serde_json::from_slice(raw).unwrap_or_default();
+    let nodes = d["data"]["open"]["nodes"].as_array().cloned().unwrap_or_default();
+    nodes.iter().filter_map(|n| Some((n["repository"]["nameWithOwner"].as_str()?.into(), n["number"].as_i64()?))).collect()
+}
+
+static PULLS: LazyLock<Mutex<Pulls>> = LazyLock::new(|| Mutex::new(Pulls { asked: None, data: json!({"open": [], "merged": [], "total": 0, "error": "", "at": 0}), full: Vec::new() }));
 
 /// Asks GitHub with the gh tool of the person, at most once a minute, and only while somebody looks at the page.
 /// gh is searched in PATH, then in the folders of `fallback`.
@@ -267,7 +300,7 @@ pub fn pulls_json(fallback: &str) -> String {
             Some(gh) => match run(Command::new(gh).args(["api", "graphql", "-f", &format!("query={}", query())]).current_dir("/"), Duration::from_secs(30)) {
                 Ok(None) => "GitHub did not answer in 30 seconds",
                 Ok(Some(r)) => match pull_lists(&r.out) {
-                    Some(d) => { p.data = d; "" }
+                    Some(d) => { p.data = d; p.full = owners(&r.out); "" }
                     None => "GitHub gave no list. Check with: gh auth status",
                 },
                 Err(_) => "GitHub gave no list. Check with: gh auth status",

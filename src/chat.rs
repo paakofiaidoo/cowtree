@@ -672,6 +672,23 @@ fn alias(a: &Args) -> Res<()> {
     out(&format!("{} is {name} now. People and agents can write to either name", who.name))
 }
 
+/// The person gives an agent another first name on the page.
+pub fn rename(db: &Connection, name: &str, alias: &str) -> Res<String> {
+    static ALIAS: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[A-Z][a-z]{1,15}$"));
+    if !ALIAS.is_match(alias) || is_reserved(&alias.to_lowercase()) {
+        return refused("a first name is one word of 2 to 16 letters with a capital, like Mara");
+    }
+    if !exists(db, "select 1 from agents where name=?1 and status<>'removed'", [name])? {
+        return refused(format!("no agent {name}"));
+    }
+    if exists(db, "select 1 from agents where name<>?1 and (lower(alias)=lower(?2) or name=lower(?2))", [name, alias])? {
+        return refused(format!("{alias} is taken. Pick another first name"));
+    }
+    db.execute("update agents set alias=? where name=?", [alias, name])?;
+    event(db, "user", &format!("alias {alias}"), name)?;
+    Ok(format!("{name} is {alias} now"))
+}
+
 fn join(a: &Args) -> Res<()> {
     let db = connect(false)?;
     let key = format!("ctk_{}", token_hex(32));

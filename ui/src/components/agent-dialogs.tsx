@@ -63,7 +63,7 @@ export function DeleteDialog({ agent, open, onClose }: Props) {
 }
 
 /** The same rule as on the server: one word that a person can say. */
-const ALIAS = /^[A-Z][A-Za-z]{1,15}$/
+const ALIAS = /^[A-Z][a-z]{1,15}$/
 
 export function AliasDialog({ agent, open, onClose }: Props) {
   const box = "alias:" + agent.name

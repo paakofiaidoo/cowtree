@@ -4,6 +4,7 @@ mod dedupe;
 mod hub;
 mod mcp;
 mod owned;
+mod pulls;
 mod term;
 mod web;
 

@@ -1,6 +1,7 @@
 //! The live page: a small HTTP server for this machine only.
 use crate::board::{self, rows, text, truthy, words};
 use crate::hub::{self, Error, Res, refused};
+use crate::pulls;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -106,7 +107,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -161,6 +162,11 @@ pub fn serve() -> i32 {
     }
 }
 
+/// Seconds between two looks of the merge queue; the tests make it short.
+fn queue_pause() -> u64 {
+    std::env::var("COWTREE_QUEUE_PAUSE").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(15)
+}
+
 fn serving() -> Res<()> {
     let mut mine = lock()?;
     // Another command may hold the lock for a moment, only to see if the page runs.
@@ -190,6 +196,11 @@ fn serving() -> Res<()> {
     hub::set_option(&db, "web_ready", &port)?;
     let site = Arc::new(Site { port: number, exe: exe.clone(), clients: AtomicUsize::new(0) });
     std::thread::spawn(move || accept(&listener, &site));
+    // The merge queue asks GitHub, which is slow, so it has a thread and a connection of its own.
+    std::thread::spawn(|| loop {
+        if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
+        std::thread::sleep(Duration::from_secs(queue_pause()));
+    });
     // The watch runs here, so the program ends with it, also when it fails.
     if let Err(e) = watch(&db, &port, &exe, built) { println!("watch: {e}") }
     Ok(())
@@ -360,14 +371,18 @@ fn state(db: &Connection) -> Res<Value> {
         m.insert("file".into(), path.as_str().unwrap_or("").rsplit('/').next().into());
     }
     let total: i64 = db.query_row("select count(*) from messages", [], |r| r.get(0))?;
-    Ok(json!({"now": now, "asks": asks, "health": hub::option(db, "health_at")?.parse().unwrap_or(0.0), "idle": hub::idle_hours(db)?,
+    let queue = pulls::list(db)?;
+    let mut out = json!({"now": now, "asks": asks, "health": hub::option(db, "health_at")?.parse().unwrap_or(0.0), "idle": hub::idle_hours(db)?,
         "requests": rows(db, "select id, agent, what text, at from approvals where status='open' order by id", [])?,
         "answered": rows(db, "select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30", [])?,
         "work": work, "past": past, "stages": board::STAGES, "switch": switch, "agents": agents, "messages": messages, "total": total,
         "notes": rows(db, "select id, kind, topic, text, author, at from notes where replaced_by is null order by id desc", [])?,
         "mocks": mocks,
         "locks": rows(db, "select * from locks where until>? order by path", [now])?,
-        "runs": rows(db, "select agent, term, command, rc, at from term_log order by id desc limit 100", [])?}))
+        "runs": rows(db, "select agent, term, command, rc, at from term_log order by id desc limit 100", [])?});
+    // Only when there is one, so that a hub without a queue answers as before.
+    if !queue.is_empty() { out["queue"] = queue.into() }
+    Ok(out)
 }
 
 fn search(db: &Connection, q: &str) -> Res<Value> {
@@ -485,6 +500,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         }
         "mock" => hub::mock_say(db, num()?, &need("what")?, &note()?)?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
+        "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
         "idle" => hub::set_idle(db, "user", whole(d.get("hours"))?)?,
         "move" => {
             let before = if truthy(d.get("before")) { Some(whole(d.get("before"))?) } else { None };
@@ -706,6 +722,12 @@ impl Client<'_> {
             return Ok(self.send(200, br#"{"ok": true}"#, JSON, &[("Set-Cookie", &cookie)])?);
         }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
+        if r.path == "/api/pull" {
+            // It asks GitHub, so it holds no write to the hub.
+            let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
+            let said = pulls::act(db, &need("repo")?, whole(d.get("number"))?, &need("what")?, &d.get("head").map(words).unwrap_or_default())?;
+            return self.json(&json!({"ok": true, "said": said}));
+        }
         // The transaction must roll back for a bad request too, so that travels beside the error of the hub.
         let mut bad = false;
         let said = hub::write(db, |db| act(db, r.path.strip_prefix("/api/").unwrap_or(""), &d).map_err(|e| match e {
@@ -793,7 +815,7 @@ impl Client<'_> {
             }
             PageFile::Built(name, data) => {
                 let etag = format!("\"{:x}\"", Sha256::digest(data));
-                let headers = [("Content-Security-Policy", csp("'self'").replace("img-src", "font-src 'self'; img-src 'self'")), ("ETag", etag.clone()), ("Cache-Control", "no-cache".into())];
+                let headers = [("Content-Security-Policy", csp("'self'").replace("img-src", "font-src 'self' data:; img-src 'self'")), ("ETag", etag.clone()), ("Cache-Control", "no-cache".into())];
                 let headers = headers.each_ref().map(|h| (h.0, h.1.as_str()));
                 if r.header("If-None-Match").split(',').any(|t| t.trim().trim_start_matches("W/") == etag) { return Ok(self.send(304, b"", "", &headers)?) }
                 Ok(self.send(200, data, kind(Path::new(name)), &headers)?)

@@ -6,7 +6,10 @@ import { Toaster } from "@/components/ui/toast"
 import { AgentsPage } from "./pages/agents/agents-page"
 import { ChatPage } from "./pages/chat/chat-page"
 import { HomePage } from "./pages/home/home-page"
-import { LaterPage } from "./pages/later-page"
+import { AddPage } from "./pages/later/add-page"
+import { MemoryPage } from "./pages/later/memory-page"
+import { MocksPage } from "./pages/later/mocks-page"
+import { ProgressPage } from "./pages/later/progress-page"
 import { PullDialog } from "./pages/pulls/pull-dialog"
 import { PullsPage } from "./pages/pulls/pulls-page"
 import { WorkPage } from "./pages/work/work-page"
@@ -23,11 +26,11 @@ const VIEWS: Record<Page, ComponentType> = {
   you: ChatPage,
   work: WorkPage,
   prs: PullsPage,
-  prog: LaterPage,
-  mocks: LaterPage,
+  prog: ProgressPage,
+  mocks: MocksPage,
   agents: AgentsPage,
-  memory: LaterPage,
-  add: LaterPage,
+  memory: MemoryPage,
+  add: AddPage,
 }
 
 export function App() {
