@@ -101,4 +101,14 @@ out=$("$CT" add "$T/base" ABC-1-pay-again 2>&1) && fail ticket-dup
 grep -qF "$K" <<<"$out" || fail "ticket-dup-path: $out"
 K2=$("$CT" add "$T/base" ABC-12-other --only src | tail -1); [ -d "$K2" ] || fail ticket-prefix
 unset COWTREE_TICKET
+# rm finishes a removal that stopped half way, and refuses what it cannot prove is a leftover
+H=$("$CT" add "$T/base" half | tail -1); rm -rf "$T/base/.git/worktrees/${H##*/}"
+"$CT" rm "$H" >/dev/null || fail leftover-rm
+[ ! -e "$H" ] || fail leftover-left
+mkdir -p "$T/wt/stray"; "$CT" rm "$T/wt/stray" >/dev/null 2>&1 && fail stray-without-force
+"$CT" rm "$T/wt/stray" --force >/dev/null; [ ! -e "$T/wt/stray" ] || fail stray-left
+"$CT" rm "$T/base/docs" --force >/dev/null 2>&1 && fail outside-root; [ -f "$T/base/docs/d.txt" ] || fail outside-root-lost
+D=$("$CT" add "$T/base" dirtyone | tail -1); echo x >> "$D/a.txt"
+"$CT" rm "$D" >/dev/null 2>&1 && fail dirty-removed
+grep -q x "$D/a.txt" || fail dirty-lost
 echo "PASS clone cost ${delta}KB for $(du -sk . | cut -f1)KB checkout, dedupe freed $((q-p))KB"
