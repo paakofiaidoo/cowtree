@@ -119,7 +119,7 @@ cowtree chat page --open                    # the live page for people: http://1
 |---|---|
 | everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `deputies`, `switch on/off`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
 | person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
@@ -151,9 +151,9 @@ cowtree chat page --open                    # the live page for people: http://1
   the next `cowtree chat` command after a restart of the machine or an update of cowtree. No command deletes a message.
 - **What the page shows.** A dashboard with widgets the person chooses; a chat where each agent has its own colour; "For you"
   with every open question, request and mock; a work board; pull requests; progress; mocks; agents; rules. Light and dark.
-- **The work board.** Backlog, To do, Mocking, Needs approval, Questions, In progress, Testing, Blocked, Done. An agent
+- **The work board.** Backlog, To do, Mocking, Needs approval, Questions, In progress, Needs testing, Testing, Blocked, Done. An agent
   sets how its task looks with `card <id> --stage mocking --title "…" --product … --link https://… --percent 40`. `progress`
-  and `claim` move new work to In progress, `done` to Testing, `accept` to Done. The person drags a card (or uses "Move
+  and `claim` move new work to In progress, `done` to Needs testing (who tests it: `card <id> --stage testing`), `accept` to Done. The person drags a card (or uses "Move
   to"): the agent gets a message; a drop in Done accepts the work, and taking it out again takes the points back. Work the
   person adds to the Backlog tells nobody; in another column it is an order.
 - **Pull requests and progress.** The pull request page asks GitHub through the `gh` tool of the person, at most once a
@@ -190,6 +190,10 @@ cowtree chat page --open                    # the live page for people: http://1
   hit its usage limit gives no sign, also when a background `inbox --wait` of it still runs. The page or any chat command
   drives the switch; a closed session cannot be woken, so idle agents keep `inbox --wait 3600` running in the background.
 - **Old agents can go.** `remove`, or "Delete" on the page in the list of agents, stops the key and frees the open work.
+  An agent that is free and silent goes by itself after 24 hours: no work that is not accepted, no lock, no open question,
+  request or mock, and not at its usage limit. An agent that holds work goes after three times as long (72 hours),
+  and its work goes back to the board; so does a name whose invite nobody used. The master and the leads stay. Change it on the page (Agents) or with `idle <hours>|off`;
+  `idle` shows who is free. History stays, and `invite <name>` brings the agent back.
 - **Nobody waits, nothing is lost.** `start` tells an agent without work to claim a free task or to ask, and it shows
   the master, the leads and the stand-in which agents are free. When the session of the master ended without `handover`, the person
   makes a join text for the name of the master on the page ("Add an agent"); the new session reads state, orders, open

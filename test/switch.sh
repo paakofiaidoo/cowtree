@@ -82,4 +82,21 @@ as opu switch on >/dev/null
 no "cannot be removed" as opu remove opu
 as opu remove old >/dev/null; no "was removed" as old inbox
 [ -z "$(sql "select agent from tasks where id=$t")" ] || fail "work of a removed agent is not free"
-echo "PASS switch: order by model, pings, answer, usage limit, running tool, offers, takeover, one master, on and off, remove"
+# free and silent agents go by themselves
+sweep() { python3 -c "import sys; sys.path.insert(0,sys.argv[1]); import chat; print(*chat.sweep(chat.connect(), sys.argv[2:]))" "$(dirname "$CT")/../lib" "$@"; }
+M=$(sql "select name from agents where role='master'"); BOSS=""
+for s in M son opu old; do if as "$s" whoami 2>/dev/null | grep -q "^$M (master)"; then BOSS=$s; break; fi; done
+[ -n "$BOSS" ] || fail "no session of the master"
+for a in idle1 idle2 idle3 idle4 idle5 idle6; do as $a join "$(as "$BOSS" invite $a | grep -oE 'cti_[0-9a-f]+' | head -1)" >/dev/null; as $a start >/dev/null; done
+as "$BOSS" role idle6 lead >/dev/null; as idle2 task idle2 "has work" >/dev/null 2>&1 || as "$BOSS" task idle2 "has work" >/dev/null; as idle3 lock /tmp/idle-x >/dev/null; sql "update locks set until=unixepoch()+9999999 where agent='idle3'" >/dev/null; as idle4 ask "$M" "which one?" >/dev/null
+old() { for a in idle1 idle2 idle3 idle4 idle5 idle6; do seen $a 90000; done; sql "insert or replace into settings values('idle_at',unixepoch()),('idle_from','0')" >/dev/null; }
+has "$(as "$BOSS" idle)" "24 hours" "a day is the default"; no "only master" as idle1 idle 5; no "1 to 720" as "$BOSS" idle 0; no "1 to 720" as "$BOSS" idle soon
+old; sql "insert or replace into settings values('idle_at',unixepoch()-5000)" >/dev/null; [ -z "$(sweep)" ] || fail "sleep of the computer is not silence"
+old; as "$BOSS" idle off >/dev/null; [ -z "$(sweep)" ] || fail "off removes nobody"; as "$BOSS" idle 30 >/dev/null; [ -z "$(sweep)" ] || fail "25 hours are less than 30"
+as "$BOSS" idle 24 >/dev/null; old; [ "$(sweep idle5)" = idle1 ] || fail "only the free and silent one goes; one at its limit stays"
+no "was removed" as idle1 inbox; has "$(as "$BOSS" inbox)" "free and silent for 24 hours: idle1" "the master hears it"
+as idle1 join "$(as "$BOSS" invite idle1 | grep -oE 'cti_[0-9a-f]+' | head -1)" >/dev/null; as idle1 whoami >/dev/null; [ -z "$(sweep idle5)" ] || fail "it came back and stays"
+seen idle2 262800; seen idle4 262800; seen idle6 262800; as "$BOSS" invite nobody1 >/dev/null; as "$BOSS" invite nobody2 >/dev/null; sql "update invites set expires=unixepoch()-90000 where name='nobody1'" >/dev/null
+[ "$(sweep idle5 idle4 | tr ' ' '\n' | sort | xargs)" = "idle2 nobody1" ] || fail "dead agents go: with work, or never joined; not a lead, not one at its limit"
+[ "$(sql "select agent||status from tasks where text='has work'")" = open ] || fail "the work of a dead agent is free"; has "$(as "$BOSS" inbox)" "because dead" "the master hears of the dead"
+echo "PASS switch: free and silent agents go, order by model, pings, answer, usage limit, running tool, offers, takeover, one master, on and off, remove"

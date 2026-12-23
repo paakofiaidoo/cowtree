@@ -130,7 +130,7 @@ class Live:
     def watch(self, server):
         db = chat.connect()
         code = [os.stat(f).st_mtime for f in SOURCES]
-        port, last, checked, boxes, ticked = setting(db, "web_port"), None, 0, 0, 0
+        port, last, checked, boxes, ticked, swept = setting(db, "web_port"), None, 0, 0, 0, 0
         while True:
             try:
                 now = db.execute("pragma data_version").fetchone()[0]
@@ -146,6 +146,10 @@ class Live:
                 if time.time() - ticked > 3:
                     ticked = time.time()
                     if chat.tick(db): self.bump()
+                if time.time() - swept > 60:
+                    swept = time.time()
+                    limited = {h for h, (t, end) in self.seen.items() if end and end > swept}
+                    if chat.sweep(db, [r["name"] for r in db.execute("select name, key_hash from agents") if r["key_hash"] in limited]): self.bump()
             except Exception as e:
                 print("watch: %s" % e, flush=True); break
             time.sleep(0.5)
@@ -172,7 +176,7 @@ def state(db):
     for m in msgs: m["options"] = json.loads(m["options"] or "[]")
     asks = rows("select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id")
     for m in asks: m["options"] = json.loads(m["options"] or "[]")
-    return {"now": now, "asks": asks, "health": float(setting(db, "health_at") or 0),
+    return {"now": now, "asks": asks, "health": float(setting(db, "health_at") or 0), "idle": chat.idle_hours(db),
             "requests": rows("select id, agent, what text, at from approvals where status='open' order by id"),
             "answered": rows("select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30"),
             "work": [t for t in tasks if t["status"] != "accepted"], "past": sorted((t for t in tasks if t["status"] == "accepted"), key=lambda t: -(t["log"][-1]["at"] if t["log"] else t["at"]))[:100], "stages": list(board.STAGES.items()),
@@ -244,6 +248,7 @@ def act(db, what, d):
         return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
     if what == "mock": return chat.mock_say(db, num(), str(d["what"]), text() if str(d.get("text") or "").strip() else "")
     if what == "remove": return chat.remove(db, "user", str(d["name"]))
+    if what == "idle": return chat.set_idle(db, "user", int(d["hours"]))
     if what == "move": return board.move(db, num(), str(d["stage"]), int(d["before"]) if d.get("before") else None)
     if what == "add": return board.add(db, text(), str(d["stage"]), str(d.get("product") or ""))
     if what == "health":
