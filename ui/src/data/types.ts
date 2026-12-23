@@ -57,7 +57,12 @@ export type Mock = { id: number; agent: string; title: string; file: string; tok
 export type FileLock = { path: string; agent: string; until: number }
 export type Command = { agent: string; term: string; command: string; rc: string; at: number }
 
+export type Wake = { agent: string; command: string; allowed: boolean; off: boolean; tries: number; last: number; result: string }
+
 export type HubState = {
+  /** Tokens of today, only for agents whose tool writes them down. */
+  tokens?: Record<string, number>
+  wakes?: Wake[]
   now: number
   asks: Ask[]
   health: number
@@ -109,4 +114,5 @@ export type Actions = {
   move: { id: number; stage: Stage; before: number | null }
   add: { text: string; stage: Stage; product: string }
   health: Record<string, never>
+  wake: { name: string; what: "text" | "show" | "now" | "on" | "off" | "allow" | "set" | "reset"; command?: string }
 }

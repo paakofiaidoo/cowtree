@@ -10,7 +10,7 @@ import { firstLine, people, presence, worksOn } from "@/data/agents"
 import { columns } from "@/data/board"
 import { live, useHub } from "@/data/hub"
 import { KINDS, percent, RUN_STATE, runName, sum, total } from "@/data/progress"
-import { mergedToday, pullsIn, type PullTab } from "@/data/pulls"
+import { mergedToday, pullName, pullsIn, QUEUE_STATE, type PullTab } from "@/data/pulls"
 import { cap, cut, hour, plural } from "@/lib/text"
 import { openChat, openMock, openPage, openPulls } from "@/state/view"
 import { None, Widget } from "./widget"
@@ -230,6 +230,111 @@ export function RunsWidget() {
                 </p>
               </div>
               <Badge variant={r.state === "done" ? "ok" : r.state === "runs" ? "secondary" : "destructive"}>{RUN_STATE[r.state]}</Badge>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Widget>
+  )
+}
+
+const short = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} million` : n >= 1000 ? `${Math.round(n / 1000)} thousand` : String(n))
+
+export function TokensLeftWidget() {
+  const s = useHub((x) => x)
+  const tools = new Map<string, number[]>()
+  for (const a of people(s)) {
+    if (!a.tool) continue
+    const ends = tools.get(a.tool) ?? []
+    tools.set(a.tool, presence(a) === "limit" ? [...ends, a.limit!] : ends)
+  }
+  return (
+    <Widget title="Tokens left" more="Per agent" onMore={() => openPage("agents")} className="lg:col-span-6">
+      {tools.size ? (
+        <ul className="flex flex-col gap-2">
+          {[...tools].map(([tool, ends]) => (
+            <li key={tool} className="flex items-baseline justify-between gap-3">
+              <b>{cap(tool)}</b>
+              <span className={ends.length ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>{ends.length ? `At its limit, new at ${hour(Math.min(...ends))}` : "Not known"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <None>No agent names its tool.</None>
+      )}
+      <None>No tool tells how much is left before its limit.</None>
+    </Widget>
+  )
+}
+
+export function TokensWidget() {
+  const used = useHub((s) => s.tokens)
+  const list = Object.entries(used ?? {}).sort((a, b) => b[1] - a[1])
+  const all = list.reduce((n, [, v]) => n + v, 0)
+  return (
+    <Widget title="Tokens used today" more="All agents" onMore={() => openPage("agents")} className="lg:col-span-6">
+      {!list.length ? (
+        <None>Not known. Only Claude Code writes its use down.</None>
+      ) : (
+        <>
+          <ul className="flex flex-col gap-2">
+            {list.slice(0, 5).map(([name, n]) => (
+              <li key={name} className="flex items-center gap-3">
+                <Face name={name} />
+                <span className="min-w-0 flex-1">
+                  <AgentName name={name} className="block truncate font-semibold" />
+                  <span className="block text-sm text-muted-foreground">{short(n)}</span>
+                </span>
+                <b>{Math.round((n / all) * 100)}%</b>
+              </li>
+            ))}
+          </ul>
+          <None>Share of what Claude Code used today in the current sessions{list.length > 5 ? `; ${list.length - 5} more agents` : ""}.</None>
+        </>
+      )}
+    </Widget>
+  )
+}
+
+export function QueueWidget() {
+  const list = useHub((s) => s.queue)
+  return (
+    <Widget title="Merge queue" more="Open" onMore={() => openPage("prs")} className="lg:col-span-6">
+      {!list?.length ? (
+        <None>Empty.</None>
+      ) : (
+        <ol className="flex flex-col gap-2">
+          {list.slice(0, 4).map((q, i) => (
+            <li key={pullName(q)} className="flex gap-3">
+              <b className="w-4 shrink-0 text-muted-foreground">{i + 1}</b>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate font-semibold">{q.title}</span>
+                <span className={q.state === "stopped" ? "block text-sm text-destructive" : "block text-sm text-muted-foreground"}>{QUEUE_STATE[q.state]}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </Widget>
+  )
+}
+
+export function OrdersWidget() {
+  const work = useHub((s) => s.work)
+  const past = useHub((s) => s.past)
+  const list = [...work, ...past].filter((t) => t.giver === "user").sort((a, b) => b.at - a.at)
+  return (
+    <Widget title="Your last orders" more="Open the board" onMore={() => openPage("work")} className="lg:col-span-6">
+      {!list.length ? (
+        <None>No orders yet.</None>
+      ) : (
+        <ul className="flex flex-col gap-3">
+          {list.slice(0, 4).map((t) => (
+            <li key={t.id} className="min-w-0">
+              <p className="line-clamp-2 wrap-anywhere">{cut(t.title || t.text, 160)}</p>
+              <p className="text-sm text-muted-foreground">
+                {t.agent ? <AgentName name={t.agent} /> : "Free"}, {t.status === "accepted" ? "done" : t.status === "done" ? "to check" : "open"}, <Ago at={t.at} />
+              </p>
             </li>
           ))}
         </ul>

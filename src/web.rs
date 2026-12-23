@@ -2,6 +2,8 @@
 use crate::board::{self, rows, text, truthy, words};
 use crate::hub::{self, Error, Res, refused};
 use crate::pulls;
+use crate::usage;
+use crate::wake;
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate, NaiveDateTime, NaiveTime};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
@@ -107,7 +109,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -162,9 +164,9 @@ pub fn serve() -> i32 {
     }
 }
 
-/// Seconds between two looks of the merge queue; the tests make it short.
-fn queue_pause() -> u64 {
-    std::env::var("COWTREE_QUEUE_PAUSE").ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(15)
+/// Seconds between two looks of the merge queue or of the waker; the tests make them short.
+fn pause(name: &str, usual: u64) -> u64 {
+    std::env::var(name).ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(usual)
 }
 
 fn serving() -> Res<()> {
@@ -199,7 +201,13 @@ fn serving() -> Res<()> {
     // The merge queue asks GitHub, which is slow, so it has a thread and a connection of its own.
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
-        std::thread::sleep(Duration::from_secs(queue_pause()));
+        std::thread::sleep(Duration::from_secs(pause("COWTREE_QUEUE_PAUSE", 15)));
+    });
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(pause("COWTREE_WAKE_PAUSE", 60)));
+        let now = hub::now();
+        let limited: HashSet<String> = held(&LIVE.seen).iter().filter(|(_, (_, end))| end.is_some_and(|e| e > now)).map(|(k, _)| k.clone()).collect();
+        if let Err(e) = hub::connect(false).and_then(|db| wake::step(&db, &limited)) { println!("wake: {e}") }
     });
     // The watch runs here, so the program ends with it, also when it fails.
     if let Err(e) = watch(&db, &port, &exe, built) { println!("watch: {e}") }
@@ -382,6 +390,12 @@ fn state(db: &Connection) -> Res<Value> {
         "runs": rows(db, "select agent, term, command, rc, at from term_log order by id desc limit 100", [])?});
     // Only when there is one, so that a hub without a queue answers as before.
     if !queue.is_empty() { out["queue"] = queue.into() }
+    let wakes = wake::list(db)?;
+    if !wakes.is_empty() { out["wakes"] = wakes.into() }
+    let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
+    let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+    let tokens = usage::today(&sessions);
+    if !tokens.is_empty() { out["tokens"] = tokens.into() }
     Ok(out)
 }
 
@@ -496,7 +510,8 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "invite" => {
             let name = need("name")?.trim().to_lowercase();
             let role = if d.get("lead") == Some(&Value::Bool(true)) { "lead" } else { "" };
-            hub::join_text(&name, &hub::invite(db, "user", &name, role, &hub::short(&hub::clean(&maybe("tool")), 20))?.0)
+            let tool = hub::short(&hub::clean(&maybe("tool")), 20);
+            hub::join_text(&name, &hub::invite(db, "user", &name, role, &tool)?.0, &tool)
         }
         "mock" => hub::mock_say(db, num()?, &need("what")?, &note()?)?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
@@ -726,6 +741,12 @@ impl Client<'_> {
             // It asks GitHub, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
             let said = pulls::act(db, &need("repo")?, whole(d.get("number"))?, &need("what")?, &d.get("head").map(words).unwrap_or_default())?;
+            return self.json(&json!({"ok": true, "said": said}));
+        }
+        if r.path == "/api/wake" {
+            // It starts a program, so it holds no write to the hub.
+            let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
+            let said = wake::act(db, "user", &need("name")?, &need("what")?, &d.get("command").map(words).unwrap_or_default())?;
             return self.json(&json!({"ok": true, "said": said}));
         }
         // The transaction must roll back for a bad request too, so that travels beside the error of the hub.

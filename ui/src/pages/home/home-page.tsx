@@ -15,7 +15,19 @@ import { useHub } from "@/data/hub"
 import { plural } from "@/lib/text"
 import { setHidden, view } from "@/state/view"
 import { Waits } from "./waits"
-import { MessagesWidget, MockWidget, NowWidget, ProgressWidget, PullsWidget, RunsWidget, WorkWidget } from "./widgets"
+import {
+  MessagesWidget,
+  MockWidget,
+  NowWidget,
+  OrdersWidget,
+  ProgressWidget,
+  PullsWidget,
+  QueueWidget,
+  RunsWidget,
+  TokensLeftWidget,
+  TokensWidget,
+  WorkWidget,
+} from "./widgets"
 
 type Part = { id: string; name: string; part: ReactNode }
 /** Beside the first block. */
@@ -29,6 +41,10 @@ const BELOW: Part[] = [
   { id: "mock", name: "New mock", part: <MockWidget /> },
   { id: "msgs", name: "Latest messages", part: <MessagesWidget /> },
   { id: "runs", name: "Test runs", part: <RunsWidget /> },
+  { id: "left", name: "Tokens left", part: <TokensLeftWidget /> },
+  { id: "used", name: "Tokens used today", part: <TokensWidget /> },
+  { id: "queue", name: "Merge queue", part: <QueueWidget /> },
+  { id: "orders", name: "Your last orders", part: <OrdersWidget /> },
 ]
 const WIDGETS: Part[] = [{ id: "you", name: "Waits for you", part: null }, ...SIDE, ...BELOW]
 

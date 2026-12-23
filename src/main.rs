@@ -6,6 +6,8 @@ mod mcp;
 mod owned;
 mod pulls;
 mod term;
+mod usage;
+mod wake;
 mod web;
 
 fn main() {

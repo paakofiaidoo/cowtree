@@ -4,6 +4,7 @@ set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
+export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 fail() { echo "FAIL $*" >&2; exit 1; }
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }

@@ -366,7 +366,7 @@ class Run:
 
     def env(self, who, extra=None):
         e = {"PATH": os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], "HOME": os.path.join(self.dir, "home"), "XDG_DATA_HOME": os.path.join(self.dir, "data"), "COWTREE_HUB": self.hub,
-             "CLAUDE_CONFIG_DIR": os.path.join(self.dir, "claude"), "LANG": "en_US.UTF-8", "COLUMNS": "80", "PYTHON_COLORS": "0", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
+             "CLAUDE_CONFIG_DIR": os.path.join(self.dir, "claude"), "LANG": "en_US.UTF-8", "COLUMNS": "80", "PYTHON_COLORS": "0", "COWTREE_WAKE": "0", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
         if who: e["COWTREE_SESSION"] = who
         e.update({k: self.fill(v) for k, v in (extra or {}).items()})
         return e
@@ -481,6 +481,10 @@ class Run:
 
     def norm(self, s, impl_roots):
         s = s.replace(self.dir, "DIR")
+        # new in the Rust program: the loop that keeps an agent awake, and the command wake-cmd
+        s = re.sub(r"(\\n|\n)*STAY AWAKE:.*?END OF THE LOOP\.", "", s)
+        s = s.replace("'wake-cmd', ", "").replace(",wake-cmd", "")
+        s = re.sub(r"\n    wake-cmd .*(\n {10,}.*)*", "", s)
         for r in impl_roots: s = s.replace(r, "ROOT")
         s = s.replace(self.vars["PORT"], "PORT")
         if "token" in self.vars: s = s.replace(self.vars["token"], "TOKEN")

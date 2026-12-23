@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react"
-import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, PencilIcon, Trash2Icon, UserRoundPlusIcon } from "lucide-react"
+import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, AlarmClockIcon, PencilIcon, Trash2Icon, UserRoundPlusIcon } from "lucide-react"
 import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
 import { AgentName, Face } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
 import { SendNote } from "@/components/send-note"
 import { SortHead, useSort, type SortColumn } from "@/components/sort-table"
 import { SwitchNotice } from "@/components/switch-notice"
+import { WakeDialog } from "@/components/wake-dialog"
 import { Ago, useTick } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -36,11 +37,12 @@ const columnsOf = (s: HubState): SortColumn<Agent>[] => [
   ...(s.health ? [{ id: "health", name: "Health check", value: (a: Agent) => ((a.seen ?? 0) >= s.health ? 1 : 0), down: true, className: MID }] : []),
   { id: "tool", name: "Tool and role", value: (a) => (a.tool || "~") + a.role, className: MID },
   { id: "open", name: "Open work", value: (a) => openWork(s, a.name).length, down: true, right: true, className: "max-md:hidden" },
+  { id: "tokens", name: "Tokens today", value: (a) => s.tokens?.[a.name] ?? -1, down: true, right: true, className: MID },
   { id: "points", name: "Points", value: (a) => a.points, down: true, right: true, className: MID },
   { id: "false", name: "False proof", value: (a) => a.false, down: true, right: true, className: MID },
 ]
 
-type Ask = { what: "alias" | "delete"; name: string }
+type Ask = { what: "alias" | "delete" | "wake"; name: string }
 
 export function AgentsPage() {
   useTick()
@@ -98,6 +100,7 @@ export function AgentsPage() {
         <>
           <AliasDialog agent={asked} open={ask.what === "alias"} onClose={() => setAsk(null)} />
           <DeleteDialog agent={asked} open={ask.what === "delete"} onClose={() => setAsk(null)} />
+          <WakeDialog agent={asked} open={ask.what === "wake"} onClose={() => setAsk(null)} />
         </>
       )}
     </Page>
@@ -138,6 +141,7 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
         <span className="block text-xs text-muted-foreground">{a.role}</span>
       </TableCell>
       <TableCell className="text-right max-md:hidden">{openWork(s, a.name).length}</TableCell>
+      <TableCell className={`text-right ${MID}`}>{s.tokens?.[a.name]?.toLocaleString() ?? <span className="text-muted-foreground">Not known</span>}</TableCell>
       <TableCell className={`text-right ${MID}`}>
         <span className="block">{a.points}</span>
         <span className="block text-xs text-muted-foreground">{a.first} right</span>
@@ -160,6 +164,12 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
                 <PencilIcon />
                 Edit name
               </DropdownMenuItem>
+              {joined && (
+                <DropdownMenuItem onClick={() => onAsk("wake")}>
+                  <AlarmClockIcon />
+                  Wake
+                </DropdownMenuItem>
+              )}
             </DropdownMenuGroup>
             {a.role !== "master" && (
               <>

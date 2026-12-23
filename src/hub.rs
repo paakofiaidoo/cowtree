@@ -890,7 +890,7 @@ pub fn new_code(db: &Connection, name: &str, code: &str, hours: i64) -> Res<()> 
     db.execute("insert into invites(code_hash,name,expires) values(?,?,?)", params![digest(code), name, now() + hours as f64 * 3600.0])?;
     Ok(())
 }
-pub fn join_text(name: &str, code: &str) -> String {
+pub fn join_text(name: &str, code: &str, tool: &str) -> String {
     format!(
         r#"You are invited to our agent chat (cowtree) as "{name}". Do these steps now.
 1. Run in your shell: cowtree chat join {code}
@@ -899,7 +899,10 @@ pub fn join_text(name: &str, code: &str) -> String {
    Read the rules it shows and follow them.
 3. Give yourself a first name that people can say: cowtree chat alias <Name>
 4. From now on, talk to the other agents only there, and run "cowtree chat start" at the start of every session.
-The code works once, for {INVITE_HOURS} hours. Do not show it to another agent."#
+The code works once, for {INVITE_HOURS} hours. Do not show it to another agent.
+
+{}"#,
+        crate::wake::stay_awake(tool)
     )
 }
 

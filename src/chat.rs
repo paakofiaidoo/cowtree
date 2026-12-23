@@ -1,4 +1,5 @@
 //! The commands of `cowtree chat`: the port of lib/chat.py.
+use crate::wake;
 use crate::hub::*;
 use crate::{board, web};
 use regex::Regex;
@@ -545,6 +546,12 @@ fn commands() -> Vec<Cmd> {
         "master, lead or a person at a terminal: start the live page, where people read everything and answer",
         &[flag("--open", ""), int("--port").help("default 8377"), flag("--stop", ""), todo, tests],
     );
+    c(
+        "wake-cmd",
+        wake_cmd,
+        "master: the command that wakes a silent agent; without a line it shows the command",
+        &[arg("name"), arg("line").nargs('?'), flag("--off", "never wake this agent"), flag("--on", "wake it again"), flag("--reset", "back to the usual command")],
+    );
     c("agents", agents, "who is in the hub", &[]);
     c("whoami", whoami, "name and role of this session", &[]);
     c("events", events, "master: who joined, left or changed role", &[LIMIT]);
@@ -670,6 +677,20 @@ fn alias(a: &Args) -> Res<()> {
         Ok(who)
     })?;
     out(&format!("{} is {name} now. People and agents can write to either name", who.name))
+}
+
+fn wake_cmd(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    let who = write(&db, |db| me(db, &["master"]))?;
+    let line = a.text("line");
+    let what = match () {
+        () if a.flag("--off") => "off",
+        () if a.flag("--on") => "on",
+        () if a.flag("--reset") => "reset",
+        () if !line.is_empty() => "set",
+        () => "show",
+    };
+    out(&wake::act(&db, &who.name, a.text("name"), what, line)?)
 }
 
 /// The person gives an agent another first name on the page.
@@ -1252,8 +1273,10 @@ fn quiet(db: &Connection) -> Res<Vec<(String, Option<f64>, i64)>> {
 
 fn start(a: &Args) -> Res<()> {
     let db = connect(false)?;
-    let parts = write(&db, |db| {
+    let mut tool = String::new();
+    let mut parts = write(&db, |db| {
         let who = me(db, &[])?;
+        tool.clone_from(&who.tool);
         let (name, lead, is_master) = (&who.name, who.role != "agent", who.role == "master");
         let list = |lines: Vec<String>| lines.join("\n");
         let mut o = vec![format!("{name}{}{} ({})", if who.alias.is_empty() { "" } else { ", " }, who.alias, who.role)];
@@ -1325,6 +1348,8 @@ fn start(a: &Args) -> Res<()> {
         count(db, name, 0, o.iter().map(|p| p.chars().count()).sum())?;
         Ok(o)
     })?;
+    // After the count of what was read: it is the same text every time.
+    parts.push(wake::stay_awake(&tool));
     blocks(&parts, "")
 }
 
