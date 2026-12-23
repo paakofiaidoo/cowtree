@@ -135,6 +135,9 @@ no "only master or lead" as A2 give "$O" bob
 # locks
 as A2 lock "$T/src" >/dev/null; no "alice holds" as B lock "$T/src/a.txt"; no "alice holds" as B lock "$T"
 no "belongs to alice" as B unlock "$T/src"; as A2 unlock "$T/src" >/dev/null; as B lock "$T/src/a.txt" >/dev/null
+# keys of other services stay out of the chat; a word that only looks near one goes through
+for k in AKIA''ABCDEFGHIJKLMNOP "ghp_$(printf 'a%.0s' $(seq 36))" "-----BEGIN RSA ""PRIVATE KEY-----"; do no "password-like key" as M send bob "use $k now"; done
+as M send bob "the AKIA prefix marks a key, sk-ant too" >/dev/null || fail "a harmless text was refused"
 # only a person says yes
 as A2 request "delete the old app" >/dev/null; has "$(as M requests)" "delete the old app" request
 no "only a person" as M approve 1; no "only a person" as M say all hi

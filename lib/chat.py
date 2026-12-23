@@ -7,6 +7,7 @@ SESSION_VARS = ("COWTREE_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
 ALIAS = re.compile(r"[A-Z][a-z]{1,15}")
 SECRET = re.compile(r"ct[ki]_[0-9a-f]{20,}")
+FOREIGN = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|\bgh[pousr]_[A-Za-z0-9]{30,}|\bgithub_pat_[A-Za-z0-9_]{40,}|\bsk-ant-[A-Za-z0-9_-]{20,}|\bsk_live_[A-Za-z0-9]{16,}|\bxox[abprs]-[A-Za-z0-9-]{20,}|\bAIza[A-Za-z0-9_-]{35}")
 ANSWERS = 3
 RESERVED = {"all", "user", "human", "system", "hub", "cowtree"}
 KINDS = ("rule", "decision", "learning", "state")
@@ -378,6 +379,8 @@ def body(words):
         raise Refused("the text has %d characters; the limit is %d. Send the point in short, and the path of a file for the rest" % (len(text), MAX))
     if SECRET.search(text):
         raise Refused("the text holds a chat key or an invite code; never send one in a message")
+    if FOREIGN.search(text):
+        raise Refused("the text holds a password-like key; every agent can read it later. Send the name of the file that holds it, not the key")
     return text
 
 
@@ -728,7 +731,7 @@ def cmd_memory(a):
     kinds = [a.kind] if a.kind else ["rule", "decision", "state"]
     rows = db.execute("select * from notes where kind in (%s) and (? or replaced_by is null) and topic like ? escape '\\' order by kind desc, id"
                       % ",".join("?" * len(kinds)), kinds + [a.all, like(a.topic)]).fetchall()
-    print("\n\n".join(show_note(n) for n in rows) or "nothing here")
+    print("\n\n".join(show_note(n) for n in rows) or "nothing here%s" % ("" if a.kind else ". What agents found out: cowtree chat memory learning"))
 
 
 def like(s):
