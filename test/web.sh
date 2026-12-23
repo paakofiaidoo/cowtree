@@ -125,6 +125,10 @@ out=$(as M inbox); has "$out" "filer (agent)" "file sender"; has "$out" "Proof: 
 has "$(as A inbox)" "second message" "file message to a first name"
 has "$(get /api/state)" "Which font?" "file question to the person"
 n=$(wc -c <"$T/box/in.md"); sleep 3; [ "$(wc -c <"$T/box/in.md")" = "$n" ] || fail "the file inbox repeats itself"
+# it answers the person with @user #<id>
+post /api/say '{"text":"does it work?","to":"filer"}' >/dev/null; sleep 4; F=$(grep -oE '^#[0-9]+ user' "$T/box/in.md" | tail -1 | grep -oE '[0-9]+')
+printf '@user #%s It works, by file\n@user #99999 to nobody\n' "$F" >>"$T/box/out.md"; sleep 5
+S=$(get /api/state); has "$S" '"It works, by file"' "file answer to the person"; has "$(cat "$T/box/in.md")" "NOT SENT to user: no message #99999" "wrong number in a file"
 
 # the stand-in: a lead leads while the master is away, with few rights
 seen() { python3 -c "import sqlite3,sys,time; d=sqlite3.connect(sys.argv[1]); d.execute('update agents set seen=? where name=?',(time.time()-float(sys.argv[3]),sys.argv[2])); d.commit()" "$T/hub/hub.db" "$1" "$2"; }
