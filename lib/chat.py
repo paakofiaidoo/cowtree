@@ -60,7 +60,8 @@ def connect(create=False):
     db.row_factory = sqlite3.Row
     db.execute("pragma journal_mode=wal")
     db.executescript(SCHEMA)
-    for table, col in (("messages", "options"), ("agents", "alias"), ("agents", "session"), ("agents", "model")):
+    for table, col in (("messages", "options"), ("agents", "alias"), ("agents", "session"), ("agents", "model"),
+                       *(("tasks", c) for c in ("stage", "pos", "title", "product", "link", "percent", "urgent"))):
         if col not in [c["name"] for c in db.execute("pragma table_info(%s)" % table)]:
             try: db.execute("alter table %s add column %s text not null default ''" % (table, col))
             except sqlite3.OperationalError: pass
@@ -826,7 +827,7 @@ def cmd_claim(a):
     with write(db):
         who, t = worker(db), get_task(db, a.id)
         if t["agent"]: raise Refused("task %d belongs to %s" % (a.id, t["agent"]))
-        db.execute("update tasks set agent=? where id=?", (who["name"], a.id))
+        db.execute("update tasks set agent=?, stage='' where id=?", (who["name"], a.id))
         log_task(db, a.id, who["name"], "claimed", "work starts")
     print("task %d is yours: %s" % (a.id, t["text"]))
 
@@ -1007,6 +1008,7 @@ def cmd_progress(a):
         if who["name"] not in (t["agent"], t["giver"]) and who["role"] == "agent": raise Refused("task %d is not yours" % a.id)
         if t["status"] == "accepted": raise Refused("task %d is accepted already" % a.id)
         log_task(db, a.id, who["name"], "progress", text)
+        db.execute("update tasks set stage='' where id=? and stage in ('backlog','todo')", (a.id,))
     print("noted on task %d" % a.id)
 
 
@@ -1025,18 +1027,53 @@ def cmd_done(a):
     print("task %d waits for a check%s" % (a.id, " by " + g["name"] if g else ""))
 
 
+def accept(db, t, by, text):
+    n = LATER if t["backs"] else FIRST
+    db.execute("update tasks set status='accepted' where id=?", (t["id"],))
+    log_task(db, t["id"], by, "accepted, checked", text)
+    award(db, t["agent"], n, "later" if t["backs"] else "first", text, by, t["id"])
+    post(db, by, t["agent"], "Task %d is accepted, +%d points. Checked: %s" % (t["id"], n, text))
+    return n
+
+
+def undo_points(db, t, text, by):
+    """Points of an earlier accept go, or the same work could pay twice."""
+    had = db.execute("select coalesce(sum(points),0) from points where task=? and why in ('first','later','undo')", (t["id"],)).fetchone()[0]
+    if had > 0: award(db, t["agent"], -had, "undo", text, by, t["id"])
+
+
 def cmd_accept(a):
     text = body(a.text)
     db = connect()
     with write(db):
         t = get_task(db, a.id); who = reviewer(db, t)
         if t["status"] != "done": raise Refused("task %d is not waiting for a check" % a.id)
-        n = LATER if t["backs"] else FIRST
-        db.execute("update tasks set status='accepted' where id=?", (a.id,))
-        log_task(db, a.id, who["name"], "accepted, checked", text)
-        award(db, t["agent"], n, "later" if t["backs"] else "first", text, who["name"], a.id)
-        post(db, who["name"], t["agent"], "Task %d is accepted, +%d points. Checked: %s" % (a.id, n, text))
+        n = accept(db, t, who["name"], text)
     print("accepted task %d: %s +%d" % (a.id, t["agent"], n))
+
+
+def cmd_card(a):
+    import board
+    db = connect()
+    with write(db):
+        who, t = worker(db), get_task(db, a.id)
+        if who["name"] not in (t["agent"], t["giver"]) and who["role"] == "agent": raise Refused("task %d is not yours" % a.id)
+        new = {k: short(clean(v), n) for k, v, n in (("title", a.title, 90), ("product", a.product, 30)) if v is not None}
+        if a.link is not None:
+            if a.link and not re.fullmatch(r"https://[^\s\"<>]{1,300}", a.link): raise Refused("a link starts with https://")
+            new["link"] = a.link
+        if a.percent is not None:
+            if not 0 <= a.percent <= 100: raise Refused("percent is 0 to 100")
+            new["percent"] = str(a.percent)
+        if a.urgent: new["urgent"] = "1" if a.urgent == "yes" else ""
+        if a.stage:
+            if a.stage == "done": raise Refused("say it with proof: cowtree chat done %d \"...\"; somebody else accepts it" % a.id)
+            if t["status"] not in ("open", "back"): raise Refused("task %d is %s; its column follows from that" % (a.id, t["status"]))
+            new["stage"] = a.stage
+            log_task(db, a.id, who["name"], "moved to " + board.STAGES[a.stage], "on the board")
+        if not new: raise Refused("nothing to change; see cowtree chat card --help")
+        for k, v in new.items(): db.execute("update tasks set %s=? where id=?" % k, (v, a.id))
+    print("card %d: %s" % (a.id, ", ".join("%s %s" % (k, v or "empty") for k, v in new.items())))
 
 
 def cmd_back(a):
@@ -1224,6 +1261,10 @@ def cmd_page(a):
     if not (sys.stdin.isatty() and sys.stdout.isatty()): me(db, "master", "lead")
     if a.stop:
         web.stop(db); print("the page is off"); return
+    for k, v in (("todo_dir", a.todo), ("tests_dir", a.tests)):
+        if v is None: continue
+        if v and not os.path.isdir(os.path.expanduser(v)): raise Refused("no folder %s" % v)
+        web.setting(db, k, os.path.realpath(os.path.expanduser(v)) if v else "")
     url = web.start(db, a.port)
     print("%s\nIt runs until: cowtree chat page --stop. Only this machine reaches it. The person sets a PIN at the first visit" % url)
     if a.open: subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", url], check=False)
@@ -1294,6 +1335,9 @@ def parser():
     x = c("tasks", cmd_tasks, "work that is not accepted yet, with its log"); x.add_argument("--agent", default=""); x.add_argument("--all", action="store_true", help="also accepted work")
     x = c("progress", cmd_progress, "note what is done and what is next, so that another can go on"); x.add_argument("id", type=int); text(x)
     x = c("done", cmd_done, "say your task is done, with proof"); x.add_argument("id", type=int); text(x)
+    x = c("card", cmd_card, "how your task looks on the board: its column, a short title, product, link, percent"); x.add_argument("id", type=int)
+    x.add_argument("--stage", choices=("backlog", "todo", "mocking", "approval", "questions", "progress", "testing", "blocked")); x.add_argument("--title"); x.add_argument("--product")
+    x.add_argument("--link", help="a pull request or a ticket, https://..."); x.add_argument("--percent", type=int); x.add_argument("--urgent", choices=("yes", "no"))
     x = c("accept", cmd_accept, "master, lead: the work is good; say what you checked"); x.add_argument("id", type=int); text(x)
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")
     x = c("credit", cmd_credit, "master, lead: points for an honest report or for help"); x.add_argument("agent"); text(x)
@@ -1305,7 +1349,7 @@ def parser():
     x = c("filebox", cmd_filebox, "master: let an agent that can only read and write files talk through out.md and in.md in a folder"); x.add_argument("agent"); x.add_argument("dir")
     x = c("mock", cmd_mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version"); x.add_argument("file"); x.add_argument("title", nargs="+")
     c("mocks", cmd_mocks, "the mocks and what the person said")
-    x = c("page", cmd_page, "master, lead or a person at a terminal: start the live page, where people read everything and answer"); x.add_argument("--open", action="store_true"); x.add_argument("--port", type=int, help="default %d" % 8377); x.add_argument("--stop", action="store_true")
+    x = c("page", cmd_page, "master, lead or a person at a terminal: start the live page, where people read everything and answer"); x.add_argument("--open", action="store_true"); x.add_argument("--port", type=int, help="default %d" % 8377); x.add_argument("--stop", action="store_true"); x.add_argument("--todo", help="folder with <product>/TODO.md files for the Progress page; empty switches it off"); x.add_argument("--tests", help="folder with the results of test runs")
     c("agents", cmd_agents, "who is in the hub"); c("whoami", cmd_whoami, "name and role of this session")
     x = c("events", cmd_events, "master: who joined, left or changed role"); x.add_argument("--limit", type=int, default=50)
     return p

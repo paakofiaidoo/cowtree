@@ -1,13 +1,13 @@
-import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, socketserver, subprocess, sys, threading, time
+import datetime, fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, re, secrets, socketserver, subprocess, sys, threading, time
 from urllib.parse import parse_qs, unquote, urlsplit
 
-import chat
+import board, chat
 
 PORT = 8377
 ACTIVE = 300
 SESSION_DAYS = 180
 HERE = os.path.dirname(os.path.abspath(__file__))
-SOURCES = [os.path.join(HERE, f) for f in ("web.py", "chat.py", "web.html")]
+SOURCES = [os.path.join(HERE, f) for f in ("web.py", "chat.py", "board.py", "web.html", "drag.js")]
 
 
 def setting(db, key, value=None):
@@ -74,17 +74,46 @@ def transcripts():
         for f in glob.glob(os.path.join(root, "projects", "*", "*.jsonl")):
             try: t = os.stat(f).st_mtime
             except OSError: continue
-            if time.time() - t < 86400: out[os.path.basename(f)[:-6]] = t
+            if time.time() - t < 86400: out[os.path.basename(f)[:-6]] = t, f
     return out
+
+
+RESET = re.compile(r"limit.{0,40}resets (?:([A-Z][a-z]{2} \d{1,2})(?:,| at)? )?(\d{1,2})(?::(\d\d))?(am|pm)", re.S)
+
+
+def limit(text, at):
+    """When the usage limit of a session ends, from its own last words; None when they say nothing of a limit."""
+    m = RESET.search(text)
+    if not m: return None
+    was = datetime.datetime.fromtimestamp(at)
+    end = was.replace(hour=int(m[2]) % 12 + (12 if m[4] == "pm" else 0), minute=int(m[3] or 0), second=0, microsecond=0)
+    if m[1]:
+        day = datetime.datetime.strptime("%s %d" % (m[1], was.year), "%b %d %Y")
+        end = end.replace(month=day.month, day=day.day)
+        if end < was - datetime.timedelta(days=1): end = end.replace(year=was.year + 1)
+    elif end <= was: end += datetime.timedelta(days=1)
+    return end.timestamp()
+
+
+def last_words(path):
+    with open(path, "rb") as h:
+        h.seek(max(0, os.path.getsize(path) - 60000))
+        for raw in reversed(h.read().split(b"\n")):
+            try: d = json.loads(raw)
+            except ValueError: continue
+            if isinstance(d, dict) and d.get("type") in ("assistant", "user"):
+                return json.dumps((d.get("message") or {}).get("content"), ensure_ascii=False) if d.get("isApiErrorMessage") else ""
+    return ""
 
 
 def activity():
     out = {}
-    for session, t in transcripts().items():
+    for session, (t, path) in transcripts().items():
         f = os.path.join(chat.HUB, "keys", chat.digest("CLAUDE_CODE_SESSION_ID:" + session)[:32])
         try:
-            with open(f) as h: out[chat.digest(h.read().strip())] = t
-        except OSError: pass
+            with open(f) as h: key = chat.digest(h.read().strip())
+            out[key] = t, limit(last_words(path), t)
+        except (OSError, ValueError): pass
     return out
 
 
@@ -109,7 +138,7 @@ class Live:
                 if time.time() - checked > 15:
                     checked, seen = time.time(), activity()
                     if [os.stat(f).st_mtime for f in SOURCES] != code: break
-                    on = lambda s: {k for k, t in s.items() if time.time() - t < ACTIVE}
+                    on = lambda s: {(k, end) for k, (t, end) in s.items() if end or time.time() - t < ACTIVE}
                     if on(seen) != on(self.seen): now = -checked
                     self.seen = seen
                 if now != last: last = now; self.bump()
@@ -131,13 +160,11 @@ LIVE = Live()
 def state(db):
     def rows(q, *p): return [dict(r) for r in db.execute(q, p)]
     now, score = time.time(), chat.scores(db)
-    logs = {}
-    for l in rows("select task, actor, what, text, at from task_log order by id"): logs.setdefault(l.pop("task"), []).append(l)
-    tasks = rows("select id, agent, giver, text, status, at from tasks order by id desc")
-    for t in tasks: t["log"] = logs.get(t["id"], [])
-    agents = rows("select name, alias, role, tool, status, seen, key_hash, grants from agents where status<>'removed' order by role<>'master', role<>'lead', name")
+    tasks = board.tasks(db)
+    agents = rows("select rowid n, name, alias, role, tool, model, status, seen, key_hash, grants from agents where status<>'removed' order by role<>'master', role<>'lead', name")
     for a in agents:
-        a["seen"] = max(a["seen"] or 0, LIVE.seen.get(a.pop("key_hash"), 0)) or None
+        wrote, end = LIVE.seen.get(a.pop("key_hash"), (0, None))
+        a["seen"], a["limit"] = max(a["seen"] or 0, wrote) or None, end if end and end > now else None
         a["active"] = a["status"] == "active" and bool(a["seen"]) and now - a["seen"] < ACTIVE
         a.update(score[a["name"]])
     msgs = rows("select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m order by id desc limit 400")
@@ -147,7 +174,7 @@ def state(db):
     return {"now": now, "asks": asks, "health": float(setting(db, "health_at") or 0),
             "requests": rows("select id, agent, what text, at from approvals where status='open' order by id"),
             "answered": rows("select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30"),
-            "work": [t for t in tasks if t["status"] != "accepted"], "past": [t for t in tasks if t["status"] == "accepted"][:100],
+            "work": [t for t in tasks if t["status"] != "accepted"], "past": sorted((t for t in tasks if t["status"] == "accepted"), key=lambda t: -(t["log"][-1]["at"] if t["log"] else t["at"]))[:100], "stages": list(board.STAGES.items()),
             "switch": {k: v for k, v in json.loads(setting(db, "switch") or "{}").items() if k in ("pings", "offer")}, "agents": agents, "messages": msgs[::-1], "total": db.execute("select count(*) from messages").fetchone()[0],
             "notes": rows("select id, kind, topic, text, author, at from notes where replaced_by is null order by id desc"),
             "mocks": [dict(m, file=os.path.basename(m.pop("path"))) for m in rows("select id, agent, title, path, token, status, version, at from mocks order by status<>'open', id desc")],
@@ -216,6 +243,8 @@ def act(db, what, d):
         return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
     if what == "mock": return chat.mock_say(db, num(), str(d["what"]), text() if str(d.get("text") or "").strip() else "")
     if what == "remove": return chat.remove(db, "user", str(d["name"]))
+    if what == "move": return board.move(db, num(), str(d["stage"]), int(d["before"]) if d.get("before") else None)
+    if what == "add": return board.add(db, text(), str(d["stage"]), str(d.get("product") or ""))
     if what == "health":
         setting(db, "health_at", time.time())
         return chat.say(db, "all", "HEALTH CHECK by the person. Run: cowtree chat start. Your next command counts as your answer. Then go on with your open work.")
@@ -304,12 +333,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if url.path.startswith("/mock/"): return self.mock(db, url.path[6:])
         if url.path == "/":
             nonce = secrets.token_urlsafe(16)
-            with open(os.path.join(HERE, "web.html"), encoding="utf-8") as h: page = h.read().replace("{{nonce}}", nonce)
+            with open(os.path.join(HERE, "web.html"), encoding="utf-8") as h: page = h.read()
+            with open(os.path.join(HERE, "drag.js"), encoding="utf-8") as h: page = page.replace("{{drag}}", h.read()).replace("{{nonce}}", nonce)
             csp = "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" % (nonce, nonce)
             return self.send(200, page.encode(), "text/html", [("Content-Security-Policy", csp)])
         if url.path == "/api/me": return self.send(200, {"known": GUARD.known(db, self.token()), "pin": bool(setting(db, "web_pin"))})
         if not GUARD.known(db, self.token()): return self.send(401, {"error": "sign in with your PIN"})
         if url.path == "/api/state": return self.send(200, state(db))
+        if url.path == "/api/pulls": return self.send(200, board.PULLS.get())
+        if url.path == "/api/progress": return self.send(200, board.progress(setting(db, "todo_dir"), setting(db, "tests_dir")))
         if url.path == "/api/search": return self.send(200, search(db, parse_qs(url.query).get("q", [""])[0][:200]))
         if url.path == "/api/live": return self.stream(lambda: str(LIVE.version))
         self.send(404, {"error": "not found"})
@@ -350,6 +382,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = 64
     allow_reuse_address = True
 
     def server_bind(self):
