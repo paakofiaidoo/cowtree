@@ -739,8 +739,7 @@ fn recover(_: &Args) -> Res<()> {
     }
     let db = connect(false)?;
     let name = master_name(&db)?;
-    print!("This stops the present key of {name}. Type the name to go on: ");
-    std::io::stdout().flush()?;
+    eprint!("This stops the present key of {name}. Type the name to go on: ");
     let mut typed = String::new();
     std::io::stdin().lock().read_line(&mut typed)?;
     if typed.trim() != name {
@@ -1248,7 +1247,7 @@ fn start(a: &Args) -> Res<()> {
         let rules = if a.flag("all") { rows(db, RULES, [], Note::from_row)? } else { new.clone() };
         if !rules.is_empty() {
             let all: Vec<_> = rules.iter().map(show_note).collect();
-            o.push(format!("RULES AND DECISIONS{}: follow them\n\n{}", if a.flag("all") { "" } else { " NEW TO YOU" }, all.join("\n\n")));
+            o.push(format!("RULES AND DECISIONS{}: follow them\n{}", if a.flag("all") { "" } else { " NEW TO YOU" }, all.join("\n\n")));
         }
         let state = rows(db, "select * from notes where kind='state' and replaced_by is null order by topic", [], Note::from_row)?;
         if !state.is_empty() {

@@ -318,7 +318,7 @@ deleted merged branch fix-login</pre>
       <p>The repository is a Claude Code plugin: a skill that teaches the one-worktree-per-task rule, the <code>/cowtree-add</code>, <code>/cowtree-status</code>, <code>/cowtree-clear</code> and <code>/cowtree-sweep</code> commands, and an MCP server that exposes every command as a tool.</p>
       <ul class="plain">
         <li><b>Claude Code:</b> <code>/plugin marketplace add paakofiaidoo/cowtree</code>, then <code>/plugin install cowtree</code>.</li>
-        <li><b>Any MCP client</b> (Codex, Cursor, Windsurf, Zed, Cline): <code>python3 lib/mcp_server.py</code> over stdio, standard library only.</li>
+        <li><b>Any MCP client</b> (Codex, Cursor, Windsurf, Zed, Cline): <code>cowtree mcp</code> over stdio.</li>
         <li><b>Codex and AGENTS.md readers:</b> <code>cowtree agent-install codex</code>.</li>
         <li><b>Cursor:</b> <code>cowtree agent-install cursor --project .</code> writes <code>.cursor/rules/cowtree.mdc</code>.</li>
       </ul>
@@ -327,8 +327,8 @@ deleted merged branch fix-login</pre>
 <pre class="term"><span class="p">$</span> <span class="c">cowtree agent-install</span>
 <span class="p">$</span> <span class="c">cowtree agent-install --project .</span></pre>
 <pre class="term">{ "mcpServers": { "cowtree": {
-    "command": "python3",
-    "args": ["~/.cowtree/lib/mcp_server.py"] } } }</pre>
+    "command": "/Users/me/.cowtree/bin/cowtree",
+    "args": ["mcp"] } } }</pre>
       <p class="cap">MCP tools: <code>cowtree_add</code>, <code>cowtree_rm</code>, <code>cowtree_ls</code>, <code>cowtree_status</code>, <code>cowtree_diff</code>, <code>cowtree_branches</code>, <code>cowtree_which</code>, <code>cowtree_adopt</code>, <code>cowtree_clear</code>, <code>cowtree_sweep</code>, <code>cowtree_config</code>.</p>
     </div>
   </div>
@@ -359,7 +359,7 @@ deleted merged branch fix-login</pre>
   <div class="wrap two">
     <div>
       <h2>Install</h2>
-      <p>Needs git 2.31 or newer, python3 and bash 3.2 or newer. The installer puts <code>cowtree</code> in <code>~/bin</code>, writes <code>~/.config/cowtree/config.toml</code> and wires up any coding agents it finds (<code>COWTREE_AGENTS=0</code> to skip).</p>
+      <p>Needs git 2.31 or newer and bash 3.2 or newer. The installer puts <code>cowtree</code> in <code>~/bin</code>, writes <code>~/.config/cowtree/config.toml</code> and wires up any coding agents it finds (<code>COWTREE_AGENTS=0</code> to skip).</p>
       <p>Linux reflink support (btrfs, XFS, bcachefs) is written but not yet exercised on a Linux box; reports are welcome.</p>
     </div>
     <div>

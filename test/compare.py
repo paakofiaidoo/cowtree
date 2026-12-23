@@ -366,7 +366,7 @@ class Run:
 
     def env(self, who, extra=None):
         e = {"PATH": os.path.join(self.dir, "bin") + ":" + os.environ["PATH"], "HOME": os.path.join(self.dir, "home"), "XDG_DATA_HOME": os.path.join(self.dir, "data"), "COWTREE_HUB": self.hub,
-             "CLAUDE_CONFIG_DIR": os.path.join(self.dir, "claude"), "LANG": "en_US.UTF-8", "COLUMNS": "80", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
+             "CLAUDE_CONFIG_DIR": os.path.join(self.dir, "claude"), "LANG": "en_US.UTF-8", "COLUMNS": "80", "PYTHON_COLORS": "0", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONHASHSEED": "0"}
         if who: e["COWTREE_SESSION"] = who
         e.update({k: self.fill(v) for k, v in (extra or {}).items()})
         return e
@@ -381,7 +381,8 @@ class Run:
 
     def tty(self, argv, env, expect):
         master, slave = pty.openpty()
-        p = subprocess.Popen(argv, env=env, cwd=self.dir, stdin=slave, stdout=slave, stderr=subprocess.PIPE)
+        # Python writes a prompt to stderr, so an answer is waited for on both
+        p = subprocess.Popen(argv, env=env, cwd=self.dir, stdin=slave, stdout=slave, stderr=slave if expect else subprocess.PIPE)
         os.close(slave)
         out, sent, end = b"", False, time.time() + 60
         while time.time() < end:
@@ -393,7 +394,7 @@ class Run:
                 if not chunk: break
                 out += chunk
             elif p.poll() is not None: break
-        err = p.communicate(timeout=10)[1]
+        err = p.communicate(timeout=10)[1] or b""
         os.close(master)
         return p.returncode, out.decode("utf-8", "replace").replace("\r\n", "\n"), err.decode("utf-8", "replace")
 
@@ -483,6 +484,7 @@ class Run:
         for r in impl_roots: s = s.replace(r, "ROOT")
         s = s.replace(self.vars["PORT"], "PORT")
         if "token" in self.vars: s = s.replace(self.vars["token"], "TOKEN")
+        s = re.sub(r'("version": ?)"0\.1[23]\.\d+"', r'\1"VERSION"', s)
         s = re.sub(r"ctk_[0-9a-f]{64}(?![0-9a-f])", "ctk_KEY", s)
         s = re.sub(r"cti_[0-9a-f]{32}(?![0-9a-f])", "cti_CODE", s)
         s = re.sub(r"(?<![0-9a-f])[0-9a-f]{32}:[0-9a-f]{64}(?![0-9a-f])", "SALT:HASH", s)
