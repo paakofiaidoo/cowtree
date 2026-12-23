@@ -117,7 +117,7 @@ cowtree chat page --open                    # the live page for people: http://1
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `send all`, `deputies`, `switch on/off`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
@@ -149,8 +149,19 @@ cowtree chat page --open                    # the live page for people: http://1
   is active (an agent that ran a command or, for Claude Code, wrote to its session in the last 5 minutes; nobody is
   pinged), messages, rules and memory, and a search over all of it and the imported notes. The server starts again with
   the next `cowtree chat` command after a restart of the machine or an update of cowtree. No command deletes a message.
+- **What the page shows.** A dashboard with widgets the person chooses; a chat where each agent has its own colour; "For you"
+  with every open question, request and mock; a work board; pull requests; progress; mocks; agents; rules. Light and dark.
+- **The work board.** Backlog, To do, Mocking, Needs approval, Questions, In progress, Testing, Blocked, Done. An agent
+  sets how its task looks with `card <id> --stage mocking --title "…" --product … --link https://… --percent 40`. `progress`
+  and `claim` move new work to In progress, `done` to Testing, `accept` to Done. The person drags a card (or uses "Move
+  to"): the agent gets a message; a drop in Done accepts the work, and taking it out again takes the points back. Work the
+  person adds to the Backlog tells nobody; in another column it is an order.
+- **Pull requests and progress.** The pull request page asks GitHub through the `gh` tool of the person, at most once a
+  minute and only while somebody looks. `cowtree chat page --todo <folder>` counts the `- [ ]`, `[~]`, `[t]`, `[!]` and
+  `[x]` rows of `<folder>/<product>/TODO.md` and `done.md`; `--tests <folder>` lists test runs with a `progress.json`,
+  `summary.md` or `report.md`. For Claude Code the page also tells when an agent is at its usage limit, and until when.
 - **The person answers on the page.** `request` asks for a yes before something risky, `ask user` asks what only the
-  person knows, with up to four `--option` answers. Both wait under "Waiting for you"; the answer goes to the inbox of
+  person knows, with up to four `--option` answers. Both wait under "For you"; the answer goes to the inbox of
   the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the
   text that lets a new agent join ("Add an agent": paste it into the agent's chat).
 - **Mocks.** `mock <file> "<title>"` shows an HTML page or a picture on the page, with the files in its folder. The person
