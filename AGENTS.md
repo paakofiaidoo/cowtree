@@ -14,6 +14,6 @@ uses cowtree*, the rules are:
 The repo is also a Claude Code plugin (`.claude-plugin/`, `skills/cowtree`, `commands/`, `lib/mcp_server.py`);
 `cowtree agent-install` wires it into Claude Code, Codex and Cursor.
 
-If you are changing cowtree itself: keep `bin/cowtree` bash 3.2 compatible (macOS default), keep `lib/dedupe.py`
-standard-library only, run `./test/smoke.sh` and `./test/mcp.sh` before you open a PR, and document every new command and key in
+If you are changing cowtree itself: keep `bin/cowtree` bash 3.2 compatible (macOS default), keep `lib/`
+standard-library only, run `./test/smoke.sh`, `./test/mcp.sh`, `./test/chat.sh` and `./test/term.sh` before you open a PR, and document every new command and key in
 `README.md`.

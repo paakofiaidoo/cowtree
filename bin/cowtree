@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cowtree — copy-on-write git worktrees (APFS clonefile). See README.md for every command.
 set -euo pipefail
-VERSION=0.6.0
+VERSION=0.7.0
 HERE=$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")/.." && pwd)
 [ -d "$HERE/lib" ] || HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GLOBAL_CFG="${COWTREE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cowtree/config.toml}"
@@ -30,7 +30,9 @@ cowtree $VERSION — copy-on-write git worktrees for parallel AI sessions and hu
   cowtree init [<base>]
   cowtree config [--global | --project <base> | <worktree>]
   cowtree config set <key> <value> [--global | --project <base>]
-  cowtree agent-install [claude|codex|cursor|all] [--project <path>]   # teach a coding agent to use cowtree
+  cowtree chat <command>                        # verified messages and shared memory for agents; cowtree chat --help
+  cowtree term <command>                        # live terminals that agents share and people can watch; cowtree term --help
+  cowtree agent-install [claude|codex|cursor|antigravity|kiro|freebuff|all] [--project <path>]   # teach a coding agent to use cowtree
 
 Config precedence: flags > COWTREE_<KEY> env > <worktree>/$WT_CFG > <base>/$PROJECT_CFG > $GLOBAL_CFG > defaults.
 Keys: wt_root (default ~/dev/wt), layout (central|sibling|inside), branch_prefix, editor (code), exclude (dirs never cloned),
@@ -495,7 +497,8 @@ AGENT_SNIPPET='## cowtree (git worktrees)
 This repository uses cowtree for worktrees. One task = one worktree = one branch; the base checkout stays on its
 main branch and is never edited directly. Start work with `cowtree add <base> <topic>` and work inside the printed
 path; for a small change add `--only <file or dir>...` to get just those files; `cowtree which <branch> <base>` / `cowtree branches <base>` show where a branch is checked out; after the PR
-merges run `cowtree rm <worktree>`. Never run plain `git worktree add`. Full reference: `cowtree --help`.'
+merges run `cowtree rm <worktree>`. Never run plain `git worktree add`. Full reference: `cowtree --help`.
+Agents talk with `cowtree chat` (or the MCP tool `cowtree_chat`): join once with the code from the master, then `cowtree chat start`.'
 
 append_snippet() { # append_snippet <file>
   mkdir -p "$(dirname "$1")"
@@ -503,12 +506,29 @@ append_snippet() { # append_snippet <file>
   { [ -s "$1" ] && printf "\n"; printf "%s\n" "$AGENT_SNIPPET"; } >> "$1"; echo "updated $1"
 }
 
+mcp_file() { # mcp_file <file> <agent>: add the server to a JSON file with an identity of its own
+  python3 - "$1" "$2" "$HERE/lib/mcp_server.py" <<'PY_MCP'
+import json, os, secrets, sys
+path, agent, server = sys.argv[1:]
+data = {}
+if os.path.exists(path) and os.path.getsize(path):
+    with open(path) as h: data = json.load(h)
+servers = data.setdefault("servers" if "servers" in data else "mcpServers", {})
+if "cowtree" in servers: sys.exit(print("already in " + path))
+servers["cowtree"] = {"command": "python3", "args": [server], "env": {"COWTREE_SESSION": agent + "-" + secrets.token_hex(12)}}
+os.makedirs(os.path.dirname(path), exist_ok=True)
+tmp = path + ".cowtree"
+with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: json.dump(data, h, indent=2)
+os.replace(tmp, path); print("updated " + path)
+PY_MCP
+}
+
 cmd_agent_install() {
   local which=all project=""
   while [ $# -gt 0 ]; do
     case $1 in
       --project) project=$(cd "$2" && pwd -P); shift 2 ;;
-      claude|codex|cursor|all) which=$1; shift ;;
+      claude|codex|cursor|antigravity|kiro|freebuff|all) which=$1; shift ;;
       *) usage ;;
     esac
   done
@@ -531,11 +551,23 @@ cmd_agent_install() {
     append_snippet "$HOME/.claude/CLAUDE.md"
   fi
   if [ "$which" = codex ] || [ "$which" = all ]; then append_snippet "$HOME/.codex/AGENTS.md"; fi
+  if [ "$which" = antigravity ] || { [ "$which" = all ] && command -v agy >/dev/null 2>&1; }; then
+    if agy mcp list 2>/dev/null | grep -q cowtree; then echo "already in antigravity"
+    else agy mcp add --env "COWTREE_SESSION=antigravity-$(python3 -c 'import secrets; print(secrets.token_hex(12))')" cowtree python3 "$HERE/lib/mcp_server.py"; fi
+    append_snippet "$HOME/.gemini/GEMINI.md"
+  fi
+  if [ "$which" = kiro ] || { [ "$which" = all ] && [ -d "$HOME/.kiro" ]; }; then
+    mkdir -p "$HOME/.kiro/skills"; ln -sfn "$HERE/skills/cowtree" "$HOME/.kiro/skills/cowtree"; echo "linked ~/.kiro/skills/cowtree"
+    mcp_file "$HOME/.kiro/settings/mcp.json" kiro
+  fi
+  if [ "$which" = freebuff ] || { [ "$which" = all ] && [ -d "$HOME/.freebuff" ]; }; then mcp_file "$HOME/.freebuff/mcp.json" freebuff; fi
   if [ "$which" = cursor ] || [ "$which" = all ]; then echo "cursor: rules are per project; run: cowtree agent-install cursor --project <path>"; fi
 }
 
 case ${1:-} in
   agent-install) shift; cmd_agent_install "$@" ;;
+  chat) shift; exec python3 "$HERE/lib/chat.py" "$@" ;;
+  term) shift; exec python3 "$HERE/lib/term.py" "$@" ;;
   add) shift; cmd_add "$@" ;;
   rm) shift; cmd_rm "$@" ;;
   adopt) shift; cmd_adopt "$@" ;;
