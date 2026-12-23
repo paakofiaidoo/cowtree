@@ -23,7 +23,7 @@ has "$(as M page --port "$PORT")" "$U" start
 has "$(as M page)" "$U" "second start"
 
 # the page itself: nothing of a message is in it, and it may not be framed or scripted from outside
-out=$(curl -sS -m 10 -D - "$U/"); has "$out" "frame-ancestors 'none'" csp; has "$out" "script-src 'nonce-" nonce; hasnt "$out" "{{nonce}}" "nonce left"
+out=$(curl -sS -m 10 -D - "$U/"); has "$out" "frame-ancestors 'none'" csp; grep -qE "script-src ('nonce-|'self')" <<<"$out" || fail "scripts: $out"; hasnt "$out" "unsafe-inline" "inline scripts"; hasnt "$out" "{{nonce}}" "nonce left"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$U/")" = 403 ] || fail "another host name is served"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$U/api/state")" = 401 ] || fail "state without a PIN"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"4321"}' "$U/api/pin")" = 403 ] || fail "post without origin"

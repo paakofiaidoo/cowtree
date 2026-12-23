@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # cowtree — copy-on-write git worktrees (APFS clonefile). See README.md for every command.
 set -euo pipefail
-VERSION=0.12.2
+VERSION=0.13.0
 HERE=$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")/.." && pwd)
 [ -d "$HERE/lib" ] || HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GLOBAL_CFG="${COWTREE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cowtree/config.toml}"
 PROJECT_CFG=cowtree.toml
 WT_CFG=.cowtree.toml
+CORE="$HERE/bin/cowtree-core"
 
 usage() {
   cat <<USAGE
@@ -32,6 +33,7 @@ cowtree $VERSION — copy-on-write git worktrees for parallel AI sessions and hu
   cowtree config set <key> <value> [--global | --project <base>]
   cowtree chat <command>                        # verified messages and shared memory for agents; cowtree chat --help
   cowtree term <command>                        # live terminals that agents share and people can watch; cowtree term --help
+  cowtree mcp                                   # MCP server over stdio, for agents
   cowtree agent-install [claude|codex|cursor|antigravity|kiro|freebuff|all] [--project <path>]   # teach a coding agent to use cowtree
 
 Config precedence: flags > COWTREE_<KEY> env > <worktree>/$WT_CFG > <base>/$PROJECT_CFG > $GLOBAL_CFG > defaults.
@@ -44,6 +46,15 @@ USAGE
 }
 die() { echo "cowtree: $*" >&2; exit 1; }
 expand() { local v=$1; v=${v/#\~/$HOME}; echo "$v"; }
+need_core() {
+  [ -x "$CORE" ] || die "cowtree-core is not built: run $HERE/install.sh"
+  local f
+  for f in "$HERE"/src/*.rs "$HERE"/Cargo.toml "$HERE"/Cargo.lock "$HERE"/build.rs "$HERE"/lib/web.html "$HERE"/lib/drag.js; do
+    [ "$f" -nt "$CORE" ] && { echo "cowtree: cowtree-core is older than its sources: run $HERE/install.sh" >&2; break; }
+  done
+  return 0
+}
+core() { need_core; "$CORE" "$@"; }
 
 cfg_get() { # cfg_get <file> <key> -> value or empty
   [ -f "$1" ] || return 0
@@ -266,7 +277,7 @@ cmd_rm() {
 }
 
 owned_bytes() { # bytes only this worktree holds
-  python3 "$HERE/lib/owned.py" "$1" "$2" | cut -d' ' -f2
+  core owned "$1" "$2" | cut -d' ' -f2
 }
 
 all_worktrees() { # every cowtree worktree under wt_root (by .cowtree.toml) plus git-registered ones for <base>
@@ -286,7 +297,7 @@ cmd_ls() {
     [ -d "$wt" ] || continue
     local main shown owned
     main=$(wt_base "$wt")
-    read -r shown owned < <(python3 "$HERE/lib/owned.py" "$wt" "$main")
+    read -r shown owned < <(core owned "$wt" "$main")
     printf "%s  [%s]  real %s  shown %s  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$(human "$owned")" "$(human "$shown")" "$main"
   done
 }
@@ -316,12 +327,12 @@ cmd_dedupe() {
   echo "$list" | while read -r wt; do
     [ -d "$wt" ] || continue
     [ "$(backend "$wt" "$wt")" != copy ] || { echo "$wt: no clonefile/reflink on this filesystem, skipped"; continue; }
-    printf "%s: " "$wt"; python3 "$HERE/lib/dedupe.py" "$wt" "$(wt_base "$wt")" $dry
+    printf "%s: " "$wt"; core dedupe "$wt" "$(wt_base "$wt")" $dry
   done
 }
 
 owned_paths() { # owned_paths <wt> <base> <relpath>... -> bytes only this worktree holds under those paths
-  python3 "$HERE/lib/owned.py" "$@" | cut -d' ' -f2
+  core owned "$@" | cut -d' ' -f2
 }
 
 cmd_clear() { # throw away a worktree's git-ignored files and re-clone them from the base; tracked files are never touched
@@ -386,7 +397,7 @@ mode = "adopted"
 created = "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 TOML
   [ -n "$branch" ] && link_set "$base" "$branch" "$wt"
-  printf "%s: " "$wt"; python3 "$HERE/lib/dedupe.py" "$wt" "$base"
+  printf "%s: " "$wt"; core dedupe "$wt" "$base"
 }
 
 cmd_branches() { # every local branch of the base and the worktree it is checked out in
@@ -506,22 +517,7 @@ append_snippet() { # append_snippet <file>
   { [ -s "$1" ] && printf "\n"; printf "%s\n" "$AGENT_SNIPPET"; } >> "$1"; echo "updated $1"
 }
 
-mcp_file() { # mcp_file <file> <agent>: add the server to a JSON file with an identity of its own
-  python3 - "$1" "$2" "$HERE/lib/mcp_server.py" <<'PY_MCP'
-import json, os, secrets, sys
-path, agent, server = sys.argv[1:]
-data = {}
-if os.path.exists(path) and os.path.getsize(path):
-    with open(path) as h: data = json.load(h)
-servers = data.setdefault("servers" if "servers" in data else "mcpServers", {})
-if "cowtree" in servers: sys.exit(print("already in " + path))
-servers["cowtree"] = {"command": "python3", "args": [server], "env": {"COWTREE_SESSION": agent + "-" + secrets.token_hex(12)}}
-os.makedirs(os.path.dirname(path), exist_ok=True)
-tmp = path + ".cowtree"
-with open(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as h: json.dump(data, h, indent=2)
-os.replace(tmp, path); print("updated " + path)
-PY_MCP
-}
+mcp_file() { core mcp-file "$1" "$2"; } # add the server to a JSON file with an identity of its own
 
 cmd_agent_install() {
   local which=all project=""
@@ -544,16 +540,16 @@ cmd_agent_install() {
     ln -sfn "$HERE/skills/cowtree" "$HOME/.claude/skills/cowtree"; echo "linked ~/.claude/skills/cowtree"
     local c; for c in "$HERE"/commands/*.md; do ln -sfn "$c" "$HOME/.claude/commands/$(basename "$c")"; done; echo "linked ~/.claude/commands/cowtree-*.md"
     if command -v claude >/dev/null 2>&1; then
-      claude mcp add --scope user cowtree -- python3 "$HERE/lib/mcp_server.py" >/dev/null 2>&1 && echo "registered MCP server 'cowtree' (user scope)" || echo "MCP: claude mcp add --scope user cowtree -- python3 $HERE/lib/mcp_server.py"
+      claude mcp add --scope user cowtree -- "$HERE/bin/cowtree" mcp >/dev/null 2>&1 && echo "registered MCP server 'cowtree' (user scope)" || echo "MCP: claude mcp add --scope user cowtree -- $HERE/bin/cowtree mcp"
     else
-      echo "claude CLI not found; MCP: claude mcp add --scope user cowtree -- python3 $HERE/lib/mcp_server.py"
+      echo "claude CLI not found; MCP: claude mcp add --scope user cowtree -- $HERE/bin/cowtree mcp"
     fi
     append_snippet "$HOME/.claude/CLAUDE.md"
   fi
   if [ "$which" = codex ] || [ "$which" = all ]; then append_snippet "$HOME/.codex/AGENTS.md"; fi
   if [ "$which" = antigravity ] || { [ "$which" = all ] && command -v agy >/dev/null 2>&1; }; then
     if agy mcp list 2>/dev/null | grep -q cowtree; then echo "already in antigravity"
-    else agy mcp add --env "COWTREE_SESSION=antigravity-$(python3 -c 'import secrets; print(secrets.token_hex(12))')" cowtree python3 "$HERE/lib/mcp_server.py"; fi
+    else agy mcp add --env "COWTREE_SESSION=antigravity-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')" cowtree "$HERE/bin/cowtree" mcp; fi
     append_snippet "$HOME/.gemini/GEMINI.md"
   fi
   if [ "$which" = kiro ] || { [ "$which" = all ] && [ -d "$HOME/.kiro" ]; }; then
@@ -566,8 +562,7 @@ cmd_agent_install() {
 
 case ${1:-} in
   agent-install) shift; cmd_agent_install "$@" ;;
-  chat) shift; exec python3 "$HERE/lib/chat.py" "$@" ;;
-  term) shift; exec python3 "$HERE/lib/term.py" "$@" ;;
+  chat|term|mcp) need_core; exec "$CORE" "$@" ;;
   add) shift; cmd_add "$@" ;;
   rm) shift; cmd_rm "$@" ;;
   adopt) shift; cmd_adopt "$@" ;;

@@ -10,6 +10,34 @@ if [ -z "$SRC" ] || [ ! -x "$SRC/bin/cowtree" ]; then
   if [ -d "$COWTREE_HOME/.git" ]; then git -C "$COWTREE_HOME" pull -q --ff-only; else git clone -q https://github.com/paakofiaidoo/cowtree.git "$COWTREE_HOME"; fi
   SRC=$COWTREE_HOME
 fi
+# the program: built here when cargo is there, else the file of the release
+VERSION=$(sed -n 's/^VERSION=//p' "$SRC/bin/cowtree")
+CORE="$SRC/bin/cowtree-core"
+NEW="$CORE.new.$$"
+trap 'rm -f "$NEW" "$NEW.sha256"' EXIT
+CARGO=$(command -v cargo || true)
+[ -n "$CARGO" ] || [ ! -x "$HOME/.cargo/bin/cargo" ] || CARGO="$HOME/.cargo/bin/cargo"
+no_program() {
+  echo "cowtree: $1" >&2
+  echo "install Rust (https://rustup.rs, or: brew install rustup && rustup-init), then run ./install.sh again" >&2
+  exit 1
+}
+if [ -n "$CARGO" ]; then
+  PATH="$(dirname "$CARGO"):$PATH" "$CARGO" build --release --locked --manifest-path "$SRC/Cargo.toml" --target-dir "$SRC/target"
+  cp "$SRC/target/release/cowtree-core" "$NEW"
+else
+  case "$(uname -s)-$(uname -m)" in
+    Darwin-arm64) asset=cowtree-core-macos-arm64 ;;
+    Darwin-x86_64) asset=cowtree-core-macos-x86_64 ;;
+    *) no_program "no release file for $(uname -s) $(uname -m)" ;;
+  esac
+  url="https://github.com/paakofiaidoo/cowtree/releases/download/v$VERSION/$asset"
+  { curl -fsSL -o "$NEW" "$url" && curl -fsSL -o "$NEW.sha256" "$url.sha256"; } || no_program "could not download $url"
+  [ "$(shasum -a 256 "$NEW" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$NEW.sha256")" ] || no_program "$asset does not match its sha256"
+  chmod +x "$NEW"
+fi
+# a new file under the old name, so a running program is not damaged
+mv -f "$NEW" "$CORE"
 mkdir -p "$PREFIX/bin"
 ln -sfn "$SRC/bin/cowtree" "$PREFIX/bin/cowtree"
 if [ ! -f "$CFG" ]; then
@@ -25,6 +53,6 @@ TOML
 fi
 echo "installed $PREFIX/bin/cowtree -> $SRC ($("$SRC/bin/cowtree" version))"
 case ":$PATH:" in *":$PREFIX/bin:"*) ;; *) echo "add $PREFIX/bin to your PATH" ;; esac
-command -v python3 >/dev/null || echo "python3 is required for dedupe/ls/status and the MCP server"
+command -v tmux >/dev/null || echo "note: cowtree term needs tmux (brew install tmux)"
 [ "$(uname)" = Darwin ] || echo "note: needs APFS (macOS) or a reflink filesystem (btrfs/XFS) for zero-cost clones"
 if [ "${COWTREE_AGENTS:-1}" != 0 ]; then "$SRC/bin/cowtree" agent-install all; fi

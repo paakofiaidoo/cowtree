@@ -1,0 +1,29 @@
+/* The page allows no inline styles. These rules replace the ones that libraries add with a style tag. */
+.base-ui-disable-scrollbar {
+  scrollbar-width: none;
+}
+.base-ui-disable-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+[data-input-otp]::selection {
+  background: transparent !important;
+  color: transparent !important;
+}
+[data-input-otp]:autofill {
+  background: transparent !important;
+  color: transparent !important;
+  border-color: transparent !important;
+  opacity: 0 !important;
+  box-shadow: none !important;
+}
+@supports (-webkit-touch-callout: none) {
+  [data-input-otp] {
+    left: -1px !important;
+    right: 1px !important;
+    letter-spacing: -0.6em !important;
+  }
+}
+[data-input-otp] + * {
+  pointer-events: all !important;
+}

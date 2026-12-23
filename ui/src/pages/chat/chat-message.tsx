@@ -1,0 +1,62 @@
+import { memo } from "react"
+import { cn } from "cn"
+import { AgentName, Face, useHue } from "@/components/face"
+import { RichText } from "@/components/rich-text"
+import { Hour } from "@/components/time"
+import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Marker, MarkerContent } from "@/components/ui/marker"
+import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
+import { useHub } from "@/data/hub"
+import { agentOf } from "@/data/agents"
+import type { Message as Msg } from "@/data/types"
+import { cut, said } from "@/lib/text"
+
+type Props = { m: Msg; room: string; more: boolean }
+
+export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
+  const text = useHub((s) => said(agentOf(s, m.sender), m.text))
+  const hue = useHue(m.sender)
+  if (m.sender === "system") {
+    return (
+      <Marker className="mx-auto max-w-xl justify-center py-2 text-center text-xs">
+        <MarkerContent>
+          {cut(m.text, 260)} <Hour at={m.at} />
+        </MarkerContent>
+      </Marker>
+    )
+  }
+  const mine = m.sender === "user"
+  const to = mine ? room === "all" && m.recipient !== "all" : room === "all" || m.recipient !== room
+  return (
+    <Message align={mine ? "end" : "start"} data-hue={hue} data-from={mine ? "me" : m.sender} className={more ? "pt-1" : "pt-3"}>
+      {!mine && <MessageAvatar className="w-9 self-start bg-transparent">{!more && <Face name={m.sender} />}</MessageAvatar>}
+      <MessageContent>
+        <Bubble variant={mine ? "default" : "agent"} align={mine ? "end" : "start"} className="max-w-[min(38rem,92%)]">
+          <BubbleContent className={cn("rounded-2xl px-3.5 pt-2 pb-1.5 leading-snug", !more && (mine ? "rounded-tr-sm" : "rounded-tl-sm"))}>
+            {!mine && !more && (
+              <p className="pb-0.5 text-sm">
+                <AgentName name={m.sender} className="font-bold text-agent-name" />
+                {to && (
+                  <span className="text-foreground/70">
+                    {" to "}
+                    {m.recipient === "user" ? "you" : <AgentName name={m.recipient} />}
+                  </span>
+                )}
+              </p>
+            )}
+            {mine && to && !more && (
+              <p className="pb-0.5 text-xs opacity-85">
+                to <AgentName name={m.recipient} />
+              </p>
+            )}
+            <RichText text={text} />
+            <p className={cn("flex justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
+              {!!m.ask && <span>{m.closed ? "Question, answered" : "Question, open"}</span>}
+              <Hour at={m.at} />
+            </p>
+          </BubbleContent>
+        </Bubble>
+      </MessageContent>
+    </Message>
+  )
+})

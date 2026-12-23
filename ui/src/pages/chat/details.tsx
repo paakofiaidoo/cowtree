@@ -1,0 +1,116 @@
+import { useState, type ReactNode } from "react"
+import { cn } from "cn"
+import { AgentName, Face } from "@/components/face"
+import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
+import { useTick } from "@/components/time"
+import { Button } from "@/components/ui/button"
+import { useHub } from "@/data/hub"
+import { agentOf, nameOf, nowText, openWork, people, presence, worksOn, type Presence } from "@/data/agents"
+import { cap, cut, hour, titleOf } from "@/lib/text"
+import { openChat, view } from "@/state/view"
+
+export function Details({ room, onLeave }: { room: string; onLeave?: () => void }) {
+  useTick()
+  return room === "all" ? <WhoIsHere onLeave={onLeave} /> : <About name={room} onLeave={onLeave} />
+}
+
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <section className="flex flex-col gap-1 px-3 py-4 not-last:border-b">
+    <h3 className="px-2 pb-1 text-sm font-bold">{title}</h3>
+    {children}
+  </section>
+)
+const rowClass = "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
+
+function WhoIsHere({ onLeave }: { onLeave?: () => void }) {
+  const s = useHub((x) => x)
+  const groups: [Presence, string][] = [
+    ["on", "Working now"],
+    ["limit", "At their limit"],
+    ["quiet", "Quiet"],
+  ]
+  return (
+    <>
+      <h2 className="flex h-16 items-center border-b px-5 font-bold">Who is here</h2>
+      {groups.map(([state, title]) => {
+        const list = people(s).filter((a) => presence(a) === state)
+        if (!list.length) return null
+        return (
+          <Part key={state} title={`${title} (${list.length})`}>
+            {list.map((a) => (
+              <button
+                key={a.name}
+                type="button"
+                className={rowClass}
+                onClick={() => {
+                  openChat(a.name)
+                  onLeave?.()
+                }}
+              >
+                <Face name={a.name} dot />
+                <span className="min-w-0 flex-1">
+                  <AgentName name={a.name} className="block truncate text-sm font-semibold" />
+                  <span className="block truncate text-xs text-muted-foreground">{state === "limit" ? "Until " + hour(a.limit!) : cut(worksOn(s, a), 60)}</span>
+                </span>
+              </button>
+            ))}
+          </Part>
+        )
+      })}
+    </>
+  )
+}
+
+function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
+  const s = useHub((x) => x)
+  const a = agentOf(s, name)
+  const [ask, setAsk] = useState<"alias" | "delete" | null>(null)
+  if (!a) return null
+  const jobs = openWork(s, name)
+  const facts: [string, ReactNode][] = [["Now", nowText(a)], ["Role", cap(a.role)], ...(a.tool ? [["Tool", a.tool] as [string, ReactNode]] : []), ["Points", a.points]]
+  return (
+    <>
+      <div className="flex flex-col items-center gap-1 px-5 pt-8 pb-5 text-center">
+        <Face name={name} size="xl" dot />
+        <h2 className="pt-2 text-lg leading-tight font-bold">{nameOf(s, name)}</h2>
+        <p className="text-sm text-muted-foreground">{a.name}</p>
+      </div>
+      <dl className="grid grid-cols-[4.5rem_1fr] gap-y-2 border-y px-5 py-4 text-sm">
+        {facts.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-muted-foreground">{k}</dt>
+            <dd className="font-medium">{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <Part title={`Open work (${jobs.length})`}>
+        {jobs.map((t) => (
+          <button key={t.id} type="button" className={cn(rowClass, "text-sm")} onClick={() => view.set({ task: t.id })}>
+            <span data-stage={t.stage} className="size-2.5 shrink-0 self-start rounded-full bg-stage mt-1.5" />
+            <span className="wrap-anywhere">{titleOf(t)}</span>
+          </button>
+        ))}
+        {!jobs.length && <p className="px-2 text-sm text-muted-foreground">None</p>}
+      </Part>
+      <div className="flex flex-col gap-2 px-5 pt-2 pb-6">
+        <Button variant="outline" onClick={() => setAsk("alias")}>
+          Edit name
+        </Button>
+        {a.role !== "master" && (
+          <Button variant="destructive" onClick={() => setAsk("delete")}>
+            Delete {nameOf(s, name)}
+          </Button>
+        )}
+      </div>
+      <AliasDialog agent={a} open={ask === "alias"} onClose={() => setAsk(null)} />
+      <DeleteDialog
+        agent={a}
+        open={ask === "delete"}
+        onClose={(gone) => {
+          setAsk(null)
+          if (gone) onLeave?.()
+        }}
+      />
+    </>
+  )
+}

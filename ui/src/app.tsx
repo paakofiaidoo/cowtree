@@ -1,0 +1,79 @@
+import { useEffect, type ComponentType } from "react"
+import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { live, refresh } from "./data/hub"
+import { needs } from "./data/agents"
+import { Toaster } from "@/components/ui/toast"
+import { AgentsPage } from "./pages/agents/agents-page"
+import { ChatPage } from "./pages/chat/chat-page"
+import { HomePage } from "./pages/home/home-page"
+import { LaterPage } from "./pages/later-page"
+import { PullDialog } from "./pages/pulls/pull-dialog"
+import { PullsPage } from "./pages/pulls/pulls-page"
+import { WorkPage } from "./pages/work/work-page"
+import { TaskDialog } from "./pages/work/task-dialog"
+import { AppSidebar } from "./shell/app-sidebar"
+import { BottomBar } from "./shell/bottom-bar"
+import { Gate } from "./shell/gate"
+import { useSidebarOpen } from "./shell/use-sidebar-open"
+import { markRead, view, type Page } from "./state/view"
+
+const VIEWS: Record<Page, ComponentType> = {
+  home: HomePage,
+  chat: ChatPage,
+  you: ChatPage,
+  work: WorkPage,
+  prs: PullsPage,
+  prog: LaterPage,
+  mocks: LaterPage,
+  agents: AgentsPage,
+  memory: LaterPage,
+  add: LaterPage,
+}
+
+export function App() {
+  const gate = live.use((l) => l.gate)
+  if (gate === "loading") return null
+  return gate === "open" ? <Shell /> : <Gate first={gate === "choose"} />
+}
+
+function Shell() {
+  const page = view.use((v) => v.page)
+  const [open, setOpen] = useSidebarOpen()
+  useBackground(page)
+  const View = VIEWS[page]
+  return (
+    <SidebarProvider open={open} onOpenChange={setOpen} className="h-dvh min-h-0">
+      <AppSidebar />
+      <SidebarInset className="min-h-0 min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
+        <View key={page === "you" ? "chat" : page} />
+      </SidebarInset>
+      <BottomBar />
+      <TaskDialog />
+      <PullDialog />
+      <Toaster />
+    </SidebarProvider>
+  )
+}
+
+function useBackground(page: Page) {
+  const state = live.use((l) => l.state)
+  useEffect(() => {
+    markRead()
+    const n = state ? needs(state).length : 0
+    document.title = (n ? `(${n}) ` : "") + "cowtree"
+  }, [state, page])
+  useEffect(() => {
+    const ask = () => {
+      markRead()
+      if (page === "home" || page === "prs") void refresh("pulls")
+      if (page === "home" || page === "prog") void refresh("progress")
+    }
+    ask()
+    const timer = setInterval(ask, 15_000)
+    document.addEventListener("visibilitychange", ask)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", ask)
+    }
+  }, [page])
+}

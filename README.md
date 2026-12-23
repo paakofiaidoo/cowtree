@@ -33,9 +33,14 @@ $ cowtree ls ~/code/myapp
 
 ## Install
 
-Requirements: git ≥ 2.31, python3, bash ≥ 3.2, and a filesystem with file cloning: APFS on macOS (clonefile) or
+Requirements: git ≥ 2.31, bash ≥ 3.2, and a filesystem with file cloning: APFS on macOS (clonefile) or
 btrfs / XFS / bcachefs on Linux (reflink, via `cp --reflink` and the `FICLONE` ioctl; written, not yet exercised on
 a Linux box). Elsewhere cowtree still works but falls back to a plain copy and says so.
+
+Python is not needed. `cowtree` is a bash script plus one program, `cowtree-core`, written in Rust. The installer
+builds it with `cargo` when you have it; without `cargo` it downloads the file of the GitHub release (macOS arm64 and
+x86_64) and checks its sha256. On Linux you need `cargo` (https://rustup.rs). `cowtree term` also needs `tmux`.
+Run `./install.sh` again after you update a clone.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/paakofiaidoo/cowtree/main/install.sh | bash
@@ -52,15 +57,15 @@ cowtree agent-install                   # Claude Code skill + /cowtree-* command
 cowtree agent-install --project .       # add the cowtree rules to this repo's CLAUDE.md/AGENTS.md and .cursor/rules
 ```
 
-- **Claude Code**: the repo is a plugin. `/plugin marketplace add paakofiaidoo/cowtree` then `/plugin install cowtree`,
+- **Claude Code**: the repo is a plugin. `/plugin marketplace add paakofiaidoo/cowtree` then `/plugin install cowtree`
+  (its MCP server needs the program: run `./install.sh` in the plugin folder),
   or `cowtree agent-install claude`, which links the skill into `~/.claude/skills`, the slash commands
   `/cowtree-add`, `/cowtree-status`, `/cowtree-clear`, `/cowtree-sweep` into `~/.claude/commands`, and registers the MCP server.
-- **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `python3 <cowtree>/lib/mcp_server.py` over stdio,
-  standard library only. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
+- **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `<cowtree>/bin/cowtree mcp` over stdio. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
   `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`, and
   `cowtree_chat`, one tool for all chat commands so that the tool list stays short.
   ```json
-  { "mcpServers": { "cowtree": { "command": "python3", "args": ["/Users/me/.cowtree/lib/mcp_server.py"] } } }
+  { "mcpServers": { "cowtree": { "command": "/Users/me/.cowtree/bin/cowtree", "args": ["mcp"] } } }
   ```
 - **Codex / anything that reads AGENTS.md**: `cowtree agent-install codex` appends the rules to `~/.codex/AGENTS.md`;
   `--project <path>` appends them to that repo's `AGENTS.md` (and `CLAUDE.md` if present).
@@ -93,6 +98,7 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | `cowtree config set <key> <value> [--project <base>]` | Set a key in the global (default) or project config. |
 | `cowtree chat <command>` | Verified messages between agents, with shared rules, state and work. See [Agents that talk to each other](#agents-that-talk-to-each-other). |
 | `cowtree term <command>` | Live terminals that agents share and people can watch. See [A terminal they share](#a-terminal-they-share). |
+| `cowtree mcp` | The MCP server over stdio. |
 | `cowtree agent-install [claude\|codex\|cursor\|antigravity\|kiro\|freebuff\|all] [--project <path>]` | Wire cowtree into coding agents: skill, slash commands and MCP server for Claude Code, `AGENTS.md` for Codex, `.cursor/rules` for Cursor, the MCP server for Antigravity, Kiro (with the skill) and FreeBuff, or a project's own `CLAUDE.md`/`AGENTS.md`. |
 
 ## Agents that talk to each other
@@ -292,6 +298,7 @@ from the same path in the base. For a true number use `df` before and after.
 ## Development
 
 ```bash
+./install.sh        # build bin/cowtree-core from src/ after a change
 ./test/smoke.sh     # end-to-end on a temp repo: clone cost, divergence, dedupe, sweep, rm
 ./test/mcp.sh       # MCP server handshake, tools/list and a tool call
 ```

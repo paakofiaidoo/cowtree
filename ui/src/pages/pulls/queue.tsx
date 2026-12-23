@@ -1,0 +1,55 @@
+import { cn } from "cn"
+import { SendNote } from "@/components/send-note"
+import { Button } from "@/components/ui/button"
+import { Spinner } from "@/components/ui/spinner"
+import { useHub } from "@/data/hub"
+import { actPull, pullName, QUEUE_STATE } from "@/data/pulls"
+import type { Queued } from "@/data/types"
+import { useSend } from "@/state/forms"
+
+const NONE: Queued[] = []
+
+export function Queue() {
+  const list = useHub((s) => s.queue ?? NONE)
+  return (
+    <section aria-labelledby="queue" className="flex flex-col gap-2">
+      <h2 id="queue" className="text-lg font-bold">
+        Merge queue
+      </h2>
+      <p className="text-sm text-muted-foreground">{list.length ? "They merge one after the other, first to last." : "Empty. Add a pull request: it gets the newest main, waits for green, and merges by itself."}</p>
+      {list.length > 0 && (
+        <ol className="flex flex-col">
+          {list.map((q, i) => (
+            <Entry key={pullName(q)} q={q} place={i + 1} />
+          ))}
+        </ol>
+      )}
+    </section>
+  )
+}
+
+function Entry({ q, place }: { q: Queued; place: number }) {
+  const { note, sending, send } = useSend("unqueue:" + pullName(q))
+  const works = ["updates", "checks", "merges"].includes(q.state)
+  const stopped = q.state === "stopped"
+  return (
+    <li data-queue={pullName(q)} className="flex gap-3 border-b py-3.5 last:border-0">
+      <span className="w-5 shrink-0 text-lg leading-6 font-bold text-muted-foreground">{place}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <a href={q.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 font-semibold underline-offset-3 hover:underline">
+          {q.title}
+        </a>
+        <p className="text-sm text-muted-foreground">{pullName(q)}</p>
+        <p className={cn("flex items-center gap-2 text-sm font-medium", stopped && "text-destructive")}>
+          {works && <Spinner className="size-3.5" />}
+          {QUEUE_STATE[q.state]}
+          {q.why && `: ${q.why}`}
+        </p>
+        <SendNote note={note} />
+      </div>
+      <Button variant="ghost" size="sm" disabled={sending || q.state === "merges"} aria-label={`Remove ${pullName(q)} from the queue`} onClick={() => void send(() => actPull(q, "unqueue"))}>
+        Remove
+      </Button>
+    </li>
+  )
+}

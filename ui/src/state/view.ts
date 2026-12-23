@@ -1,0 +1,121 @@
+import { createStore, saved } from "@/data/store"
+import { hub, live } from "@/data/hub"
+import { agentOf, fresh, needs, type ReadTo } from "@/data/agents"
+import type { Hit, Pull, Stage } from "@/data/types"
+import type { PullTab } from "@/data/pulls"
+import { clearNotes } from "./forms"
+
+export const PAGES = {
+  home: "Dashboard",
+  chat: "Chat",
+  you: "For you",
+  work: "Work",
+  prs: "Pull requests",
+  prog: "Progress",
+  mocks: "Mocks",
+  agents: "Agents",
+  memory: "Rules and memory",
+  add: "Add an agent",
+} as const
+export type Page = keyof typeof PAGES
+export type ListTab = "all" | "on" | "wait"
+export type PullAsk = { what: "merge" | "close" | "queue"; pull: Pull }
+
+type View = {
+  page: Page
+  room: string
+  /** On a phone the chat shows the list or the room. */
+  show: "list" | "room"
+  listTab: ListTab
+  query: string
+  hits: Hit[] | null
+  mock: number
+  task: number
+  adding: Stage | ""
+  byAgent: string
+  byProduct: string
+  words: string
+  orders: boolean
+  pullTab: PullTab
+  pullAsk: PullAsk | null
+  readTo: ReadTo
+  hidden: string[]
+}
+
+const pageOf = (hash: string): Page => (hash.slice(1) in PAGES ? (hash.slice(1) as Page) : "home")
+function readSaved(): ReadTo {
+  try {
+    return JSON.parse(saved.get("read") || "{}") || {}
+  } catch {
+    return {}
+  }
+}
+
+export const view = createStore<View>({
+  page: pageOf(location.hash),
+  room: "all",
+  show: "list",
+  listTab: "all",
+  query: "",
+  hits: null,
+  mock: 0,
+  task: 0,
+  adding: "",
+  byAgent: "",
+  byProduct: "",
+  words: "",
+  orders: false,
+  pullTab: "open",
+  pullAsk: null,
+  readTo: readSaved(),
+  hidden: (saved.get("widgets") || "").split(",").filter(Boolean),
+})
+
+export function openPage(page: Page) {
+  clearNotes()
+  const waits = page === "you" ? needs(hub())[0] : undefined
+  view.set({ page, show: "list", mock: 0, hits: null, query: "", ...(waits ? { room: waits.agent } : {}) })
+  if (location.hash.slice(1) !== page) history.replaceState(null, "", "#" + page)
+}
+
+export function openPulls(pullTab: PullTab) {
+  openPage("prs")
+  view.set({ pullTab })
+}
+
+export function openChat(room: string, page: "chat" | "you" = "chat") {
+  if (view.get().page !== page) openPage(page)
+  clearNotes()
+  view.set({ room, show: "room", hits: null, query: "", task: 0 })
+  markRead()
+}
+
+export function openMock(id: number) {
+  openPage("mocks")
+  view.set({ mock: id, task: 0 })
+}
+
+export function setHidden(hidden: string[]) {
+  view.set({ hidden })
+  saved.set("widgets", hidden.join(","))
+}
+
+/** The room that is really there: an agent can leave while its chat is open. */
+export const roomOf = (room: string) => (room === "all" || agentOf(hub(), room)?.status === "active" ? room : "all")
+
+export function markRead() {
+  const v = view.get()
+  if ((v.page !== "chat" && v.page !== "you") || v.room === "all" || v.hits || document.hidden) return
+  if (v.show !== "room" && innerWidth < 768) return
+  const s = live.get().state
+  const last = s && fresh(s, v.readTo, v.room).at(-1)
+  if (!last) return
+  const readTo = { ...v.readTo, [v.room]: last.id }
+  view.set({ readTo })
+  saved.set("read", JSON.stringify(readTo))
+}
+
+addEventListener("hashchange", () => {
+  const page = pageOf(location.hash)
+  if (page !== view.get().page) openPage(page)
+})
