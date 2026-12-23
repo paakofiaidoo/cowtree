@@ -1,4 +1,4 @@
-import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, subprocess, sys, threading, time
+import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, socketserver, subprocess, sys, threading, time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import chat
@@ -351,6 +351,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def server_bind(self):
+        # The standard one asks the name service for the host name, which can take many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def serve():
