@@ -150,6 +150,14 @@ cowtree chat page --open                    # the live page for people: http://1
 - **Points for good work, not for claims.** Only a master or lead who is not the author can accept, and must say what was
   checked: +3 when it is right the first time, +1 after it was sent back, +2 (`credit`) for an honest report or for help.
   `back --false-proof` costs 5 and takes back what the task earned.
+- **Silent agents are woken.** While the page runs, an agent that is silent for 5 minutes and has an open task or an
+  unread message gets its wake command, at most one agent a minute, again after 10 minutes, 3 times. Then its open
+  work is free and the master is told. For a Claude Code session the command is `claude -p --resume <session>` in the
+  folder of the session; a tool without a command line gets a desktop note to you. No command skips the permission
+  questions of a tool, and such a flag is refused. Set your own with `cowtree chat wake-cmd <agent> "..."` or on the
+  Agents page; one that the master sets runs only after you allow it on the page. `wake-cmd <agent> --off` (or `--on`,
+  `--reset`) for one agent; `COWTREE_WAKE=0` in the environment of `cowtree chat page` switches the waker off.
+  `cowtree chat start` and the join text end with the loop that keeps an agent awake.
 - **A live page for people.** `cowtree chat page` starts a small web server on `127.0.0.1:8377` (`--port` to change,
   `--stop` to end). The page follows the hub by itself, no reload: what waits for the person, the work of each agent, who
   is active (an agent that ran a command or, for Claude Code, wrote to its session in the last 5 minutes; nobody is

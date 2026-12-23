@@ -28,6 +28,7 @@ jobs:
       - run: ./test/board.sh
       - run: ./test/switch.sh
       - run: ./test/pulls.sh
+      - run: ./test/wake.sh
       - run: brew list tmux >/dev/null 2>&1 || brew install tmux
       - run: ./test/term.sh
       - run: jq -e . .claude-plugin/plugin.json .claude-plugin/marketplace.json >/dev/null
