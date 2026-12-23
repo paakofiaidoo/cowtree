@@ -149,7 +149,7 @@ no "only the master writes to all" as L send all "again, after the master is bac
 # the person deletes an old agent; its open work is free, and the master stays
 as Z join "$(as M invite zoe | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M task zoe "old work" >/dev/null
 has "$(post /api/remove '{"name":"boss"}')" "cannot be removed" "delete the master"
-has "$(post /api/remove '{"name":"zoe"}')" "removed zoe" "delete an agent"; no "was removed" as Z whoami
+has "$(post /api/remove '{"name":"zoe"}')" "removed zoe" "delete an agent"; has "$(post /api/idle '{"hours":72}')" "after 72 silent hours" "time of a silent agent"; has "$(get /api/state)" '"idle": 72' "it shows"; has "$(post /api/idle '{"hours":-1}')" "1 to 720" "wrong time"; no "was removed" as Z whoami
 s=$(get /api/state); [ "$(field "[t['agent'] for t in d['work'] if t['text']=='old work'], 'zoe' in [a['name'] for a in d['agents']]" <<<"$s")" = "([''], False)" ] || fail "delete: $s"
 
 # health check: the person writes to all and sees who answered since

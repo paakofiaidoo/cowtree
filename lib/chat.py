@@ -14,6 +14,7 @@ KINDS = ("rule", "decision", "learning", "state")
 GRANTS = ("terminal",)
 MAX = 2000
 QUIET = 3600
+IDLE, DEAD = 24, 3
 INVITE_HOURS = 24
 FIRST, LATER, HONEST, FALSE = 3, 1, 2, -5
 
@@ -102,7 +103,7 @@ def me(db, *roles, quiet=False):
     if not a:
         raise Refused("this key is not valid (it was replaced or never existed). Ask the master for a new invite")
     if a["status"] != "active":
-        raise Refused("%s was removed by the master" % a["name"])
+        raise Refused("%s was removed: by the person, the master, or because it was free and silent. Ask the master for a new invite to come back" % a["name"])
     if roles and a["role"] not in roles:
         raise Refused("only %s can do this; %s is %s" % (" or ".join(roles), a["name"], a["role"]))
     if quiet: return a
@@ -518,6 +519,63 @@ def remove(db, actor, name):
     free_tasks(db, name, "", "%s was removed" % name)
     event(db, actor, "remove", name)
     return "removed %s; its key and its invites no longer work, and its open work is free" % name
+
+
+def idle_hours(db):
+    """After how many silent hours a free agent goes; 0 is off."""
+    return int(option(db, "idle_hours") or IDLE)
+
+
+def set_idle(db, actor, hours):
+    if not 0 <= hours <= 720: raise Refused("write 1 to 720 hours, or off")
+    option(db, "idle_hours", str(hours))
+    event(db, actor, "free and silent agents go after", "%d hours" % hours if hours else "never")
+    return "free agents go after %d silent hours" % hours if hours else "free agents stay until somebody removes them"
+
+
+def idle(db, skip=()):
+    """Free agents and when they were last heard: no work that is not accepted, nothing locked, and nobody owes them an answer."""
+    awake = float(option(db, "idle_from") or 0)
+    return [(a["name"], max(life(a)[0], awake)) for a in db.execute("""select * from agents a where status='active' and role='agent'
+      and not exists(select 1 from tasks where agent=a.name and status<>'accepted') and not exists(select 1 from locks where agent=a.name and until>?)
+      and not exists(select 1 from messages where ask=1 and closed=0 and (sender=a.name or recipient=a.name and sender='user'))
+      and not exists(select 1 from approvals where agent=a.name and status='open') and not exists(select 1 from mocks where agent=a.name and status='open')""", (time.time(),)) if a["name"] not in skip]
+
+
+def dead(db, hours, skip=()):
+    """Agents that stay silent although they hold work, and names whose invite ran out unused."""
+    now, awake = time.time(), float(option(db, "idle_from") or 0)
+    out = [a["name"] for a in db.execute("select * from agents where status='active' and role='agent'") if a["name"] not in skip and max(life(a)[0], awake) < now - hours * DEAD * 3600]
+    return out + [r["name"] for r in db.execute("""select name from agents a where status='invited' and exists(select 1 from invites where name=a.name)
+      and not exists(select 1 from invites where name=a.name and expires>?)""", (now - hours * 3600,))]
+
+
+def sweep(db, skip=()):
+    """The page runs this once a minute. Time in which this computer slept is not silence of an agent."""
+    now, hours = time.time(), idle_hours(db)
+    with write(db):
+        if now - float(option(db, "idle_at") or 0) > 600: option(db, "idle_from", str(now))
+        option(db, "idle_at", str(now))
+    if not hours or not any(t < now - hours * 3600 for _, t in idle(db, skip)) and not dead(db, hours, skip): return []
+    with write(db):
+        gone = [n for n, t in idle(db, skip) if t < now - hours * 3600]
+        lost = [n for n in dead(db, hours, skip) if n not in gone]
+        for n in gone + lost: remove(db, "system", n)
+        m = db.execute("select name from agents where role='master'").fetchone()
+        if lost and m: post(db, "system", m["name"], "Removed, because dead (silent for %d hours, or the invite was never used): %s. Their open work is free on the board: cowtree chat tasks" % (hours * DEAD, ", ".join(lost)))
+        if gone and m: post(db, "system", m["name"], "Removed, because free and silent for %d hours: %s. To bring one back: cowtree chat invite <name>" % (hours, ", ".join(gone)))
+    return gone + lost
+
+
+def cmd_idle(a):
+    db = connect()
+    with write(db):
+        who = me(db, *(("master",) if a.hours else ()))
+        if a.hours:
+            if a.hours != "off" and not a.hours.isdigit() or a.hours == "0": raise Refused("write 1 to 720 hours, or off")
+            set_idle(db, who["name"], 0 if a.hours == "off" else int(a.hours))
+        h, free = idle_hours(db), sorted(idle(db), key=lambda x: x[1])
+    print("free and silent agents go after: %s\nfree now: %s" % ("%d hours; with open work after %d hours" % (h, h * DEAD) if h else "never (off)", ", ".join("%s (last heard %s)" % (n, when(t)) for n, t in free) or "nobody"))
 
 
 def cmd_remove(a):
@@ -1364,6 +1422,7 @@ def parser():
     c("score", cmd_score, "points of every agent")
     c("takeover", cmd_takeover, "become the master, when the master did not answer and the role is offered to you")
     x = c("model", cmd_model, "say which model you run on (Claude Code sessions are read by themselves); the most capable takes over from a silent master"); x.add_argument("name")
+    x = c("idle", cmd_idle, "after how many silent hours a free agent is removed, and who is free now; master: hours or off"); x.add_argument("hours", nargs="?")
     x = c("switch", cmd_switch, "the automatic switch of a silent master: is it on, and who is next; master: on or off, and the order of the models"); x.add_argument("set", nargs="?", choices=["on", "off"]); x.add_argument("--ranks", metavar="FAMILIES", help="best first, for example fable,opus,gpt,sonnet,gemini,haiku")
     x = c("deputies", cmd_deputies, "the order of the leads that stand in while the master is away; the master sets it"); x.add_argument("names", nargs="*")
     x = c("filebox", cmd_filebox, "master: let an agent that can only read and write files talk through out.md and in.md in a folder"); x.add_argument("agent"); x.add_argument("dir")
