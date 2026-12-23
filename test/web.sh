@@ -6,7 +6,7 @@ T=$(mktemp -d); export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
 trap 'as M page --stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
-fail() { echo "FAIL $*" >&2; exit 1; }
+fail() { echo "FAIL $*" >&2; cat "$T/hub/web.log" >&2 2>/dev/null; exit 1; }
 has() { grep -qF -- "$2" <<<"$1" || fail "$3: $1"; }
 hasnt() { if grep -qF -- "$2" <<<"$1"; then fail "$3: $1"; fi; }
 no() { local want=$1 out; shift; if out=$("$@" 2>&1); then fail "allowed: $*"; fi; has "$out" "$want" "wrong refusal for $*"; }
@@ -77,14 +77,16 @@ has "$(get "/api/search?q=hi+first")" "hi by first name" search
 out=$(post /api/invite '{"name":"Kiro","tool":"kiro"}'); has "$out" "cowtree chat join cti_" "invite text"
 as K join "$(grep -oE 'cti_[0-9a-f]+' <<<"$out" | head -1)" >/dev/null; has "$(as K whoami)" "kiro (agent)" "joined from the page"
 has "$(as K start)" "YOU HAVE NO FIRST NAME YET" "asks for a first name"
-has "$(post /api/invite '{"name":"boss"}')" "cannot be invited" "invite the master"
+no "cannot be invited" as M invite boss
+out=$(post /api/invite '{"name":"boss"}'); has "$out" "cowtree chat join cti_" "the person gives the master a new session"
+has "$(as K start)" "YOU HAVE NO WORK" "a new agent is told to get work"; has "$(as M start)" "FREE AGENTS" "the master sees agents without work"
 
 # mocks: the person looks and answers; the mock itself cannot act as the person
 mkdir -p "$T/mock/css" "$T/other"; echo '<h1>Home screen</h1><link rel="stylesheet" href="css/a.css">' >"$T/mock/index.html"; echo 'h1{color:green}' >"$T/mock/css/a.css"; echo secret >"$T/other/s.txt"
 no "a mock is a file" as A mock "$T/none.html" Home; no "a mock is a file" as A mock "$T/other/s.txt" Home
 has "$(as A mock "$T/mock/index.html" Home screen)" "mock 1 is on the page" "mock add"
 s=$(get /api/state); TOK=$(field "d['mocks'][0]['token']" <<<"$s"); [ "$(field "d['mocks'][0]['file']" <<<"$s")" = index.html ] || fail "mock in state: $s"; hasnt "$s" "$T/mock" "the full path leaves the hub"
-out=$(curl -sS -m 10 -D - "$U/mock/1/$TOK/"); has "$out" "Home screen" "mock page"; has "$out" "sandbox allow-scripts" "mock is not sandboxed"
+out=$(curl -sS -m 10 -D - "$U/mock/1/$TOK/"); has "$out" "Home screen" "mock page"; has "$out" "sandbox allow-scripts" "mock is not sandboxed"; hasnt "$out" "frame-ancestors" "a mock cannot show its own screens in frames"
 has "$(curl -sS -m 10 "$U/mock/1/$TOK/css/a.css")" "color:green" "file beside the mock"
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
@@ -95,6 +97,51 @@ has "$(as A mocks)" "mock 1 · changes · version 1" "mock list"
 has "$(as A mock "$T/mock/index.html" Home screen)" "as a new version" "new version"; has "$(as A mocks)" "mock 1 · open · version 2" "open again"
 out=$(post /api/mock '{"id":1,"what":"approve"}'); has "$out" "to alice" approve; has "$(as A inbox)" "(version 2): APPROVED" "approved message"
 
+# an agent talks with its key over HTTP, and hears of new messages on a stream
+KEY=$(cat "$T/hub/keys/$(python3 -c "import hashlib; print(hashlib.sha256(b'COWTREE_SESSION:A').hexdigest()[:32])")")
+api() { curl -sS -m 20 -H "Authorization: Bearer $1" -H 'Content-Type: application/json' -d "$2" "$U/api/agent"; }
+out=$(api "$KEY" '{"args":["whoami"]}'); has "$out" "alice" "whoami by key"
+out=$(api "$KEY" '{"args":["send","boss","sent with curl"]}'); has "$out" "sent #" "send by key"
+has "$(as M inbox)" "sent with curl" "the curl message arrived"
+out=$(api ctk_wrong '{"args":["whoami"]}'); has "$out" "send your chat key" "wrong key"
+out=$(api "$KEY" '{"args":["approve","1"]}'); has "$out" '"ok": false' "an agent approves by HTTP"
+out=$(api "$KEY" '{"args":["page","--stop"]}'); has "$out" "not right" "page by HTTP"
+( curl -sN -m 5 -H "Authorization: Bearer $KEY" "$U/api/agent/live" >"$T/alive" 2>/dev/null || true ) &
+sleep 1; as M send alice "hear this" >/dev/null; sleep 2; has "$(cat "$T/alive")" '"unread": 1' "agent stream"; wait
+[ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$U/api/agent/live")" = 401 ] || fail "stream without a key"
+
+# an agent that can only read and write files
+no "only master" as A filebox filer "$T/box"
+has "$(as M filebox filer "$T/box")" "talks by files" filebox
+as M send filer "welcome, filer" >/dev/null
+printf '@boss The page is ready.\nProof: shot.png\n@Mara second message\n@nobody lost\n@user Which font?\n' >>"$T/box/out.md"; sleep 5
+out=$(cat "$T/box/in.md"); has "$out" "welcome, filer" "file inbox"; has "$out" "sent #" "file receipt"; has "$out" "NOT SENT to nobody" "file error"
+out=$(as M inbox); has "$out" "filer (agent)" "file sender"; has "$out" "Proof: shot.png" "file message of two lines"
+has "$(as A inbox)" "second message" "file message to a first name"
+has "$(get /api/state)" "Which font?" "file question to the person"
+n=$(wc -c <"$T/box/in.md"); sleep 3; [ "$(wc -c <"$T/box/in.md")" = "$n" ] || fail "the file inbox repeats itself"
+
+# the stand-in: a lead leads while the master is away, with few rights
+seen() { python3 -c "import sqlite3,sys,time; d=sqlite3.connect(sys.argv[1]); d.execute('update agents set seen=? where name=?',(time.time()-float(sys.argv[3]),sys.argv[2])); d.commit()" "$T/hub/hub.db" "$1" "$2"; }
+as L join "$(as M invite lena | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M role lena lead >/dev/null; as L start >/dev/null
+no "only the master writes to all" as L send all "hello all"
+has "$(as M deputies lena)" "order of the stand-ins: lena" deputies; no "is not a lead" as M deputies alice
+seen boss 3000
+has "$(as L start)" "YOU STAND IN FOR THE MASTER" "stand-in start"
+has "$(as L send all "I lead for now")" "to all" "stand-in writes to all"
+has "$(as L events)" "stands in for the master" "stand-in event"
+no "only master" as L invite zed; no "only master" as L role alice lead; no "only master" as L grant alice terminal
+has "$(as A start)" "THE MASTER IS AWAY: lena stands in" "others are told"
+has "$(as A send boss "are you there")" "lena stands in" "hint on a message to the master"
+no "only master, or its stand-in" as A events
+has "$(as M inbox)" "I stood in for you" "the master is told"
+no "only the master writes to all" as L send all "again, after the master is back"
+
+# health check: the person writes to all and sees who answered since
+out=$(post /api/health '{}'); has "$out" "to all" "health check"; sleep 0.2; as A whoami >/dev/null
+s=$(get /api/state); [ "$(field "[a['name'] for a in d['agents'] if a['seen'] and a['seen']>=d['health']]" <<<"$s")" = "['alice']" ] || fail "health: $s"
+has "$(as A inbox)" "HEALTH CHECK by the person" "health message"
+
 # live: a change in the hub reaches an open page without a reload
 ( curl -sN -m 6 -b "$J" "$U/api/live" >"$T/live" 2>/dev/null || true ) &
 sleep 1; n=$(grep -c '^data:' "$T/live" || true); as A send boss "wake the page" >/dev/null; sleep 2
@@ -103,9 +150,9 @@ wait
 
 # it comes back by itself, and stops when told
 pkill -f "$T/hub" 2>/dev/null || true; PID=$(lsof -ti "tcp:$PORT" -sTCP:LISTEN || true); [ -z "$PID" ] || kill "$PID"
-sleep 0.5; as A whoami >/dev/null; sleep 1.5
+sleep 0.5; as A whoami >/dev/null; for _ in 1 2 3 4 5 6 7 8; do sleep 0.5; curl -s -m 2 -o /dev/null "$U/" && break; done
 has "$(get /api/me)" '"known": true' "the page did not come back, or forgot the browser"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
-echo "PASS web: local only, PIN, answers, yes and no, orders, first names, invites, mocks, live, restart"
+echo "PASS web: local only, PIN, answers, yes and no, orders, first names, invites, mocks, HTTP with a key, file box, stand-in, health check, live, restart"

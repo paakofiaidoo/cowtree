@@ -101,7 +101,7 @@ class Live:
     def watch(self, server):
         db = chat.connect()
         code = [os.stat(f).st_mtime for f in SOURCES]
-        port, last, checked = setting(db, "web_port"), None, 0
+        port, last, checked, boxes = setting(db, "web_port"), None, 0, 0
         while True:
             try:
                 now = db.execute("pragma data_version").fetchone()[0]
@@ -113,6 +113,7 @@ class Live:
                     if on(seen) != on(self.seen): now = -checked
                     self.seen = seen
                 if now != last: last = now; self.bump()
+                if time.time() - boxes > 1.5: boxes = time.time(); chat.fileboxes(db)
             except Exception as e:
                 print("watch: %s" % e, flush=True); break
             time.sleep(0.5)
@@ -140,7 +141,7 @@ def state(db):
     for m in msgs: m["options"] = json.loads(m["options"] or "[]")
     asks = rows("select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id")
     for m in asks: m["options"] = json.loads(m["options"] or "[]")
-    return {"now": now, "asks": asks,
+    return {"now": now, "asks": asks, "health": float(setting(db, "health_at") or 0),
             "requests": rows("select id, agent, what text, at from approvals where status='open' order by id"),
             "answered": rows("select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30"),
             "work": [t for t in tasks if t["status"] != "accepted"], "past": [t for t in tasks if t["status"] == "accepted"][:100],
@@ -211,6 +212,9 @@ def act(db, what, d):
         name = str(d["name"]).strip().lower()
         return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
     if what == "mock": return chat.mock_say(db, num(), str(d["what"]), text() if str(d.get("text") or "").strip() else "")
+    if what == "health":
+        setting(db, "health_at", time.time())
+        return chat.say(db, "all", "HEALTH CHECK by the person. Run: cowtree chat start. Your next command counts as your answer. Then go on with your open work.")
     raise chat.Refused("unknown action")
 
 
@@ -265,10 +269,34 @@ class Handler(http.server.BaseHTTPRequestHandler):
         f = os.path.realpath(os.path.join(root, unquote(rest))) if rest else m["path"]
         if not f.startswith(root + os.sep) or not os.path.isfile(f) or os.path.getsize(f) > 40 << 20: return self.send(404, {"error": "not found"})
         with open(f, "rb") as h: raw = h.read()
-        self.send(200, raw, mimetypes.guess_type(f)[0] or "application/octet-stream", [("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")])
+        self.send(200, raw, mimetypes.guess_type(f)[0] or "application/octet-stream", [("Content-Security-Policy", "sandbox allow-scripts")])
+
+    def agent(self, db):
+        """An agent that sends its chat key, for example with curl."""
+        kind, _, key = (self.headers.get("Authorization") or "").partition(" ")
+        a = db.execute("select name, since from agents where key_hash=? and status='active'", (chat.digest(key.strip()),)).fetchone() if kind == "Bearer" and key.strip() else None
+        if not a: self.send(401, {"error": "send your chat key: Authorization: Bearer <key>"})
+        return a, key.strip()
+
+    def agent_run(self, db, d):
+        a, key = self.agent(db)
+        if not a: return
+        args = d["args"]
+        if not (isinstance(args, list) and args and all(isinstance(x, str) for x in args)) or args[0] in ("init", "join", "recover", "page", "filebox"): raise ValueError
+        env = {k: os.environ[k] for k in ("PATH", "HOME", "LANG") if k in os.environ}
+        try: r = subprocess.run([sys.executable, os.path.join(HERE, "chat.py"), *args], env=dict(env, COWTREE_HUB=chat.HUB, COWTREE_CHAT_KEY=key), stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=45, cwd="/")
+        except subprocess.TimeoutExpired: raise chat.Refused("it took too long. Use a shorter --wait")
+        self.send(200, {"ok": r.returncode == 0, "out": (r.stdout + r.stderr).strip()})
+
+    def agent_live(self, db):
+        a, _ = self.agent(db)
+        if not a: return
+        self.stream(lambda: json.dumps({"unread": db.execute("""select count(*) from messages m where sender<>:n and (recipient=:n or (recipient='all' and id>:s))
+          and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)""", {"n": a["name"], "s": a["since"]}).fetchone()[0]}))
 
     def get(self, db):
         url = urlsplit(self.path)
+        if url.path == "/api/agent/live": return self.agent_live(db)
         if url.path.startswith("/mock/"): return self.mock(db, url.path[6:])
         if url.path == "/":
             nonce = secrets.token_urlsafe(16)
@@ -279,26 +307,31 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if not GUARD.known(db, self.token()): return self.send(401, {"error": "sign in with your PIN"})
         if url.path == "/api/state": return self.send(200, state(db))
         if url.path == "/api/search": return self.send(200, search(db, parse_qs(url.query).get("q", [""])[0][:200]))
-        if url.path == "/api/live": return self.live()
+        if url.path == "/api/live": return self.stream(lambda: str(LIVE.version))
         self.send(404, {"error": "not found"})
 
-    def live(self):
+    def stream(self, value):
         self.close_connection = True
         self.send_response(200)
         for k, v in (("Content-Type", "text/event-stream"), ("Cache-Control", "no-store"), ("Connection", "close")): self.send_header(k, v)
         self.end_headers()
-        last = 0
+        last, sent = 0, None
         while True:
             with LIVE.cond:
                 if LIVE.version == last: LIVE.cond.wait(15)
-                same, last = LIVE.version == last, LIVE.version
-            self.wfile.write(b": still here\n\n" if same else b"data: %d\n\n" % last)
+                last = LIVE.version
+            now = value()
+            self.wfile.write(b": still here\n\n" if now == sent else b"data: %s\n\n" % now.encode())
             self.wfile.flush()
+            sent = now
 
     def post(self, db):
         n = int(self.headers.get("Content-Length") or 0)
         if n > 20000: self.close_connection = True; return self.send(413, {"error": "too long"})
         raw = self.rfile.read(n)
+        if self.path == "/api/agent":
+            d = json.loads(raw)
+            return self.agent_run(db, d)
         if self.headers.get("Origin") not in ["http://" + h for h in self.hosts()] or not (self.headers.get("Content-Type") or "").startswith("application/json"):
             return self.send(403, {"error": "wrong origin"})
         d = json.loads(raw)
