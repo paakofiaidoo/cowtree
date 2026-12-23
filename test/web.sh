@@ -79,6 +79,22 @@ as K join "$(grep -oE 'cti_[0-9a-f]+' <<<"$out" | head -1)" >/dev/null; has "$(a
 has "$(as K start)" "YOU HAVE NO FIRST NAME YET" "asks for a first name"
 has "$(post /api/invite '{"name":"boss"}')" "cannot be invited" "invite the master"
 
+# mocks: the person looks and answers; the mock itself cannot act as the person
+mkdir -p "$T/mock/css" "$T/other"; echo '<h1>Home screen</h1><link rel="stylesheet" href="css/a.css">' >"$T/mock/index.html"; echo 'h1{color:green}' >"$T/mock/css/a.css"; echo secret >"$T/other/s.txt"
+no "a mock is a file" as A mock "$T/none.html" Home; no "a mock is a file" as A mock "$T/other/s.txt" Home
+has "$(as A mock "$T/mock/index.html" Home screen)" "mock 1 is on the page" "mock add"
+s=$(get /api/state); TOK=$(field "d['mocks'][0]['token']" <<<"$s"); [ "$(field "d['mocks'][0]['file']" <<<"$s")" = index.html ] || fail "mock in state: $s"; hasnt "$s" "$T/mock" "the full path leaves the hub"
+out=$(curl -sS -m 10 -D - "$U/mock/1/$TOK/"); has "$out" "Home screen" "mock page"; has "$out" "sandbox allow-scripts" "mock is not sandboxed"
+has "$(curl -sS -m 10 "$U/mock/1/$TOK/css/a.css")" "color:green" "file beside the mock"
+for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
+out=$(post /api/mock '{"id":1,"what":"changes"}'); has "$out" "write what must change" "changes without text"
+out=$(post /api/mock '{"id":1,"what":"changes","text":"bigger buttons"}'); has "$out" "to alice" "ask for changes"
+out=$(as A inbox); has "$out" "FROM THE PERSON" "mock answer from the person"; has "$out" 'Mock 1 "Home screen" (version 1): CHANGES ASKED. bigger buttons' "mock answer text"
+has "$(as A mocks)" "mock 1 · changes · version 1" "mock list"
+has "$(as A mock "$T/mock/index.html" Home screen)" "as a new version" "new version"; has "$(as A mocks)" "mock 1 · open · version 2" "open again"
+out=$(post /api/mock '{"id":1,"what":"approve"}'); has "$out" "to alice" approve; has "$(as A inbox)" "(version 2): APPROVED" "approved message"
+
 # live: a change in the hub reaches an open page without a reload
 ( curl -sN -m 6 -b "$J" "$U/api/live" >"$T/live" 2>/dev/null || true ) &
 sleep 1; n=$(grep -c '^data:' "$T/live" || true); as A send boss "wake the page" >/dev/null; sleep 2
@@ -92,4 +108,4 @@ has "$(get /api/me)" '"known": true' "the page did not come back, or forgot the 
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
-echo "PASS web: local only, PIN, answers, yes and no, orders, first names, invites, live, restart"
+echo "PASS web: local only, PIN, answers, yes and no, orders, first names, invites, mocks, live, restart"

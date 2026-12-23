@@ -71,6 +71,18 @@ table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+.stage{border-top:1px solid var(--rule);background:var(--well);padding:16px 0 24px}
+.stage .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
+.stage iframe{display:block;margin:0 auto;width:100%;height:78vh;border:1px solid var(--muted);background:#fff}
+.stage iframe.w390{width:390px;max-width:100%}
+.stage iframe.w768{width:768px;max-width:100%}
+button.b.sm{min-height:36px;padding:4px 12px;font-weight:500}
+button.b.alt[aria-pressed=true]{background:var(--ink);color:var(--on)}
+.pick{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--paper);border:1px solid var(--rule);padding:12px 16px;margin:0 0 8px;cursor:pointer;min-height:48px}
+.pick:hover{border-color:var(--ink)}
+.pick[aria-pressed=true]{border-color:var(--ink);background:var(--well)}
+main.tight{padding-bottom:24px}
+#view2{padding-bottom:96px}
 pre.copy{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--well);border:1px solid var(--rule);padding:14px;margin:12px 0 0;font:14px/1.5 ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 .sign{max-width:380px;margin:12vh auto 0;padding:0 20px}
 @media(max-width:640px){.two{grid-template-columns:1fr}.search{width:100%}main{padding-top:20px}}
@@ -94,13 +106,18 @@ pre.copy{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--well);bord
   </div></header>
   <nav aria-label="Sections"><div class="in" id="tabs"></div></nav>
   <main class="in" id="view"></main>
+  <section class="stage" id="stage" aria-label="Preview of the mock" hidden><div class="in">
+    <div class="bar" id="stage-bar"></div>
+    <iframe id="stage-frame" title="Preview of the mock" sandbox="allow-scripts"></iframe>
+  </div></section>
+  <div class="in" id="view2"></div>
 </div>
 <script nonce="{{nonce}}">
 "use strict";
 const $ = id => document.getElementById(id);
-const TABS = [["you", "For you"], ["work", "Work now"], ["agents", "Agents"], ["chat", "Messages"], ["memory", "Rules and memory"], ["add", "Add an agent"]];
+const TABS = [["you", "For you"], ["work", "Work now"], ["agents", "Agents"], ["mocks", "Mocks"], ["chat", "Messages"], ["memory", "Rules and memory"], ["add", "Add an agent"]];
 const STATUS = {open: "In progress", back: "Sent back", done: "Waits for a check", accepted: "Accepted"};
-let S = null, tab = location.hash.slice(1) || "you", found = null, drafts = new Map(), flash = new Map(), busy = new Set(), invite = null;
+let S = null, tab = location.hash.slice(1) || "you", found = null, drafts = new Map(), flash = new Map(), busy = new Set(), invite = null, mock = 0, shown = "", width = "full";
 
 function el(tag, props, ...kids) {
   const e = document.createElement(tag);
@@ -183,7 +200,12 @@ function need(key, textKey, what) {
 // --- views ---
 function viewYou() {
   const out = [el("h2", {}, "Waiting for you"), el("p", {class: "lead"}, "Agents stop here before something risky, or when only you know the answer. They go on with other work until you answer.")];
-  if (!S.requests.length && !S.asks.length) out.push(el("p", {class: "card"}, "Nothing waits for you."));
+  const looks = S.mocks.filter(m => m.status === "open");
+  if (!S.requests.length && !S.asks.length && !looks.length) out.push(el("p", {class: "card"}, "Nothing waits for you."));
+  if (looks.length) out.push(el("div", {class: "card wait"},
+    el("p", {}, el("b", {}, looks.length === 1 ? "1 mock waits for your look" : looks.length + " mocks wait for your look")),
+    looks.map(m => el("p", {class: "dim"}, m.title + ", from " + nameOf(m.agent))),
+    el("div", {class: "btns"}, el("button", {class: "b", on: {click: () => go("mocks")}}, "Look at the mocks"))));
   for (const r of S.requests) {
     const k = "req" + r.id, off = busy.has(k);
     const decide = yes => send(k, "/api/decide", {id: r.id, yes, text: val(k + "t")}, [k + "t"], yes ? "You said yes." : "You said no.");
@@ -292,6 +314,40 @@ function viewMemory() {
     el("h3", {}, "Commands in the shared terminal"), S.runs.length ? S.runs.map(r => el("div", {class: "row"}, el("div", {class: "who"}, who(r.agent), dim("in " + r.term + ", result " + r.rc), clock(r.at)), el("p", {class: "text"}, r.command))) : el("p", {class: "dim"}, "None.")];
 }
 
+const MOCK = {open: ["Waits for you", " you"], approved: ["Approved", " ok"], changes: ["Changes asked", " bad"]};
+function viewMocks() {
+  const out = [el("h2", {}, "Mocks"), el("p", {class: "lead"}, "Screens the agents drew before they build them. Look, then approve or say what must change. Your answer goes to the agent that made it.")];
+  if (!S.mocks.length) return out.concat(el("p", {class: "card"}, "No mocks yet. An agent shows one with: cowtree chat mock <file> <title>"));
+  if (!S.mocks.some(m => m.id === mock)) mock = S.mocks[0].id;
+  out.push(S.mocks.map(m => el("button", {class: "pick", "aria-pressed": String(m.id === mock), on: {click: () => { mock = m.id; render(); }}},
+    el("span", {class: "who"}, el("b", {}, m.title), el("span", {class: "tag" + MOCK[m.status][1]}, MOCK[m.status][0]), dim(nameOf(m.agent) + ", version " + m.version), clock(m.at)))));
+  return out;
+}
+function viewMockAnswer() {
+  const m = S.mocks.find(m => m.id === mock);
+  if (!m) return [];
+  const k = "mock" + m.id, off = busy.has(k);
+  const say = (what, ok) => send(k, "/api/mock", {id: m.id, what, text: val(k + "t")}, [k + "t"], ok);
+  return [el("h3", {}, "Your answer on: " + m.title), el("div", {class: "form"},
+    el("label", {for: k + "t"}, "What must change, or a comment"), field(k + "t", "textarea", {id: k + "t", maxLength: 2000}),
+    el("div", {class: "btns"},
+      el("button", {class: "b", disabled: off, on: {click: () => say("approve", "Approved. " + nameOf(m.agent) + " was told.")}}, "Approve"),
+      el("button", {class: "b alt", disabled: off, on: {click: () => need(k, k + "t", "Write what must change first.") && say("changes", "Sent. " + nameOf(m.agent) + " was told what to change.")}}, "Ask for changes"),
+      el("button", {class: "b alt", disabled: off, on: {click: () => need(k, k + "t", "Write the comment first.") && say("comment", "Comment sent to " + nameOf(m.agent) + ".")}}, "Only comment")),
+    note(k))];
+}
+function stage() {
+  const m = tab === "mocks" && !found && S.mocks.find(m => m.id === mock);
+  $("stage").hidden = !m; $("view").classList.toggle("tight", !!m);
+  if (!m) { if (shown) { shown = ""; $("stage-frame").removeAttribute("src"); } return; }
+  const src = "/mock/" + m.id + "/" + m.token + "/", key = src + m.version;
+  if (key !== shown) { shown = key; $("stage-frame").src = src + "?v=" + m.version; }
+  $("stage-frame").className = width === "full" ? "" : "w" + width;
+  $("stage-bar").replaceChildren(dim("Width"), ...[["390", "Phone"], ["768", "Tablet"], ["full", "Full"]].map(([w, name]) =>
+    el("button", {class: "b alt sm", "aria-pressed": String(w === width), on: {click: () => { width = w; stage(); }}}, name)),
+    el("span", {class: "grow"}), el("a", {href: src, target: "_blank", rel: "noopener"}, "Open in a new tab"));
+}
+
 function viewAdd() {
   const k = "add", off = busy.has(k);
   const go = async () => {
@@ -321,16 +377,20 @@ function viewFound() {
     found.length ? found.map(r => el("div", {class: "row"}, el("div", {class: "who"}, el("span", {class: "tag"}, r.kind), el("b", {}, r.head), r.at ? clock(r.at) : null), el("p", {class: "text"}, r.text))) : el("p", {class: "card"}, "Nothing found. Try fewer words.")];
 }
 
-const VIEWS = {you: viewYou, work: viewWork, agents: viewAgents, chat: viewChat, memory: viewMemory, add: viewAdd};
+function go(id) { tab = id; found = null; $("q").value = ""; history.replaceState(null, "", "#" + id); render(); scrollTo(0, 0); }
+const VIEWS = {you: viewYou, work: viewWork, mocks: viewMocks, agents: viewAgents, chat: viewChat, memory: viewMemory, add: viewAdd};
 function render() {
   if (!S) return;
   if (!VIEWS[tab]) tab = "you";
-  const waiting = S.requests.length + S.asks.length, active = S.agents.filter(a => a.active).length;
+  const looks = S.mocks.filter(m => m.status === "open").length;
+  const waiting = S.requests.length + S.asks.length + looks, active = S.agents.filter(a => a.active).length;
   const at = document.activeElement, key = at && at.getAttribute("data-k"), pos = key && at.selectionStart != null ? [at.selectionStart, at.selectionEnd] : null;
   const y = scrollY;
-  $("tabs").replaceChildren(...TABS.map(([id, name]) => el("button", {"aria-current": id === tab && !found ? "page" : false, on: {click: () => { tab = id; found = null; $("q").value = ""; history.replaceState(null, "", "#" + id); render(); scrollTo(0, 0); }}},
-    name, id === "you" && waiting ? el("span", {class: "n"}, waiting) : null, id === "agents" ? el("span", {class: "dim"}, " " + active + " active") : null)));
+  $("tabs").replaceChildren(...TABS.map(([id, name]) => el("button", {"aria-current": id === tab && !found ? "page" : false, on: {click: () => go(id)}},
+    name, id === "you" && waiting ? el("span", {class: "n"}, waiting) : null, id === "mocks" && looks ? el("span", {class: "n"}, looks) : null, id === "agents" ? el("span", {class: "dim"}, " " + active + " active") : null)));
   $("view").replaceChildren(...[found ? viewFound() : VIEWS[tab]()].flat(4).filter(Boolean));
+  $("view2").replaceChildren(...(tab === "mocks" && !found ? viewMockAnswer() : []).flat(4).filter(Boolean));
+  stage();
   document.title = (waiting ? "(" + waiting + ") " : "") + "cowtree chat";
   if (key) { const f = document.querySelector('[data-k="' + key + '"]'); if (f) { f.focus({preventScroll: true}); if (pos) try { f.setSelectionRange(pos[0], pos[1]); } catch (e) {} } }
   scrollTo(0, y);

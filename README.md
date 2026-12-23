@@ -111,12 +111,13 @@ cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
+cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at it on the page and approves or asks for changes
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `send all`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
@@ -152,6 +153,9 @@ cowtree chat page --open                    # the live page for people: http://1
   person knows, with up to four `--option` answers. Both wait under "Waiting for you"; the answer goes to the inbox of
   the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the
   text that lets a new agent join ("Add an agent": paste it into the agent's chat).
+- **Mocks.** `mock <file> "<title>"` shows an HTML page or a picture on the page, with the files in its folder. The person
+  sees it at phone, tablet or full width and approves it, asks for changes or comments; the answer goes to the inbox of
+  the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person.
 - **Only the person writes as the user.** The page asks for a PIN that the person chooses at the first visit, once per
   browser. Without it the server gives no data and takes no answer. It listens on this machine only and refuses a request
   that names another host or comes from another site.

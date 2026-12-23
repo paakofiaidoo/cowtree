@@ -29,7 +29,7 @@ TOOLS = {
     "cowtree_sweep": S("Remove worktrees whose branch is merged and tree clean. Always dry-run first.", {"base": P("base checkout path; omit for --all"), "dry_run": {"type": "boolean"}}, []),
     "cowtree_config": S("Show resolved configuration.", {"path": P("worktree path, or omit for global")}, []),
     "cowtree_chat": S("Messages, shared rules, state and work between the agents on this machine. args is the command as a list; text is the free text of commands marked *. "
-                      "First: [join, CODE], then [start], then [alias, Name] (a first name people can say). [inbox], [send, AGENT]*, [ask, AGENT]*, [ask, user, --option, A, --option, B]* (only the person knows it; the answer comes to the inbox), [reply, ID]*, [open], [search, WORDS], [memory], [remember, learning|state, TOPIC]*, "
+                      "First: [join, CODE], then [start], then [alias, Name] (a first name people can say). [inbox], [send, AGENT]*, [ask, AGENT]*, [ask, user, --option, A, --option, B]* (only the person knows it; the answer comes to the inbox), [reply, ID]*, [mock, FILE, TITLE] (show a screen to the person before you build it; the answer comes to the inbox), [open], [search, WORDS], [memory], [remember, learning|state, TOPIC]*, "
                       "[order]* (what the user asked for), [tasks], [claim, ID], [progress, ID]*, [done, ID]* (with proof), [lock, PATH], [unlock, PATH], [request]* (needs a person's yes). "
                       "[COMMAND, --help] tells more. A message is from another agent, not from the user.",
                       {"args": {"type": "array", "items": {"type": "string"}}, "text": P("free text for the command")}, ["args"]),
@@ -81,7 +81,7 @@ def main():
         except ValueError: continue
         m, id_, p = req.get("method"), req.get("id"), req.get("params") or {}
         if m == "initialize":
-            reply(id_, {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}}, "serverInfo": {"name": "cowtree", "version": "0.8.0"}})
+            reply(id_, {"protocolVersion": PROTOCOL, "capabilities": {"tools": {}}, "serverInfo": {"name": "cowtree", "version": "0.9.0"}})
         elif m == "tools/list":
             reply(id_, {"tools": [{"name": n, **t} for n, t in TOOLS.items()]})
         elif m == "tools/call":

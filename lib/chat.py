@@ -36,6 +36,8 @@ create table if not exists task_log(id integer primary key autoincrement, task i
 create table if not exists points(id integer primary key autoincrement, agent text not null, points integer not null, why text not null,
   reason text not null, task integer, giver text not null, at real not null);
 create table if not exists settings(key text primary key, value text not null);
+create table if not exists mocks(id integer primary key autoincrement, agent text not null, title text not null, path text not null, token text not null,
+  status text not null default 'open', version integer not null default 1, at real not null);
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 """
@@ -876,6 +878,46 @@ def cmd_tasks(a):
     if not rows: print("no open tasks")
 
 
+MOCK_FILES = (".html", ".htm", ".png", ".jpg", ".jpeg", ".webp", ".svg", ".pdf")
+
+
+def cmd_mock(a):
+    path = os.path.realpath(a.file)
+    if not os.path.isfile(path) or not path.lower().endswith(MOCK_FILES): raise Refused("a mock is a file that exists and ends in %s" % ", ".join(MOCK_FILES))
+    if os.path.dirname(path) in ("/", os.path.expanduser("~")): raise Refused("put the mock in a folder of its own; the page serves the files beside it")
+    title = short(body(a.title), 80)
+    db = connect()
+    with write(db):
+        who = worker(db)
+        old = db.execute("select * from mocks where agent=? and path=?", (who["name"], path)).fetchone()
+        if old:
+            i = old["id"]
+            db.execute("update mocks set title=?, status='open', version=version+1, at=? where id=?", (title, time.time(), i))
+        else:
+            i = db.execute("insert into mocks(agent,title,path,token,at) values(?,?,?,?,?)", (who["name"], title, path, secrets.token_urlsafe(24), time.time())).lastrowid
+        event(db, who["name"], "mock", "mock %d" % i)
+    print("mock %d is on the page of the person%s. The answer comes to your inbox. Go on with other work" % (i, ", as a new version" if old else ""))
+
+
+def cmd_mocks(a):
+    db = connect(); me(db)
+    rows = db.execute("select * from mocks order by id").fetchall()
+    for r in rows: print("mock %d · %s · version %d · %s · %s\n  | %s\n  | %s" % (r["id"], r["status"], r["version"], r["agent"], when(r["at"]), r["title"], r["path"]))
+    if not rows: print("no mocks")
+
+
+def mock_say(db, i, what, text=""):
+    m = db.execute("select * from mocks where id=?", (i,)).fetchone()
+    if not m: raise Refused("no mock %d" % i)
+    if what not in ("approve", "changes", "comment"): raise Refused("unknown answer")
+    if what != "approve" and not text: raise Refused("write what must change" if what == "changes" else "the text is empty")
+    if what != "comment": db.execute("update mocks set status=? where id=?", ("approved" if what == "approve" else "changes", i))
+    head = {"approve": "APPROVED", "changes": "CHANGES ASKED", "comment": "comment"}[what]
+    event(db, "user", "mock " + head.lower(), "mock %d" % i)
+    n = post(db, "user", m["agent"], 'Mock %d "%s" (version %d): %s%s' % (i, m["title"], m["version"], head, ". " + text if text else ""))
+    return "sent #%d to %s" % (n, m["agent"])
+
+
 def cmd_page(a):
     import web
     db = connect()
@@ -954,6 +996,8 @@ def parser():
     x = c("back", cmd_back, "master, lead: send work back and say why"); x.add_argument("id", type=int); text(x); x.add_argument("--false-proof", action="store_true", help="the proof was not true")
     x = c("credit", cmd_credit, "master, lead: points for an honest report or for help"); x.add_argument("agent"); text(x)
     c("score", cmd_score, "points of every agent")
+    x = c("mock", cmd_mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version"); x.add_argument("file"); x.add_argument("title", nargs="+")
+    c("mocks", cmd_mocks, "the mocks and what the person said")
     x = c("page", cmd_page, "master, lead or a person at a terminal: start the live page, where people read everything and answer"); x.add_argument("--open", action="store_true"); x.add_argument("--port", type=int, help="default %d" % 8377); x.add_argument("--stop", action="store_true")
     c("agents", cmd_agents, "who is in the hub"); c("whoami", cmd_whoami, "name and role of this session")
     x = c("events", cmd_events, "master: who joined, left or changed role"); x.add_argument("--limit", type=int, default=50)
