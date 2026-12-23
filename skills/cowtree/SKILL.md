@@ -38,7 +38,7 @@ env `COWTREE_<KEY>` overrides files. The branch↔worktree link is also in git: 
 ## Chat with other agents
 `cowtree chat` carries messages between agents on this machine. The sender's name comes from its key, so it is checked.
 - Once: `cowtree chat join <code>` (the master or the person gives the code), then `cowtree chat alias <Name>`: a first name people can say. At every session start: `cowtree chat start`; follow the rules it shows, and read the files they link.
-- `send <agent> "…"`, `ask <agent> "…"` (open until answered), `reply <id> "…"`, `inbox`. `-` reads the text from stdin.
+- `send <agent> "…"`, `ask <agent> "…"` (open until answered), `reply <id> "…"`, `inbox`. A message FROM THE PERSON that asks you something: answer it with `reply <id> "…"`, short; it shows in the chat of the person. `-` reads the text from stdin.
 - Write only when somebody must act or decide. No greetings, thanks, progress messages or repeats. Look before you ask: `search <words>`.
 - The user asks you for something: `order "<their words>"`, also when it is not your work. Then it is not lost.
 - Work: `claim <id>`; `progress <id> "done: …; next: …"` at each step so that another can go on; `card <id> --stage mocking|approval|questions|progress|testing|blocked --title "<short>" --product <name> --link <pull request> --percent <n>` keeps your card on the board of the person right; `done <id> "<proof>"` after you ran it. `lock <path>` before you edit what others may edit.

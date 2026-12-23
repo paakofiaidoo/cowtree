@@ -160,6 +160,9 @@ cowtree chat page --open                    # the live page for people: http://1
   minute and only while somebody looks. `cowtree chat page --todo <folder>` counts the `- [ ]`, `[~]`, `[t]`, `[!]` and
   `[x]` rows of `<folder>/<product>/TODO.md` and `done.md`; `--tests <folder>` lists test runs with a `progress.json`,
   `summary.md` or `report.md`. For Claude Code the page also tells when an agent is at its usage limit, and until when.
+- **Agents answer the person in the chat.** `reply <id>` to a message of the person shows as a bubble on the page, and the
+  person sees "New answer". An agent cannot write to the person out of the blue, at most 3 answers go to one message, and
+  only the master answers what the person wrote to all.
 - **The person answers on the page.** `request` asks for a yes before something risky, `ask user` asks what only the
   person knows, with up to four `--option` answers. Both wait under "For you"; the answer goes to the inbox of
   the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the

@@ -40,7 +40,7 @@ has "$(curl -sS -m 10 -H "Origin: $U" -H 'Content-Type: application/json' -d '{"
 grep -q 4321 "$T/hub/hub.db" && fail "the PIN is stored in clear"
 
 # a question to the person, answered on the page
-no "Ask a question" as A send user "hello"
+no "out of the blue" as A send user hello
 no "up to 4" as A ask user "which?" --option a --option a
 Q=$(as A ask user "Which colour?" --option Green --option Blue | grep -oE '#[0-9]+' | tr -d '#')
 no "is for a question to the user" as A ask boss "x?" --option a
@@ -51,7 +51,12 @@ out=$(post /api/answer "$GREEN"); has "$out" "sent #" answer
 out=$(post /api/answer "$BLUE"); has "$out" "no open question" "answered twice"
 out=$(as A inbox); has "$out" "FROM THE PERSON" "from the person"; has "$out" "| Green" "the answer"; has "$out" "reply to #$Q" "reply link"
 has "$(as A open)" "no open questions" "question closed"
-no "the person answered on the page" as A reply "$(as A log --limit 1 | grep -oE '^#[0-9]+' | tr -d '#')" thanks
+# an agent answers the person: only as a reply, 3 times at most, and what goes to all is answered by the master
+W=$(as A log --limit 1 | grep -oE '^#[0-9]+' | tr -d '#'); no "out of the blue" as A send user "I work well"
+has "$(as A log --limit 1)" "answer with: reply $W" "how to answer the person"
+as A reply "$W" "Green it is, look at the login page" >/dev/null; no "says the same" as A reply "$W" "Green it is, look at the login page"
+has "$(get /api/state)" "Green it is" "answer on the page"; as A reply "$W" "It is live now" >/dev/null; as A reply "$W" "Tested on a phone" >/dev/null; no "3 times" as A reply "$W" "One more thing"
+no "not to your own" as A reply "$(as A log --agent user --limit 1 | grep -oE '^#[0-9]+' | tr -d '#')" "to myself"
 
 # yes and no
 as A request "delete the old app" >/dev/null
@@ -161,4 +166,4 @@ has "$(get /api/me)" '"known": true' "the page did not come back, or forgot the 
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
-echo "PASS web: local only, PIN, answers, yes and no, orders, first names, invites, mocks, HTTP with a key, file box, stand-in, health check, live, restart"
+echo "PASS web: local only, PIN, answers, replies to the person, yes and no, orders, first names, invites, mocks, HTTP with a key, file box, stand-in, health check, live, restart"

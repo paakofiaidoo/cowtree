@@ -7,6 +7,7 @@ SESSION_VARS = ("COWTREE_SESSION", "CLAUDE_CODE_SESSION_ID", "CODEX_THREAD_ID", 
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,31}")
 ALIAS = re.compile(r"[A-Z][a-z]{1,15}")
 SECRET = re.compile(r"ct[ki]_[0-9a-f]{20,}")
+ANSWERS = 3
 RESERVED = {"all", "user", "human", "system", "hub", "cowtree"}
 KINDS = ("rule", "decision", "learning", "state")
 GRANTS = ("terminal",)
@@ -395,7 +396,7 @@ def show(text):
 
 
 def show_msg(m, roles):
-    tags = "".join([" · FROM THE PERSON, on the page" if m["sender"] == "user" else "", " · reply to #%d" % m["reply_to"] if m["reply_to"] else "",
+    tags = "".join([" · FROM THE PERSON, on the page" if m["sender"] == "user" else "", " · reply to #%d" % m["reply_to"] if m["reply_to"] else "", " · answer with: reply %d" % m["id"] if m["sender"] == "user" else "",
                     " · QUESTION, %s" % ("closed" if m["closed"] else "open") if m["ask"] else ""])
     return "#%d %s (%s) → %s · %s%s\n%s" % (m["id"], m["sender"], roles.get(m["sender"], "?"), m["recipient"], when(m["at"]), tags, show(m["text"]))
 
@@ -578,7 +579,7 @@ def cmd_send(a, ask=0):
         options = [short(clean(o), 40) for o in getattr(a, "option", None) or []]
         if options and a.to != "user": raise Refused("--option is for a question to the user")
         if a.to == "user":
-            if not ask: raise Refused("the person reads the page, not an inbox. Ask a question: cowtree chat ask user \"...\"; for a yes before something risky: cowtree chat request")
+            if not ask: raise Refused("the person gets no messages out of the blue. Answer a message of the person: cowtree chat reply <id> \"...\"; ask a question: cowtree chat ask user \"...\"; for a yes before something risky: cowtree chat request")
             if not 0 <= len(options) <= 4 or len(set(options)) != len(options) or "" in options: raise Refused("give up to 4 different answers with --option")
             not_again(db.execute("select id, text from messages where recipient='user' and ask=1 and closed=0").fetchall(), text, a.again)
         elif a.to == "all":
@@ -599,6 +600,16 @@ def cmd_ask(a):
     cmd_send(a, ask=1)
 
 
+def answer_person(db, who, m, text):
+    """An agent writes to the person only as an answer, so the page stays free of status reports."""
+    if m["sender"] != "user": raise Refused("reply to a message of the person, not to your own")
+    if m["recipient"] == "all" and not leading(db, who): raise Refused("the master answers what the person wrote to all")
+    given = db.execute("select id, text from messages where sender=? and recipient='user' and reply_to=?", (who["name"], m["id"])).fetchall()
+    not_again(given, text, False)
+    if len(given) >= ANSWERS: raise Refused("you answered #%d %d times; the person writes again when more is needed" % (m["id"], ANSWERS))
+    return post(db, who["name"], "user", text, reply_to=m["id"])
+
+
 def cmd_reply(a):
     text = body(a.text)
     db = connect()
@@ -607,10 +618,11 @@ def cmd_reply(a):
         m = visible(db, who, a.id)
         to = m["recipient"] if m["sender"] == who["name"] else m["sender"]
         if to == "all": raise Refused("write to all with: cowtree chat send all")
-        if to == "user": raise Refused("the person answered on the page; a new question is: cowtree chat ask user")
-        t = db.execute("select status from agents where name=?", (to,)).fetchone()
-        if not t or t["status"] == "removed": raise Refused("%s was removed" % to)
-        i = post(db, who["name"], to, text, reply_to=a.id)
+        if to == "user": i = answer_person(db, who, m, text)
+        else:
+            t = db.execute("select status from agents where name=?", (to,)).fetchone()
+            if not t or t["status"] == "removed": raise Refused("%s was removed" % to)
+            i = post(db, who["name"], to, text, reply_to=a.id)
         done = m["ask"] and not m["closed"] and (who["name"] == m["recipient"] or who["role"] == "master") and who["name"] != m["sender"]
         if done: db.execute("update messages set closed=1 where id=?", (a.id,))
     print("sent #%d to %s%s" % (i, to, "; question #%d is closed" % a.id if done else ""))
@@ -1156,8 +1168,9 @@ A message starts with @ and a name at the start of a line. It runs to the next s
 
     @master The login page is ready. Proof: shots/login.png
     @user Which colour do you want for the buttons?
+    @user #12 Yes, it works on the phone too.
 
-`@user` asks the person. Messages for you come at the end of `in.md`. The same rules count for you as for every agent.
+`@user` asks the person; `@user #12` answers message 12 of the person. Messages for you come at the end of `in.md`. The same rules count for you as for every agent.
 """
 
 
@@ -1199,7 +1212,9 @@ def fileboxes(db):
                 for to, text in re.findall(r"(?ms)^@([A-Za-z0-9-]+)[ :]+(.*?)(?=^@[A-Za-z0-9-]+[ :]|\Z)", new):
                     try:
                         text = body([text])
-                        if to.lower() == "user": i = post(db, name, "user", text, 1)
+                        to_msg = re.match(r"#(\d+)[:,]?\s+(?=\S)", text) if to.lower() == "user" else None
+                        if to_msg: i = answer_person(db, who, visible(db, who, int(to_msg[1])), text[to_msg.end():])
+                        elif to.lower() == "user": i = post(db, name, "user", text, 1)
                         else:
                             to = known(db, to)["name"]
                             if to == name: raise Refused("this is you")
@@ -1308,7 +1323,7 @@ def parser():
     x = c("start", cmd_start, "read this first: new rules and decisions, state, your work"); x.add_argument("--all", action="store_true", help="every rule and decision again")
     x = c("send", cmd_send, "send a message to one agent, or (master) to all"); x.add_argument("to"); text(x); again(x)
     x = c("ask", cmd_ask, "send a question; it stays open until it is answered. To the person: ask user"); x.add_argument("to"); text(x); again(x); x.add_argument("--option", action="append", metavar="ANSWER", help="to the user only: a short answer to pick, up to 4")
-    x = c("reply", cmd_reply, "answer a message; closes a question"); x.add_argument("id", type=int); text(x)
+    x = c("reply", cmd_reply, "answer a message, also one of the person; closes a question"); x.add_argument("id", type=int); text(x)
     x = c("close", cmd_close, "close your own question"); x.add_argument("id", type=int)
     x = c("inbox", cmd_inbox, "show new messages once"); x.add_argument("--wait", type=float, default=0, metavar="SECONDS", help="wait for a message"); x.add_argument("--peek", action="store_true", help="do not mark as read"); x.add_argument("--limit", type=int, default=20)
     c("open", cmd_open, "open questions from or to you (master: all)")

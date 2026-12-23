@@ -167,7 +167,8 @@ def state(db):
         a["seen"], a["limit"] = max(a["seen"] or 0, wrote) or None, end if end and end > now else None
         a["active"] = a["status"] == "active" and bool(a["seen"]) and now - a["seen"] < ACTIVE
         a.update(score[a["name"]])
-    msgs = rows("select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m order by id desc limit 400")
+    msgs = rows("""select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m where id>(select coalesce(max(id),0)-400 from messages)
+      or id in (select id from messages where recipient='user' and ask=0 order by id desc limit 100) order by id desc""")
     for m in msgs: m["options"] = json.loads(m["options"] or "[]")
     asks = rows("select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id")
     for m in asks: m["options"] = json.loads(m["options"] or "[]")
