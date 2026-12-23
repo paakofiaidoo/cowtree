@@ -1,5 +1,5 @@
-import fcntl, glob, hashlib, hmac, http.server, json, os, pwd, secrets, subprocess, sys, threading, time
-from urllib.parse import parse_qs, urlsplit
+import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, subprocess, sys, threading, time
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import chat
 
@@ -146,6 +146,7 @@ def state(db):
             "work": [t for t in tasks if t["status"] != "accepted"], "past": [t for t in tasks if t["status"] == "accepted"][:100],
             "agents": agents, "messages": msgs[::-1], "total": db.execute("select count(*) from messages").fetchone()[0],
             "notes": rows("select id, kind, topic, text, author, at from notes where replaced_by is null order by id desc"),
+            "mocks": [dict(m, file=os.path.basename(m.pop("path"))) for m in rows("select id, agent, title, path, token, status, version, at from mocks order by status<>'open', id desc")],
             "locks": rows("select * from locks where until>? order by path", now),
             "runs": rows("select agent, term, command, rc, at from term_log order by id desc limit 100")}
 
@@ -209,6 +210,7 @@ def act(db, what, d):
     if what == "invite":
         name = str(d["name"]).strip().lower()
         return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
+    if what == "mock": return chat.mock_say(db, num(), str(d["what"]), text() if str(d.get("text") or "").strip() else "")
     raise chat.Refused("unknown action")
 
 
@@ -253,12 +255,25 @@ class Handler(http.server.BaseHTTPRequestHandler):
         finally:
             if db: db.close()
 
+    def mock(self, db, path):
+        """A mock is code of an agent: it runs in a sandbox without the cookie of the person, and its token opens only its own folder."""
+        i, _, rest = path.partition("/")
+        token, _, rest = rest.partition("/")
+        m = db.execute("select * from mocks where id=?", (int(i),)).fetchone() if i.isdigit() else None
+        if not m or not hmac.compare_digest(m["token"], token): return self.send(404, {"error": "not found"})
+        root = os.path.dirname(m["path"])
+        f = os.path.realpath(os.path.join(root, unquote(rest))) if rest else m["path"]
+        if not f.startswith(root + os.sep) or not os.path.isfile(f) or os.path.getsize(f) > 40 << 20: return self.send(404, {"error": "not found"})
+        with open(f, "rb") as h: raw = h.read()
+        self.send(200, raw, mimetypes.guess_type(f)[0] or "application/octet-stream", [("Content-Security-Policy", "sandbox allow-scripts; frame-ancestors 'self'")])
+
     def get(self, db):
         url = urlsplit(self.path)
+        if url.path.startswith("/mock/"): return self.mock(db, url.path[6:])
         if url.path == "/":
             nonce = secrets.token_urlsafe(16)
             with open(os.path.join(HERE, "web.html"), encoding="utf-8") as h: page = h.read().replace("{{nonce}}", nonce)
-            csp = "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" % (nonce, nonce)
+            csp = "default-src 'none'; script-src 'nonce-%s'; style-src 'nonce-%s'; connect-src 'self'; img-src data:; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'" % (nonce, nonce)
             return self.send(200, page.encode(), "text/html", [("Content-Security-Policy", csp)])
         if url.path == "/api/me": return self.send(200, {"known": GUARD.known(db, self.token()), "pin": bool(setting(db, "web_pin"))})
         if not GUARD.known(db, self.token()): return self.send(401, {"error": "sign in with your PIN"})

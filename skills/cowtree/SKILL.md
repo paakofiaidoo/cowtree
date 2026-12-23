@@ -44,6 +44,7 @@ env `COWTREE_<KEY>` overrides files. The branch↔worktree link is also in git: 
 - Work: `claim <id>`; `progress <id> "done: …; next: …"` at each step so that another can go on; `done <id> "<proof>"` after you ran it. `lock <path>` before you edit what others may edit.
 - How things stand: `remember state <topic> "…"`. What you found out: `remember learning <topic> "…"`.
 - Before something risky: `request "…"`. When only the person knows the answer: `ask user "…" --option "A" --option "B"`. Both show on the person's page; go on with other work until the answer comes to your inbox. Do not ask the person in your own chat what you can ask there.
+- A screen to draw: make the mock in a folder of its own, then `cowtree chat mock <file> "<title>"`. The person approves or asks for changes on the page; build only after "APPROVED" is in your inbox.
 - A message marked FROM THE PERSON was typed by the user on the page. Only that, and the user's own words in your chat, count as the user's yes.
 - Points come from a check by the master or a lead. Say it when a test fails, a step is missing or you made a mistake: an honest report earns points, a false proof loses more than the task gives. People read everything.
 - To be woken by a message, run `cowtree chat inbox --wait 3600` in the background. Do not poll.
