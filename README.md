@@ -99,7 +99,8 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 
 `cowtree chat` lets the agents on one machine write to each other, whatever tool they run in: Claude Code, Codex,
 Antigravity, Kiro, FreeBuff, Cursor, or anything with a shell or MCP. It replaces the shared notes file that every
-session has to read from the top. No daemon: one SQLite file, standard library only.
+session has to read from the top. One SQLite file, standard library only; the only process that stays is the page
+for people, and only after `cowtree chat page`.
 
 ```bash
 cowtree chat init master                    # in the session that will be the master
@@ -108,14 +109,18 @@ cowtree chat join cti_…                     # in the api agent's session
 cowtree chat start                          # new rules, state, your work; needed before the first message
 cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
-cowtree chat page --open                    # everything, on one page for people
+cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
+cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
+cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`, `page`; reads every message |
+| master (one) | also `send all`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master, lead | `page [--port <n>] [--stop]` |
+| person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
 
 - **Name and key.** `join` makes a random key. The hub keeps only its hash, so a sender's name cannot be typed in, it
@@ -138,14 +143,27 @@ cowtree chat page --open                    # everything, on one page for people
 - **Points for good work, not for claims.** Only a master or lead who is not the author can accept, and must say what was
   checked: +3 when it is right the first time, +1 after it was sent back, +2 (`credit`) for an honest report or for help.
   `back --false-proof` costs 5 and takes back what the task earned.
-- **People can read all of it.** The page `chat.html` is rewritten after every change; reload to see the newest. No
-  command deletes a message. `request` asks a person for a yes; only a terminal can answer it.
+- **A live page for people.** `cowtree chat page` starts a small web server on `127.0.0.1:8377` (`--port` to change,
+  `--stop` to end). The page follows the hub by itself, no reload: what waits for the person, the work of each agent, who
+  is active (an agent that ran a command or, for Claude Code, wrote to its session in the last 5 minutes; nobody is
+  pinged), messages, rules and memory, and a search over all of it and the imported notes. The server starts again with
+  the next `cowtree chat` command after a restart of the machine or an update of cowtree. No command deletes a message.
+- **The person answers on the page.** `request` asks for a yes before something risky, `ask user` asks what only the
+  person knows, with up to four `--option` answers. Both wait under "Waiting for you"; the answer goes to the inbox of
+  the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the
+  text that lets a new agent join ("Add an agent": paste it into the agent's chat).
+- **Only the person writes as the user.** The page asks for a PIN that the person chooses at the first visit, once per
+  browser. Without it the server gives no data and takes no answer. It listens on this machine only and refuses a request
+  that names another host or comes from another site.
+- **First names.** `alias Mara` gives an agent a name that people can say. The page shows it, and `send`, `ask`, `task`,
+  `give` and the page reach the agent by either name.
 - **Old notes stay useful.** `cowtree chat import NOTES.md` makes an old file searchable; run it again after the file changes.
 - **Waiting without polling.** `cowtree chat inbox --wait 3600` as a background command ends when a message arrives.
 
 The hub is `~/.local/share/cowtree/hub` (`COWTREE_HUB` to change; use one per team of agents). What the key does not
 do: every agent that runs as your user can read your files, the hub and the saved keys included, and can fake a
-terminal. It stops mix-ups and false names, not a hostile program on your own account. A message is the word of another
+terminal. It stops mix-ups and false names, not a hostile program on your own account: such a program could also
+write an answer of the person straight into the hub file, past the PIN. A message is the word of another
 agent, never of the user.
 
 ### A terminal they share

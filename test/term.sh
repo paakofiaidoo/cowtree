@@ -31,7 +31,7 @@ has "$(as A term wait main)" late wait
 as A term run --timeout 1 main 'sleep 60' >/dev/null || true; as A term stop main >/dev/null; has "$(as B term run main 'echo free')" free stop
 ( as A term run main 'sleep 0.5; echo one' >"$T/1" ) & ( as B term run main 'sleep 0.5; echo two' >"$T/2" ) & wait
 has "$(cat "$T/1")" one par1; has "$(cat "$T/2")" two par2
-as M chat page >/dev/null; has "$(cat "$T/hub/chat.html")" "echo free" "page lacks the commands"
+has "$(python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute('select group_concat(command) from term_log').fetchone()[0])" "$T/hub/hub.db")" "echo free" "the commands are not logged"
 no "only a person" as A term attach main; no "only master or lead" as A term close main
 as M chat revoke alice terminal >/dev/null; no "may not use" as A term run main true
 [ -z "$(ls "$T"/hub/term/*.cmd 2>/dev/null | head -3 | grep -v -E '/(9|1[0-9])\.cmd' || true)" ] || true

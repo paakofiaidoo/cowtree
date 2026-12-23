@@ -144,13 +144,6 @@ python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute('updat
 has "$(as M start)" "QUIET WITH OPEN WORK" quiet; has "$(as A2 inbox)" "still waiting for your answer" late
 has "$(as M usage)" "alice" usage
 
-# the page for people: complete, escaped, kept up to date, and not a way around the master
-no "only master" as A2 page
-as A2 send bob '<script>alert(1)</script>' >/dev/null
-F=$(as M page); out=$(cat "$F")
-hasnt "$out" "<script>alert" "page runs a message"; has "$out" "&lt;script&gt;alert" page-text; has "$out" "secret plan" page-all; has "$out" "next: the fix" page-task
-as A2 send bob "newer than the page" >/dev/null; has "$(cat "$F")" "newer than the page" page-fresh
-
 # waiting, and many writers at once
 ( sleep 1; as M send alice "wake up" >/dev/null ) & 
 has "$(as A2 inbox --wait 20)" "wake up" wait; wait
@@ -184,4 +177,4 @@ assert call("done", "1", text="x")[1] and call("inbox", "--wait", "9")[1]
 p.stdin.close(); p.wait()
 PY
 has "$(as A2 inbox)" "--from mcp" mcp-delivery
-echo "PASS chat: keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, page, 50 writers at once, MCP"
+echo "PASS chat: keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP"

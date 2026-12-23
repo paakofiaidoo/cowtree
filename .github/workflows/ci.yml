@@ -5,10 +5,11 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n bin/cowtree && python3 -m py_compile lib/dedupe.py lib/chat.py lib/chat_page.py lib/term.py lib/mcp_server.py
+      - run: bash -n bin/cowtree && python3 -m py_compile lib/dedupe.py lib/chat.py lib/web.py lib/term.py lib/mcp_server.py
       - run: ./test/smoke.sh
       - run: ./test/mcp.sh
       - run: ./test/chat.sh
+      - run: ./test/web.sh
       - run: brew list tmux >/dev/null 2>&1 || brew install tmux
       - run: ./test/term.sh
       - run: python3 -c "import json; json.load(open('.claude-plugin/plugin.json')); json.load(open('.claude-plugin/marketplace.json'))"
