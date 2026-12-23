@@ -1,4 +1,4 @@
-import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, subprocess, sys, threading, time
+import fcntl, glob, hashlib, hmac, http.server, json, mimetypes, os, pwd, secrets, socketserver, subprocess, sys, threading, time
 from urllib.parse import parse_qs, unquote, urlsplit
 
 import chat
@@ -101,7 +101,7 @@ class Live:
     def watch(self, server):
         db = chat.connect()
         code = [os.stat(f).st_mtime for f in SOURCES]
-        port, last, checked, boxes = setting(db, "web_port"), None, 0, 0
+        port, last, checked, boxes, ticked = setting(db, "web_port"), None, 0, 0, 0
         while True:
             try:
                 now = db.execute("pragma data_version").fetchone()[0]
@@ -114,6 +114,9 @@ class Live:
                     self.seen = seen
                 if now != last: last = now; self.bump()
                 if time.time() - boxes > 1.5: boxes = time.time(); chat.fileboxes(db)
+                if time.time() - ticked > 3:
+                    ticked = time.time()
+                    if chat.tick(db): self.bump()
             except Exception as e:
                 print("watch: %s" % e, flush=True); break
             time.sleep(0.5)
@@ -145,7 +148,7 @@ def state(db):
             "requests": rows("select id, agent, what text, at from approvals where status='open' order by id"),
             "answered": rows("select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30"),
             "work": [t for t in tasks if t["status"] != "accepted"], "past": [t for t in tasks if t["status"] == "accepted"][:100],
-            "agents": agents, "messages": msgs[::-1], "total": db.execute("select count(*) from messages").fetchone()[0],
+            "switch": {k: v for k, v in json.loads(setting(db, "switch") or "{}").items() if k in ("pings", "offer")}, "agents": agents, "messages": msgs[::-1], "total": db.execute("select count(*) from messages").fetchone()[0],
             "notes": rows("select id, kind, topic, text, author, at from notes where replaced_by is null order by id desc"),
             "mocks": [dict(m, file=os.path.basename(m.pop("path"))) for m in rows("select id, agent, title, path, token, status, version, at from mocks order by status<>'open', id desc")],
             "locks": rows("select * from locks where until>? order by path", now),
@@ -212,6 +215,7 @@ def act(db, what, d):
         name = str(d["name"]).strip().lower()
         return chat.join_text(name, chat.invite(db, "user", name, "lead" if d.get("lead") is True else "", chat.short(chat.clean(str(d.get("tool") or "")), 20))[0])
     if what == "mock": return chat.mock_say(db, num(), str(d["what"]), text() if str(d.get("text") or "").strip() else "")
+    if what == "remove": return chat.remove(db, "user", str(d["name"]))
     if what == "health":
         setting(db, "health_at", time.time())
         return chat.say(db, "all", "HEALTH CHECK by the person. Run: cowtree chat start. Your next command counts as your answer. Then go on with your open work.")
@@ -347,6 +351,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+
+    def server_bind(self):
+        # The standard one asks the name service for the host name, which can take many seconds.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def serve():

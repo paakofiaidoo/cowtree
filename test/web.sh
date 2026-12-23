@@ -137,6 +137,12 @@ no "only master, or its stand-in" as A events
 has "$(as M inbox)" "I stood in for you" "the master is told"
 no "only the master writes to all" as L send all "again, after the master is back"
 
+# the person deletes an old agent; its open work is free, and the master stays
+as Z join "$(as M invite zoe | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M task zoe "old work" >/dev/null
+has "$(post /api/remove '{"name":"boss"}')" "cannot be removed" "delete the master"
+has "$(post /api/remove '{"name":"zoe"}')" "removed zoe" "delete an agent"; no "was removed" as Z whoami
+s=$(get /api/state); [ "$(field "[t['agent'] for t in d['work'] if t['text']=='old work'], 'zoe' in [a['name'] for a in d['agents']]" <<<"$s")" = "([''], False)" ] || fail "delete: $s"
+
 # health check: the person writes to all and sees who answered since
 out=$(post /api/health '{}'); has "$out" "to all" "health check"; sleep 0.2; as A whoami >/dev/null
 s=$(get /api/state); [ "$(field "[a['name'] for a in d['agents'] if a['seen'] and a['seen']>=d['health']]" <<<"$s")" = "['alice']" ] || fail "health: $s"

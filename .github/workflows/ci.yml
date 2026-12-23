@@ -10,6 +10,7 @@ jobs:
       - run: ./test/mcp.sh
       - run: ./test/chat.sh
       - run: ./test/web.sh
+      - run: ./test/switch.sh
       - run: brew list tmux >/dev/null 2>&1 || brew install tmux
       - run: ./test/term.sh
       - run: python3 -c "import json; json.load(open('.claude-plugin/plugin.json')); json.load(open('.claude-plugin/marketplace.json'))"

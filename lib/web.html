@@ -70,6 +70,11 @@ details summary{cursor:pointer;color:var(--moss);font-size:14px;margin-top:8px;m
 table{border-collapse:collapse;width:100%}
 th,td{text-align:left;padding:10px 16px 10px 0;border-bottom:1px solid var(--rule);vertical-align:top}
 th{font-size:13px;color:var(--muted);font-weight:600;white-space:nowrap}
+.sort{font:inherit;color:inherit;background:none;border:0;padding:4px 0;min-height:32px;cursor:pointer;white-space:nowrap}
+.sort:hover,th[aria-sort=ascending] .sort,th[aria-sort=descending] .sort{color:var(--ink)}
+.arrow{margin-left:4px}
+td.act{min-width:150px}
+thead th{vertical-align:middle}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .stage{border-top:1px solid var(--rule);background:var(--well);padding:16px 0 24px}
 .stage .bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 12px}
@@ -145,6 +150,7 @@ function agentOf(name) { return S.agents.find(a => a.name === name); }
 function nameOf(name) {
   if (name === "user") return "You";
   if (name === "all") return "everyone";
+  if (name === "system") return "The chat itself";
   if (!name) return "Nobody yet";
   const a = agentOf(name);
   return a && a.alias ? a.alias : name;
@@ -278,19 +284,37 @@ function viewWork() {
   return out;
 }
 
+const COLS = [
+  ["name", "Name", a => nameOf(a.name).toLowerCase()], ["state", "State", a => a.status === "invited" ? -1 : a.seen || 0, -1],
+  ["health", "Health check", a => a.status === "invited" ? -1 : a.seen >= S.health ? 1 : 0, -1], ["tool", "Tool and role", a => (a.tool || "~") + a.role],
+  ["open", "Open work", a => S.work.filter(t => t.agent === a.name).length, -1], ["points", "Points", a => a.points, -1],
+  ["first", "Right the first time", a => parseFloat(a.first) || 0, -1], ["false", "False proof", a => a.false, -1]];
+let sort = {col: "", dir: 1}, asked = "";
 function viewAgents() {
-  const rows = S.agents.map(a => {
-    const open = S.work.filter(t => t.agent === a.name).length, [cls, text] = stateOf(a, open);
+  const cols = COLS.filter(c => c[0] !== "health" || S.health), by = COLS.find(c => c[0] === sort.col);
+  const list = [...S.agents];
+  if (by) list.sort((x, y) => { const a = by[2](x), b = by[2](y); return (a < b ? -1 : a > b ? 1 : 0) * sort.dir; });
+  const again = change => { change(); render(); };
+  const heads = cols.map(([id, label, , first]) => el("th", {class: ["open", "points", "false"].includes(id) ? "num" : "", "aria-sort": sort.col === id ? (sort.dir > 0 ? "ascending" : "descending") : "none"},
+    el("button", {class: "sort", type: "button", "data-k": "sort" + id, on: {click: () => again(() => { sort = {col: id, dir: sort.col === id ? -sort.dir : first || 1}; })}}, label, el("span", {class: "arrow", "aria-hidden": "true"}, sort.col === id ? (sort.dir > 0 ? "\u2191" : "\u2193") : "\u2195"))));
+  const rows = list.map(a => {
+    const open = S.work.filter(t => t.agent === a.name).length, [cls, text] = stateOf(a, open), k = "del" + a.name;
     return el("tr", {}, el("td", {}, el("b", {}, nameOf(a.name)), a.alias ? el("div", {class: "dim"}, a.name) : null),
       el("td", {}, el("span", {class: "live"}, el("span", {class: "dot " + cls}), el("span", {class: cls === "late" ? "warn" : ""}, text))),
       S.health ? el("td", {}, a.status === "invited" ? dim("-") : a.seen && a.seen >= S.health ? el("span", {class: "tag ok"}, "Answered") : el("span", {class: "tag bad"}, "No answer")) : null,
-      el("td", {}, a.tool || "-", el("div", {class: "dim"}, a.role)), el("td", {class: "num"}, open), el("td", {class: "num"}, a.points), el("td", {}, a.first), el("td", {class: "num" + (a.false ? " warn" : "")}, a.false));
+      el("td", {}, a.tool || "-", el("div", {class: "dim"}, a.role)), el("td", {class: "num"}, open), el("td", {class: "num"}, a.points), el("td", {}, a.first), el("td", {class: "num" + (a.false ? " warn" : "")}, a.false),
+      el("td", {class: "act"}, a.role === "master" ? dim("Has the master role") : asked === a.name
+        ? [el("p", {}, a.active ? "It is active now. Delete it?" : "Delete it?", open ? " Its " + open + (open === 1 ? " open task goes" : " open tasks go") + " back to the free list." : ""),
+           el("div", {class: "btns"}, el("button", {class: "b", type: "button", disabled: busy.has(k), on: {click: () => { asked = ""; send("removed", "/api/remove", {name: a.name}, [], nameOf(a.name) + " is deleted."); }}}, "Delete"),
+             el("button", {class: "b alt", type: "button", on: {click: () => again(() => { asked = ""; })}}, "Keep"))]
+        : el("button", {class: "b alt", type: "button", "data-k": k, "aria-label": "Delete " + nameOf(a.name), on: {click: () => again(() => { asked = a.name; })}}, "Delete")));
   });
   const k = "health", joined = S.agents.filter(a => a.status !== "invited"), ok = joined.filter(a => a.seen && a.seen >= S.health).length;
-  return [el("h2", {}, "Agents"), el("p", {class: "lead"}, "Active means the agent did something in the last 5 minutes. Nobody is pinged for this."),
+  return [el("h2", {}, "Agents"), el("p", {class: "lead"}, "Active means the agent did something in the last 5 minutes. When the master is silent while others wait, it is pinged 5 times in a minute; then the most capable agent takes the role."),
+    S.switch.pings ? el("p", {class: "card wait"}, S.switch.offer ? "The master does not answer. The role is offered to " + (S.switch.offer === "all" ? "all agents" : nameOf(S.switch.offer)) + "." : "The master is silent. Ping " + S.switch.pings + " of 5.") : null,
     el("div", {class: "btns"}, el("button", {class: "b alt", disabled: busy.has(k), on: {click: () => send(k, "/api/health", {}, [], "Sent to all agents. This list shows who answers.")}}, "Health check")),
-    S.health ? el("p", {class: "dim"}, "Last check ", clock(S.health), ": " + ok + " of " + joined.length + " answered. An agent answers with its next command. A closed session cannot answer: open it and paste the start text.") : null, note(k), el("h3", {}, "All agents"),
-    el("div", {class: "wide"}, el("table", {}, el("thead", {}, el("tr", {}, ["Name", "State", S.health ? "Health check" : null, "Tool and role"].filter(Boolean).map(h => el("th", {}, h)), el("th", {class: "num"}, "Open work"), el("th", {class: "num"}, "Points"), el("th", {}, "Right the first time"), el("th", {class: "num"}, "False proof"))), el("tbody", {}, rows)))];
+    S.health ? el("p", {class: "dim"}, "Last check ", clock(S.health), ": " + ok + " of " + joined.length + " answered. An agent answers with its next command. A closed session cannot answer: open it and paste the start text.") : null, note(k), el("h3", {}, "All agents"), note("removed"),
+    el("div", {class: "wide"}, el("table", {}, el("thead", {}, el("tr", {}, heads, el("th", {}, "Delete"))), el("tbody", {}, rows)))];
 }
 
 function message(m) {
