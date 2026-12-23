@@ -113,7 +113,7 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
   const now = (
     <>
       <span className="block font-medium">{nowText(a)}</span>
-      {joined && <span className="block max-w-72 truncate text-xs text-muted-foreground">{worksOn(s, a)}</span>}
+      {joined && <span className="block max-w-44 truncate text-xs text-muted-foreground md:max-w-40 2xl:max-w-72">{worksOn(s, a)}</span>}
     </>
   )
   return (
