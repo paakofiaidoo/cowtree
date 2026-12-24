@@ -95,7 +95,7 @@ export type HubState = {
 }
 
 export type PullState = "ready" | "bad" | "conflict" | "runs" | "draft" | "open" | "merged"
-export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string }
+export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string; base?: string }
 export type QueueState = "waits" | "updates" | "checks" | "merges" | "stopped"
 export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }

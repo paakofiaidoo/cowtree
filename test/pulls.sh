@@ -24,7 +24,7 @@ open(D + "/calls", "a").write(" ".join(x for x in a if not x.startswith("query="
 load = lambda n: json.load(open("%s/gh/%s" % (D, n)))
 def save(n, v): json.dump(v, open("%s/gh/%s" % (D, n), "w"))
 if a[:2] == ["api", "graphql"]:
-    nodes = [dict(number=int(n), title="T" + n, url="https://github.com/x/y/pull/" + n, isDraft=False, updatedAt="2026", mergedAt=None, mergeable="MERGEABLE", headRefName="b" + n, headRefOid=load(n)["head"],
+    nodes = [dict(number=int(n), title="T" + n, url="https://github.com/x/y/pull/" + n, isDraft=False, updatedAt="2026", mergedAt=None, mergeable="MERGEABLE", headRefName="b" + n, baseRefName="main", headRefOid=load(n)["head"],
                   repository=dict(name="y", nameWithOwner="x/y"), commits=dict(nodes=[])) for n in sorted(os.listdir(D + "/gh")) if load(n)["state"] == "OPEN"]
     print(json.dumps(dict(data=dict(open=dict(issueCount=len(nodes), nodes=nodes), merged=dict(issueCount=0, nodes=[])))))
 elif a[:2] == ["pr", "view"]:
@@ -57,6 +57,7 @@ as M page --port "$PORT" >/dev/null; post /api/pin '{"pin":"4321"}' >/dev/null
 act() { post /api/pull "{\"repo\":\"y\",\"number\":$1,\"what\":\"$2\",\"head\":\"${3:-}\"}"; }
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d '{"repo":"y","number":1,"what":"merge","head":"aaa"}' "$U/api/pull")" = 401 ] || fail "merge without a PIN"
 has "$(get /api/pulls)" '"head": "aaa"' "head in the list"
+has "$(get /api/pulls)" '"base": "main"' "where it merges to"
 has "$(act 9 merge aaa)" "not in the open list" "unknown pull request"
 has "$(act 1 merge zzz)" "The code changed" "another head"
 has "$(act 1 merge)" "The code changed" "no head"

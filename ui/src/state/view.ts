@@ -39,6 +39,7 @@ type View = {
   words: string
   orders: boolean
   pullTab: PullTab
+  pullProject: string
   pullAsk: PullAsk | null
   rulesTab: RulesTab
   readTo: ReadTo
@@ -69,6 +70,7 @@ export const view = createStore<View>({
   words: "",
   orders: false,
   pullTab: "open",
+  pullProject: "",
   pullAsk: null,
   rulesTab: "rule",
   readTo: readSaved(),
@@ -84,7 +86,7 @@ export function openPage(page: Page) {
 
 export function openPulls(pullTab: PullTab) {
   openPage("prs")
-  view.set({ pullTab })
+  view.set({ pullTab, pullProject: "" })
 }
 
 export function openChat(room: string, page: "chat" | "you" = "chat") {
