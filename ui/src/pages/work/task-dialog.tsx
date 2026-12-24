@@ -2,18 +2,20 @@ import type { ReactNode } from "react"
 import { AgentName, Face } from "@/components/face"
 import { ProductTag } from "@/components/product-tag"
 import { RichText } from "@/components/rich-text"
+import { SendNote } from "@/components/send-note"
 import { StageIcon } from "@/components/stage-icon"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Progress } from "@/components/ui/progress"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { useHub } from "@/data/hub"
+import { Textarea } from "@/components/ui/textarea"
+import { act, useHub } from "@/data/hub"
 import { moveTask } from "@/data/board"
 import { agentOf, nameOf } from "@/data/agents"
 import type { Stage, Task } from "@/data/types"
 import { allWork, keyOf, linkName, linkOf, titleOf } from "@/lib/text"
-import { useSend } from "@/state/forms"
+import { useDraft, useSend } from "@/state/forms"
 import { openChat, view } from "@/state/view"
 import { flash } from "./flash"
 
@@ -57,9 +59,10 @@ function Body({ task: t }: { task: Task }) {
           <DialogTitle className="text-xl font-bold wrap-anywhere">{title}</DialogTitle>
         </DialogHeader>
         {t.text !== title && <RichText text={t.text} className="text-base" />}
-        {t.log.length > 0 && (
-          <section className="flex flex-col gap-3">
-            <h3 className="font-bold">Notes</h3>
+        <section className="flex flex-col gap-3">
+          <h3 className="font-bold">Comments and notes</h3>
+          <Comment id={t.id} holder={holder} />
+          {t.log.length > 0 && (
             <ol className="flex flex-col gap-3">
               {t.log.toReversed().map((l, i) => (
                 <li key={t.log.length - i} className="flex gap-3">
@@ -73,8 +76,8 @@ function Body({ task: t }: { task: Task }) {
                 </li>
               ))}
             </ol>
-          </section>
-        )}
+          )}
+        </section>
       </div>
       <div className="flex min-w-0 flex-col gap-5 border-t bg-muted/60 p-5 md:border-t-0 md:border-l md:pt-14">
         <div className="flex flex-col gap-1.5">
@@ -135,5 +138,32 @@ function Body({ task: t }: { task: Task }) {
         )}
       </div>
     </DialogContent>
+  )
+}
+
+function Comment({ id, holder }: { id: number; holder: string }) {
+  const key = "comment:" + id
+  const [text, setText] = useDraft(key, "")
+  const { note, sending, say, send } = useSend(key)
+  function go() {
+    if (!text.trim()) return say({ ok: false, text: "Write the comment first." })
+    void send(() => act("comment", { id, text }), holder ? `Saved. ${holder} gets it.` : "Saved. The agent that takes this work reads it.", [key])
+  }
+  return (
+    <form
+      className="flex flex-col gap-2"
+      onSubmit={(e) => {
+        e.preventDefault()
+        go()
+      }}
+    >
+      <Textarea aria-label="Your comment" placeholder="Write a comment" value={text} rows={2} maxLength={4000} aria-invalid={note && !note.ok ? true : undefined} onChange={(e) => setText(e.target.value)} />
+      <div className="flex items-center justify-between gap-3">
+        <SendNote note={note} />
+        <Button type="submit" size="sm" className="ml-auto" disabled={sending}>
+          Comment
+        </Button>
+      </div>
+    </form>
   )
 }

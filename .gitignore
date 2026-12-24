@@ -5,3 +5,4 @@ __pycache__/
 /bin/cowtree-core
 /ui/node_modules
 /ui/dist
+*.tsbuildinfo
