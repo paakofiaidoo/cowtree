@@ -228,7 +228,7 @@ pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<Strin
 
 fn query() -> String {
     let part = |name: &str, filter: &str| format!("{name}: search(query:\"is:pr author:@me {filter}\", type:ISSUE, first:100) {{ issueCount nodes {{ ... on PullRequest {{
-  number title url isDraft updatedAt mergedAt mergeable headRefName headRefOid repository {{ name nameWithOwner }}
+  number title url isDraft updatedAt mergedAt mergeable headRefName baseRefName headRefOid repository {{ name nameWithOwner }}
   commits(last:1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} }} }} }}");
     format!("{{ {} {} }}", part("open", "is:open archived:false sort:updated-desc"), part("merged", "is:merged sort:updated-desc"))
 }
@@ -237,8 +237,8 @@ fn pull(n: &Value) -> Option<Value> {
     let check = n["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["state"].as_str().unwrap_or("");
     let merged = truthy(n.get("mergedAt"));
     let state = if merged { "merged" }
-        else if matches!(check, "FAILURE" | "ERROR") { "bad" }
         else if n["mergeable"] == "CONFLICTING" { "conflict" }
+        else if matches!(check, "FAILURE" | "ERROR") { "bad" }
         else if truthy(n.get("isDraft")) { "draft" }
         else if check == "SUCCESS" { "ready" }
         else if matches!(check, "PENDING" | "EXPECTED") { "runs" }
@@ -246,6 +246,7 @@ fn pull(n: &Value) -> Option<Value> {
     let mut out = json!({"repo": n.get("repository")?.get("name")?, "number": n.get("number")?, "title": n.get("title")?, "url": n.get("url")?,
         "branch": n.get("headRefName")?, "state": state, "at": if merged { n.get("mergedAt")? } else { n.get("updatedAt")? }});
     if let Some(head) = n.get("headRefOid").filter(|h| h.is_string()) { out["head"] = head.clone() }
+    if let Some(base) = n.get("baseRefName").filter(|b| b.is_string()) { out["base"] = base.clone() }
     Some(out)
 }
 

@@ -54,6 +54,11 @@ export function PullDialog() {
         <div className="rounded-lg bg-muted px-4 py-3">
           <p className="text-sm text-muted-foreground">{pullName(pull)}</p>
           <p className="font-semibold wrap-anywhere">{pull.title}</p>
+          {pull.base && (
+            <p className="text-sm wrap-anywhere">
+              From <span className="font-mono text-xs">{pull.branch}</span> into <span className="font-mono text-xs">{pull.base}</span>
+            </p>
+          )}
         </div>
         <SendNote note={note} />
         <AlertDialogFooter>

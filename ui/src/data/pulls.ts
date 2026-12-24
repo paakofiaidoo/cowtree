@@ -37,10 +37,20 @@ export function stateOfPull(s: HubState, p: Pull): PullTab {
   return named ? "you" : p.state
 }
 
-export function pullsIn(s: HubState, pulls: Pulls | null, tab: PullTab): Pull[] {
+/** Repositories of one project start with the same word: fittaa-v1-web and fittaa-v1-app-user are "fittaa". */
+export const projectOf = (repo: string) => repo.toLowerCase().split(/[-_.]/)[0] || repo.toLowerCase()
+export const projectsOf = (pulls: Pulls | null) => {
+  const count = new Map<string, number>()
+  for (const p of pulls?.open ?? []) count.set(projectOf(p.repo), (count.get(projectOf(p.repo)) ?? 0) + 1)
+  for (const p of pulls?.merged ?? []) if (!count.has(projectOf(p.repo))) count.set(projectOf(p.repo), 0)
+  return [...count].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+}
+
+export function pullsIn(s: HubState, pulls: Pulls | null, tab: PullTab, project = ""): Pull[] {
   if (!pulls) return []
-  if (tab === "merged") return pulls.merged
-  return pulls.open.filter((p) => {
+  const own = (list: Pull[]) => (project ? list.filter((p) => projectOf(p.repo) === project) : list)
+  if (tab === "merged") return own(pulls.merged)
+  return own(pulls.open).filter((p) => {
     const state = stateOfPull(s, p)
     return tab === "open" || state === tab || (tab === "bad" && state === "conflict")
   })

@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { EllipsisIcon, ExternalLinkIcon, GitMergeIcon, GitPullRequestClosedIcon, ListPlusIcon, WrenchIcon } from "lucide-react"
+import { ArrowRightIcon, EllipsisIcon, ExternalLinkIcon, GitMergeIcon, GitPullRequestClosedIcon, ListPlusIcon, WrenchIcon } from "lucide-react"
 import { AgentName, Face } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
 import { SortHead, useSort, type SortColumn } from "@/components/sort-table"
@@ -18,8 +18,9 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { live, useHub } from "@/data/hub"
-import { agentOfPull, inRepair, keyOfPull, PULL_STATE, pullName, pullsIn, queued, stateOfPull, type PullTab } from "@/data/pulls"
+import { agentOfPull, inRepair, keyOfPull, PULL_STATE, projectsOf, pullName, pullsIn, queued, stateOfPull, type PullTab } from "@/data/pulls"
 import type { HubState, Pull } from "@/data/types"
 import { view, type PullAsk } from "@/state/view"
 import { Queue } from "./queue"
@@ -48,8 +49,11 @@ export function PullsPage() {
   const s = useHub((x) => x)
   const pulls = live.use((l) => l.pulls)
   const tab = view.use((v) => v.pullTab)
+  const projects = useMemo(() => projectsOf(pulls), [pulls])
+  const wanted = view.use((v) => v.pullProject)
+  const project = projects.some(([name]) => name === wanted) ? wanted : ""
   const columns = useMemo(() => columnsOf(s, tab), [s, tab])
-  const rows = useMemo(() => pullsIn(s, pulls, tab), [s, pulls, tab])
+  const rows = useMemo(() => pullsIn(s, pulls, tab, project), [s, pulls, tab, project])
   const { list, sort, by } = useSort(rows, columns, { id: "state", down: false })
 
   return (
@@ -77,16 +81,26 @@ export function PullsPage() {
       <div className="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_19rem]">
         <div className="flex min-w-0 flex-col gap-3">
           <div className="-mx-4 overflow-x-auto border-b px-4 no-scrollbar md:mx-0 md:px-0">
-            <Tabs value={tab} onValueChange={(v) => view.set({ pullTab: v as PullTab })}>
-              <TabsList variant="line" className="h-10! gap-5">
-                {TABS.map(([id, name]) => (
-                  <TabsTrigger key={id} value={id} className="flex-none px-0 after:-bottom-1!">
-                    {name}
-                    <span className="font-normal text-muted-foreground">{pullsIn(s, pulls, id).length}</span>
+            <Tabs value={project} onValueChange={(v) => view.set({ pullProject: String(v) })}>
+              <TabsList variant="line" className="h-10! gap-5" aria-label="Project">
+                {[["", pulls?.open.length ?? 0] as [string, number], ...projects].map(([name, count]) => (
+                  <TabsTrigger key={name} value={name} className="flex-none px-0 after:-bottom-1!">
+                    {name || "All projects"}
+                    <span className="font-normal text-muted-foreground">{count}</span>
                   </TabsTrigger>
                 ))}
               </TabsList>
             </Tabs>
+          </div>
+          <div className="-mx-4 overflow-x-auto px-4 no-scrollbar md:mx-0 md:px-0">
+            <ToggleGroup aria-label="State" spacing={1} value={[tab]} onValueChange={(v) => v[0] && view.set({ pullTab: v[0] as PullTab })}>
+              {TABS.map(([id, name]) => (
+                <ToggleGroupItem key={id} value={id} size="sm" className="shrink-0">
+                  {name}
+                  <span className="font-normal text-muted-foreground">{pullsIn(s, pulls, id, project).length}</span>
+                </ToggleGroupItem>
+              ))}
+            </ToggleGroup>
           </div>
           {!pulls ? (
             <div role="status" aria-label="Asking GitHub" className="flex flex-col gap-3 pt-3">
@@ -145,6 +159,14 @@ function PullRow({ p, s }: { p: Pull; s: HubState }) {
           {p.title}
         </a>
         <span className="block text-sm text-muted-foreground">{pullName(p)}</span>
+        {p.base && (
+          <span className="block font-mono text-xs leading-5 wrap-anywhere">
+            <span className="sr-only">from </span>
+            {p.branch}
+            <ArrowRightIcon aria-label="into" className="mx-1.5 inline size-3.5 text-muted-foreground" />
+            {p.base}
+          </span>
+        )}
         <span className="block pt-1.5 sm:hidden">{badge}</span>
       </TableCell>
       <TableCell className="max-sm:hidden">{badge}</TableCell>

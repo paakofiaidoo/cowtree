@@ -191,7 +191,8 @@ cowtree chat page --open                    # the live page for people: http://1
   and `claim` move new work to In progress, `done` to Needs testing (who tests it: `card <id> --stage testing`), `accept` to Done. The person drags a card (or uses "Move
   to"): the agent gets a message; a drop in Done accepts the work, and taking it out again takes the points back. Work the
   person adds to the Backlog tells nobody; in another column it is an order.
-- **Pull requests and progress.** The pull request page asks GitHub through the `gh` tool of the person, at most once a
+- **Pull requests and progress.** The pull request page has a tab for each project (repositories whose names start with the same
+  word) and shows from which branch into which each one merges. It asks GitHub through the `gh` tool of the person, at most once a
   minute and only while somebody looks. `cowtree chat page --todo <folder>` counts the `- [ ]`, `[~]`, `[t]`, `[!]` and
   `[x]` rows of `<folder>/<product>/TODO.md` and `done.md`; `--tests <folder>` lists test runs with a `progress.json`,
   `summary.md` or `report.md`. For Claude Code the page also tells when an agent is at its usage limit, and until when.
