@@ -123,6 +123,7 @@ cowtree chat listen all                     # plain messages to all end your wai
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
 cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at it on the page and approves or asks for changes
+cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
 

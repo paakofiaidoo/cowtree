@@ -30,6 +30,20 @@ pub fn disapprove(db: &Connection, id: i64, agent: &str, version: i64, note: &st
     Ok(format!("sent #{n} to {agent}"))
 }
 
+/// The person said in a chat what must change: the mock no longer waits for them until its next version.
+pub fn changing(db: &Connection, who: &str, id: i64, note: &str) -> Res<String> {
+    let found = one(db, "select status, version, agent, title from mocks where id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+    let Some((state, version, agent, title)) = found else { return refused(format!("no mock {id}")) };
+    if state != "open" { return refused(format!("mock {id} does not wait for the person: {state}")) }
+    let note = short(&clean(note), 300);
+    if note.trim().is_empty() { return refused("write what changes: cowtree chat mock changing 3 \"bigger buttons\"") }
+    db.execute("update mocks set status='changing' where id=?", [id])?;
+    keep(db, id, version, "changing", &note)?;
+    event(db, who, "mock changing", &format!("mock {id}"))?;
+    if agent != who { tell(db, who, &agent, &format!("Mock {id} \"{title}\" (version {version}) needs changes, the person said so in my chat: {note}. Send the next version with the same file"))?; }
+    Ok(format!("mock {id} shows \"Being changed\" and no longer waits for the person. Send the next version with the same file: cowtree chat mock <file> <title>"))
+}
+
 /// The last answer for each version, newest version first: (version, status, note, at).
 fn answers(db: &Connection, id: i64) -> Res<Vec<(i64, String, String, f64)>> {
     let sql = "select version, status, note, at from mock_answers a where mock=? and id=(select max(id) from mock_answers where mock=a.mock and version=a.version) order by version desc";

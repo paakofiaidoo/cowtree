@@ -55,7 +55,7 @@ export type Task = {
 
 export type NoteKind = "state" | "rule" | "decision" | "learning"
 export type Note = { id: number; kind: NoteKind; topic: string; text: string; author: string; at: number }
-export type MockStatus = "open" | "approved" | "changes" | "disapproved"
+export type MockStatus = "open" | "approved" | "changes" | "changing" | "disapproved"
 export type Mock = { id: number; agent: string; title: string; file: string; token: string; status: MockStatus; version: number; at: number; note?: string; answered?: number; gone?: boolean; past?: { version: number; status: MockStatus; note: string; at: number }[] }
 export type FileLock = { path: string; agent: string; until: number }
 export type Command = { agent: string; term: string; command: string; rc: string; at: number }

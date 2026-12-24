@@ -15,20 +15,25 @@ import type { Mock } from "@/data/types"
 import { view } from "@/state/view"
 import { MockAnswer } from "../chat/need-card"
 
-const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"], disapproved: ["Disapproved", "destructive"] } as const
+const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"], changing: ["Being changed", "secondary"], disapproved: ["Disapproved", "destructive"] } as const
 const FILTERS = [
   ["open", "Waiting"],
+  ["changing", "Being changed"],
   ["approved", "Approved"],
   ["disapproved", "Disapproved"],
 ] as const
 type Filter = (typeof FILTERS)[number][0]
-/** "Changes asked" is an older kind of no: it is listed with the disapproved ones. */
-const group = (m: Mock): Filter => (m.status === "changes" ? "disapproved" : m.status)
-const FIRST: Record<Filter, string> = { open: "Nothing waits for you.", approved: "You approved no mock yet.", disapproved: "You disapproved no mock yet." }
+/** Both wait for the agent, not for the person. */
+const group = (m: Mock): Filter => (m.status === "changes" ? "changing" : m.status)
+const FIRST: Record<Filter, string> = { open: "Nothing waits for you.", changing: "No agent changes a mock now.", approved: "You approved no mock yet.", disapproved: "You disapproved no mock yet." }
 
 function Answered({ mock: m }: { mock: Mock }) {
   if (m.status === "open" || !m.note) return null
-  return <p className="text-sm break-words">Your note: {m.note}</p>
+  return (
+    <p className="text-sm break-words">
+      {m.status === "changing" ? "What changes" : "Your note"}: {m.note}
+    </p>
+  )
 }
 const WIDTHS = [
   ["390", "Phone"],

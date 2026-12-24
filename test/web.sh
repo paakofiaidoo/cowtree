@@ -127,6 +127,12 @@ s=$(get /api/state); [ "$(field "[(m['status'], m['note'], [(p['version'], p['st
 as A mock "$T/mock/index.html" Home screen >/dev/null; out=$(as A mock status 1); has "$out" "mock 1 · version 4 · waiting" "a new version waits again"; has "$out" "note: none" "no note yet"; has "$out" "version 3 · disapproved · the title is too small" "the old version keeps disapproved"
 out=$(post /api/mock '{"id":1,"what":"disapprove"}'); has "$out" "to alice" "disapprove without a note"; has "$(as A inbox)" "mock 1 v4 disapproved" "message without a note"
 no "no mock 9" as A mock status 9; no "by its number" as A mock status x
+# told in a chat: the mock stops waiting for the person until its next version; an answered mock stays as it is
+mkdir -p "$T/told"; echo '<h1>Told</h1>' >"$T/told/index.html"; N=$(as A mock "$T/told/index.html" Told screen | grep -oE '[0-9]+' | head -1)
+no "does not wait for the person: disapproved" as A mock changing 1 bigger; no "the text is empty" as A mock changing "$N"; no "no mock 99" as A mock changing 99 bigger; no "by its number" as A mock changing x bigger
+has "$(as A mock changing "$N" "bigger buttons")" 'shows "Being changed"' changing
+[ "$(field "[(m['status'], m['note']) for m in d['mocks'] if m['id']==$N][0]" <<<"$(get /api/state)")" = "('changing', 'bigger buttons')" ] || fail "changing in the state"
+as A mock "$T/told/index.html" Told screen >/dev/null; has "$(as A mocks)" "mock $N · open · version 2" "open after the change"; has "$(as A mock status "$N")" "version 1 · changing · bigger buttons" "what changed stays"
 # no agent sets either state: not by the CLI, not by MCP, not by HTTP with its key
 as A mock "$T/mock/index.html" Home screen >/dev/null
 KEYA=$(cat "$T/hub/keys/$(python3 -c "import hashlib; print(hashlib.sha256(b'COWTREE_SESSION:A').hexdigest()[:32])")")

@@ -48,6 +48,7 @@ env `COWTREE_<KEY>` overrides files. The branch↔worktree link is also in git: 
 - A screen to draw: make the mock in a folder of its own, then `cowtree chat mock <file> "<title>"`. The person approves or asks for changes on the page; build only after "APPROVED" is in your inbox.
 - No shell? Use the MCP tool, or HTTP with your key (`/api/agent`), or the file box the master made for you (read its `HOW.md`).
 - When `start` says the master is away, write to the stand-in it names.
+- The person tells you in a chat what must change in a mock: run `cowtree chat mock changing <id> "<what>"` at once, then send the next version with the same file, so that no old copy stays.
 - A silent master is pinged 5 times in a minute. Then the most capable session gets the offer: run `cowtree chat takeover`, then `start`, and give the free agents work. You got a PING: run `start` at once.
 - Not Claude Code? Say which model you run on, once: `cowtree chat model <name>`.
 - Write to `master` for the master, whoever has the role.

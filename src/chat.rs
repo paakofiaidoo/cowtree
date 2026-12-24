@@ -555,7 +555,7 @@ fn commands() -> Vec<Cmd> {
         "master: let an agent that can only read and write files talk through out.md and in.md in a folder",
         &[arg("agent"), arg("dir")],
     );
-    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version. mock status <id>: what the person said", &[arg("file"), arg("title").nargs('+')]);
+    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version. mock status <id>: what the person said. mock changing <id> <what>: the person told you in a chat what must change, so it stops waiting for them", &[arg("file"), arg("title").nargs('+')]);
     c("mocks", mocks, "the mocks and what the person said", &[]);
     let todo = arg("--todo").help("folder with <product>/TODO.md files for the Progress page; empty switches it off");
     let tests = arg("--tests").help("folder with the results of test runs");
@@ -1743,6 +1743,13 @@ fn mock(a: &Args) -> Res<()> {
         me(&db, &[])?;
         let Ok(id) = a.words("title").trim().parse::<i64>() else { return refused("name the mock by its number: cowtree chat mock status 3") };
         return out(&crate::mocks::status(&db, id)?);
+    }
+    if a.text("file") == "changing" && !Path::new("changing").is_file() {
+        let words = a.words("title");
+        let (id, note) = words.trim().split_once(' ').unwrap_or((words.trim(), ""));
+        let Ok(id) = id.parse::<i64>() else { return refused("name the mock by its number: cowtree chat mock changing 3 \"bigger buttons\"") };
+        let (db, note) = (connect(false)?, body(note)?);
+        return out(&write(&db, |db| crate::mocks::changing(db, &worker(db)?.name, id, &note))?);
     }
     let path = realpath(a.text("file"));
     let low = path.to_lowercase();
