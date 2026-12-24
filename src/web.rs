@@ -109,7 +109,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -202,6 +202,10 @@ fn serving() -> Res<()> {
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_QUEUE_PAUSE", 15)));
+    });
+    std::thread::spawn(|| loop {
+        if let Err(e) = hub::connect(false).and_then(|db| crate::suite::step(&db)) { println!("tests: {e}") }
+        std::thread::sleep(Duration::from_secs(pause("COWTREE_TEST_PAUSE", 2)));
     });
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| crate::runs::step(&db)) { println!("watch list: {e}") }
@@ -386,7 +390,7 @@ fn state(db: &Connection) -> Res<Value> {
     }
     let total: i64 = db.query_row("select count(*) from messages", [], |r| r.get(0))?;
     let queue = pulls::list(db)?;
-    let mut out = json!({"now": now, "asks": asks, "health": hub::option(db, "health_at")?.parse().unwrap_or(0.0), "idle": hub::idle_hours(db)?,
+    let mut out = json!({"now": now, "version": crate::care::VERSION, "asks": asks, "health": hub::option(db, "health_at")?.parse().unwrap_or(0.0), "idle": hub::idle_hours(db)?,
         "requests": rows(db, "select id, agent, what text, at from approvals where status='open' order by id", [])?,
         "answered": rows(db, "select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30", [])?,
         "work": work, "past": past, "stages": board::STAGES, "switch": switch, "agents": agents, "messages": messages, "total": total,
@@ -725,10 +729,17 @@ impl Client<'_> {
         if let Some(f) = page(path) { return self.page_file(r, f) }
         if path == "/api/me" { return self.json(&json!({"known": known(db, self.token(r))?, "pin": !hub::option(db, "web_pin")?.is_empty()})) }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
+        if let Some(rest) = path.strip_prefix("/shot/") { return self.shot(db, rest) }
         match path {
             "/api/state" => self.json(&state(db)?),
             "/api/pulls" => Ok(self.send(200, board::pulls_json(board::GH_FALLBACK).as_bytes(), JSON, &[])?),
             "/api/progress" => self.json(&board::progress(&hub::option(db, "todo_dir")?, &hub::option(db, "tests_dir")?)),
+            "/api/tests" => self.json(&crate::suite::list(db)?),
+            "/api/test" => {
+                let id = query.strip_prefix("id=").and_then(|i| i.parse().ok()).ok_or(Fail::Bad)?;
+                self.json(&crate::suite::report(db, id)?)
+            }
+            "/api/examples" => self.json(&crate::suite::examples()),
             "/api/search" => {
                 let q = query.split('&').filter_map(|p| p.split_once('=')).find(|p| p.0 == "q" && !p.1.is_empty()).map_or("", |p| p.1);
                 self.json(&search(db, &unquote(&q.replace('+', " ")).chars().take(200).collect::<String>())?)
@@ -751,6 +762,25 @@ impl Client<'_> {
             return Ok(self.send(200, br#"{"ok": true}"#, JSON, &[("Set-Cookie", &cookie)])?);
         }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
+        if r.path == "/api/out" {
+            db.execute("delete from web_sessions where token_hash=?", [hub::digest(self.token(r))])?;
+            let cookie = format!("cowtree_{}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0", self.site.port);
+            return Ok(self.send(200, br#"{"ok": true}"#, JSON, &[("Set-Cookie", &cookie)])?);
+        }
+        if r.path == "/api/test" {
+            // It reads the folders of the projects, so it holds no write to the hub.
+            let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
+            let parts: Vec<String> = d.get("parts").and_then(Value::as_array).into_iter().flatten().map(words).collect();
+            let said = match need("what")?.as_str() {
+                "run" => crate::suite::start(db, "user", &need("project")?, &need("name")?, &parts, &d.get("seen").map(words).unwrap_or_default())?,
+                "stop" => crate::suite::stop(db, "user", whole(d.get("id"))?)?,
+                "repair" => hub::write(db, |db| crate::suite::repair(db, whole(d.get("id")).unwrap_or(0)))?,
+                "ask" => { let p = need("project")?; hub::write(db, |db| crate::suite::ask_file(db, &p))? }
+                "copy" => crate::suite::copy_to(db, &need("example")?, &need("project")?)?,
+                _ => return Err(Fail::Bad),
+            };
+            return self.json(&json!({"ok": true, "said": said}));
+        }
         if r.path == "/api/pull" {
             // It asks GitHub, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
@@ -775,6 +805,15 @@ impl Client<'_> {
         }));
         if bad { return Err(Fail::Bad) }
         self.json(&json!({"ok": true, "said": said?}))
+    }
+
+    fn shot(&mut self, db: &Connection, path: &str) -> Answer<()> {
+        let mut parts = path.splitn(3, '/');
+        let (id, token, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), unquote(parts.next().unwrap_or("")));
+        let Some(dir) = crate::suite::picture(db, id.parse().map_err(|_| Fail::Bad)?, token)? else { return self.fail(404, "not found") };
+        let file = dir.join(&rest).canonicalize().ok().filter(|f| f.starts_with(&dir) && kind(f).starts_with("image/") && !kind(f).contains("svg"));
+        let Some(raw) = file.and_then(|f| std::fs::read(&f).ok().map(|d| (kind(&f), d))) else { return self.fail(404, "not found") };
+        Ok(self.send(200, &raw.1, raw.0, &[])?)
     }
 
     /// A mock is code of an agent: it runs in a sandbox without the cookie of the person, and its token opens only its own folder.
