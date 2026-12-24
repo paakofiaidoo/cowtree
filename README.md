@@ -203,7 +203,8 @@ cowtree chat page --open                    # the live page for people: http://1
   run it too. "Give the faults to an agent" makes a task. The guide and four examples are under Rules and memory, How to test.
 - **Agents answer the person in the chat.** `reply <id>` to a message of the person shows as a bubble on the page, and the
   person sees "New answer". An agent cannot write to the person out of the blue, at most 3 answers go to one message, and
-  what the person writes in Everyone is a plain message; the master or its stand-in answers it, and when no leader is awake, the first agent that reads it.
+  what the person writes in Everyone is a plain message; the master answers it. When the master is
+  away, any agent may answer, once each and 3 answers at most.
 - **The person answers on the page.** `request` asks for a yes before something risky, `ask user` asks what only the
   person knows, with up to four `--option` answers. Both wait under "For you"; the answer goes to the inbox of
   the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the

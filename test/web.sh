@@ -220,9 +220,13 @@ as A limit off >/dev/null; s=$(get /api/state); [ "$(field "any(o['why']=='limit
 last() { sqlite3 "$T/hub/hub.db" "select max(id) from messages where sender='user' and recipient='all'"; }
 post /api/say '{"text":"who is here","to":"all"}' >/dev/null; as K whoami >/dev/null
 no "the master answers" as K reply "$(last)" "me"
-sqlite3 "$T/hub/hub.db" "update agents set seen=seen-5000 where role in ('master','lead')"
-has "$(post /api/say '{"text":"anybody","to":"all"}')" "No agent is awake now" "nobody leads"
-as K reply "$(last)" "kiro is here" >/dev/null; no "the master answers" as A reply "$(last)" "alice too"
+sqlite3 "$T/hub/hub.db" "update agents set seen=seen-5000"
+has "$(post /api/say '{"text":"anybody","to":"all"}')" "No agent is awake now" "nobody awake"
+as K reply "$(last)" "kiro is here" >/dev/null; as A reply "$(last)" "alice too" >/dev/null; no "you answered" as K reply "$(last)" "kiro again"
+no "says the same" as Q9 reply "$(last)" "kiro is here"
+sqlite3 "$T/hub/hub.db" "insert into messages(sender,recipient,text,reply_to,at) select 'x','user','third',$(last),1"
+no "3 agents answered" as Q9 reply "$(last)" "me too"
+has "$(post /api/say '{"text":"still there","to":"all"}')" "agents are awake and may answer" "how many are awake"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
