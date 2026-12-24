@@ -11,7 +11,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
-      - run: |
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: cd ui && npm ci && npm run build
+      - env:
+          COWTREE_UI: 1
+        run: |
           mkdir dist
           for pair in aarch64:arm64 x86_64:x86_64; do
             cargo build --release --locked --target "${pair%:*}-apple-darwin"

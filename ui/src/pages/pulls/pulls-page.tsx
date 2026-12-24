@@ -163,7 +163,7 @@ function PullRow({ p, s }: { p: Pull; s: HubState }) {
 }
 
 function Actions({ p, ready, inQueue }: { p: Pull; ready: boolean; inQueue: boolean }) {
-  const canQueue = !inQueue && p.state !== "draft" && p.state !== "conflict"
+  const canQueue = !inQueue && p.state !== "draft" && p.state !== "conflict" && p.state !== "bad"
   return (
     <div className="flex items-center justify-end gap-1">
       {!inQueue && ready && (

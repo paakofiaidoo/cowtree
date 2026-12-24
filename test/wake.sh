@@ -132,7 +132,16 @@ for p in $(started); do kill "$p" 2>/dev/null || true; done
 # limits: 6 starts an hour for all, 4 a day for one
 again() { sql "update wake set last=last-700, tries=0, result='' where agent='wc'" >/dev/null; silent wc; }
 act wd off >/dev/null; act we off >/dev/null
-fill() { local i; sql "delete from events where action='wake: started'" >/dev/null; for i in $(seq "$2"); do sql "insert into events(actor,action,target,at) values('system','wake: started','$1',unixepoch()-$3)" >/dev/null; done; }
+# one transaction: with a moment without starts the waker would rightly begin
+fill() { python3 - "$T/hub/hub.db" "$@" <<'P'
+import sqlite3, sys, time
+d = sqlite3.connect(sys.argv[1], timeout=20, isolation_level=None)
+d.execute("begin immediate")
+d.execute("delete from events where action='wake: started'")
+d.executemany("insert into events(actor,action,target,at) values('system','wake: started',?,?)", [(sys.argv[2], time.time() - float(sys.argv[4]))] * int(sys.argv[3]))
+d.execute("commit")
+P
+}
 fill other 6 60; rm -f "$T/claude.calls"; again
 never '[ "$(calls)" != 0 ]' "a seventh start in one hour"
 fill wc 4 7200; again

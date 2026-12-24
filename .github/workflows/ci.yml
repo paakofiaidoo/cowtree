@@ -20,6 +20,9 @@ jobs:
       - run: bash -n bin/cowtree install.sh
       - run: rustup component add clippy
       - run: cargo clippy --release --locked -- -D warnings
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: COWTREE_AGENTS=0 ./install.sh
       - run: ./test/smoke.sh
       - run: ./test/mcp.sh
@@ -33,8 +36,3 @@ jobs:
       - run: ./test/term.sh
       - run: jq -e . .claude-plugin/plugin.json .claude-plugin/marketplace.json >/dev/null
       - run: ~/bin/cowtree version && ~/bin/cowtree agent-install codex && grep -q cowtree ~/.codex/AGENTS.md
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      # the new page, which is not in the program unless COWTREE_UI=1
-      - run: cd ui && npm ci && npm run build && cd .. && COWTREE_UI=1 cargo build --release --locked

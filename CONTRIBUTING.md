@@ -8,8 +8,8 @@ Issues and pull requests are welcome.
   Keep `bin/cowtree` bash 3.2 compatible. The rest is
   Rust in `src/`: build with `./install.sh`, keep `cargo clippy -- -D warnings` clean, add no dependency without need. New commands and config keys need
   a row in `README.md`.
-- **The new page** (`ui/`, React, off by default): `cd ui && npm ci && npm run build`, then `COWTREE_UI=1 ./install.sh`.
-  Without `COWTREE_UI=1` the program serves `lib/web.html`.
+- **The page** (`ui/`, React): `./install.sh` builds it with npm and puts it into the program. `COWTREE_UI=0 ./install.sh`
+  serves the old page, `lib/web.html`. A program built by hand holds the page only when `ui/dist` is there.
 - **Scope**: cowtree is a thin layer over `git worktree` and `clonefile`. `cowtree chat` adds messages
   between agents in one SQLite file. Features that need a daemon, a virtual filesystem or a server belong in another project.
 - **Linux / other filesystems**: the fallback is a plain copy today. A reflink (`cp --reflink`, btrfs/XFS) or
