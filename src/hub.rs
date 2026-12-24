@@ -728,10 +728,17 @@ pub fn answer_person(db: &Connection, who: &Agent, m: &Msg, text: &str) -> Res<i
         return refused("reply to a message of the person, not to your own");
     }
     if m.recipient == "all" && !leading(db, who)? {
-        let taken = exists(db, "select 1 from messages where recipient='user' and reply_to=?", [m.id])?;
-        if taken || leader_awake(db)?.is_some() {
+        if master_awake(db)?.is_some() {
             return refused("the master answers what the person wrote to all");
         }
+        let given = rows(db, "select sender, id, text from messages where recipient='user' and reply_to=?", [m.id], |r| Ok((r.get::<_, String>(0)?, (r.get(1)?, r.get(2)?))))?;
+        if given.iter().any(|g| g.0 == who.name) {
+            return refused(format!("you answered #{} already", m.id));
+        }
+        if given.len() >= ANSWERS {
+            return refused(format!("{ANSWERS} agents answered #{} already, that is enough", m.id));
+        }
+        not_again(&given.into_iter().map(|g| g.1).collect::<Vec<_>>(), text, false)?;
     }
     let given = rows(db, "select id, text from messages where sender=? and recipient='user' and reply_to=?", params![who.name, m.id], id_text)?;
     not_again(&given, text, false)?;
@@ -745,18 +752,21 @@ fn find_name(db: &Connection, name: &str) -> Res<String> {
     let alias: String = db.query_row("select alias from agents where name=?", [name], |r| r.get(0))?;
     Ok(if alias.is_empty() { name.into() } else { alias })
 }
-/// Who answers for all now: the master, else the stand-in. None: nobody leads, so the first agent that reads may answer.
-fn leader_awake(db: &Connection) -> Res<Option<String>> {
-    let here = one(db, "select name from agents where role='master' and status='active' and seen>?", [now() - AWAY], |r| r.get(0))?;
-    Ok(if here.is_some() { here } else { standin(db)? })
+fn master_awake(db: &Connection) -> Res<Option<String>> {
+    one(db, "select name from agents where role='master' and status='active' and seen>?", [now() - AWAY], |r| r.get(0))
 }
 
 pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
     if to == "all" {
         tell(db, "user", "all", text)?;
-        return Ok(match leader_awake(db)? {
-            Some(name) => format!("Sent to everyone. {} answers.", find_name(db, &name)?),
-            None => "Sent to everyone. No agent is awake now: the first one that starts again answers.".into(),
+        if let Some(name) = master_awake(db)? {
+            return Ok(format!("Sent to everyone. {} answers.", find_name(db, &name)?));
+        }
+        let awake: i64 = db.query_row("select count(*) from agents where status='active' and seen>?", [now() - AWAY], |r| r.get(0))?;
+        return Ok(match awake {
+            0 => "Sent to everyone. No agent is awake now: they answer when they start again.".into(),
+            1 => "Sent to everyone. 1 agent is awake and may answer.".into(),
+            n => format!("Sent to everyone. {n} agents are awake and may answer."),
         });
     }
     let to = known(db, to)?.name;
