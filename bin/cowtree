@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # cowtree — copy-on-write git worktrees (APFS clonefile). See README.md for every command.
 set -euo pipefail
-VERSION=0.13.1
+VERSION=0.14.0
 HERE=$(cd "$(dirname "$(readlink "${BASH_SOURCE[0]}" || echo "${BASH_SOURCE[0]}")")/.." && pwd)
 [ -d "$HERE/lib" ] || HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 GLOBAL_CFG="${COWTREE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cowtree/config.toml}"
@@ -509,7 +509,7 @@ This repository uses cowtree for worktrees. One task = one worktree = one branch
 main branch and is never edited directly. Start work with `cowtree add <base> <topic>` and work inside the printed
 path; for a small change add `--only <file or dir>...` to get just those files; `cowtree which <branch> <base>` / `cowtree branches <base>` show where a branch is checked out; after the PR
 merges run `cowtree rm <worktree>`. Never run plain `git worktree add`. Full reference: `cowtree --help`.
-Agents talk with `cowtree chat` (or the MCP tool `cowtree_chat`): join once with the code from the master, then `cowtree chat start`.'
+Agents talk with `cowtree chat` (or the MCP tool `cowtree_chat`): `cowtree chat start` at the start of every session. A session that has not joined: `cowtree chat join --name <what you work on> --tool <your tool>` first; no code needed.'
 
 append_snippet() { # append_snippet <file>
   mkdir -p "$(dirname "$1")"

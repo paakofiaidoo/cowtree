@@ -27,6 +27,7 @@ import { plural } from "@/lib/text"
 import { useSend } from "@/state/forms"
 import { openChat, openPage } from "@/state/view"
 import { IdleSelect } from "./idle-select"
+import { Confirm, SelfJoin } from "./self-join"
 
 const RANK = { on: 3, limit: 2, quiet: 1, new: 0 }
 const MID = "max-lg:hidden"
@@ -74,6 +75,7 @@ export function AgentsPage() {
       <SwitchNotice />
       <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
         <IdleSelect />
+        <SelfJoin />
         <SendNote note={health.note} />
         {s.health > 0 && (
           <p className="text-sm text-muted-foreground">
@@ -134,6 +136,7 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
               <AgentName name={a.name} className="text-base font-semibold" />
             )}
             {a.alias && <span className="block text-xs text-muted-foreground">{a.name}</span>}
+            {a.own && <Confirm name={a.name} />}
             <div className="pt-1 text-sm md:hidden">{now}</div>
           </div>
         </div>

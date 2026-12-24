@@ -10,6 +10,8 @@ export type Agent = {
   status: "active" | "invited"
   seen: number | null
   grants: string
+  /** Joined without a code and not confirmed yet. */
+  own?: string
   limit: number | null
   active: boolean
   points: number
@@ -64,6 +66,7 @@ export type HubState = {
   tokens?: Record<string, number>
   wakes?: Wake[]
   wake_stopped?: boolean
+  self_join_off?: boolean
   now: number
   asks: Ask[]
   health: number
@@ -112,6 +115,8 @@ export type Actions = {
   alias: { name: string; alias: string }
   pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue"; head: string }
   idle: { hours: number }
+  selfjoin: { on: boolean }
+  confirm: { name: string }
   move: { id: number; stage: Stage; before: number | null }
   add: { text: string; stage: Stage; product: string }
   health: Record<string, never>
