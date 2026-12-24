@@ -59,7 +59,7 @@ export function WakeDialog({ agent, open, onClose }: { agent: Agent; open: boole
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>Wake {name}</DialogTitle>
-          <DialogDescription>A silent agent with open work or unread messages is woken by this command. It never skips the permission questions of the tool.</DialogDescription>
+          <DialogDescription>Off until you switch it on. Then a silent agent with open work or unread messages is woken by this command, at most 2 at a time. An agent whose session may be open is not started; you get a note. The usual command adds no flag that skips permission questions; a command that somebody typed runs as written.</DialogDescription>
         </DialogHeader>
         <pre tabIndex={0} className="rounded-lg bg-muted p-3 font-mono text-sm wrap-anywhere whitespace-pre-wrap">
           {shown || "Reading..."}
@@ -74,7 +74,7 @@ export function WakeDialog({ agent, open, onClose }: { agent: Agent; open: boole
         )}
         {wake && (
           <p className="text-sm text-muted-foreground">
-            {wake.off ? "Never woken by itself" : wake.result}
+            {wake.on ? wake.result || "Wakes by itself" : ["Not woken by itself", wake.result].filter(Boolean).join(". ")}
             {wake.tries > 0 && `, try ${wake.tries} of 3`} {wake.last > 0 && <Ago at={wake.last} />}
           </p>
         )}
@@ -85,8 +85,8 @@ export function WakeDialog({ agent, open, onClose }: { agent: Agent; open: boole
           <Button variant="outline" disabled={sending} onClick={() => void copy()}>
             Copy wake text
           </Button>
-          <Button variant="outline" disabled={sending} onClick={() => void run(wake?.off ? "on" : "off", "Saved.")}>
-            {wake?.off ? "Wake it again by itself" : "Never wake it by itself"}
+          <Button variant="outline" disabled={sending} onClick={() => void run(wake?.on ? "off" : "on", "Saved.")}>
+            {wake?.on ? "Stop waking it by itself" : "Wake it by itself"}
           </Button>
           {wake && !wake.allowed && (
             <Button variant="outline" disabled={sending} onClick={() => void run("allow", "Allowed.", wake.command)}>

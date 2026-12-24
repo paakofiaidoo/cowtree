@@ -62,6 +62,10 @@ export function AgentsPage() {
           <HeartPulseIcon data-icon="inline-start" />
           Health check
         </Button>
+        <Button variant="outline" disabled={health.sending} onClick={() => void health.send(() => act("wake", { name: "", what: s.wake_stopped ? "go" : "stop" }), "Saved.")}>
+          <AlarmClockIcon data-icon="inline-start" />
+          {s.wake_stopped ? "Allow waking again" : "Stop all waking"}
+        </Button>
         <Button onClick={() => openPage("add")}>
           <UserRoundPlusIcon data-icon="inline-start" />
           Add an agent

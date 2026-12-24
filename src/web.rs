@@ -392,6 +392,7 @@ fn state(db: &Connection) -> Res<Value> {
     if !queue.is_empty() { out["queue"] = queue.into() }
     let wakes = wake::list(db)?;
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
+    if wake::stopped(db)? { out["wake_stopped"] = true.into() }
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let tokens = usage::today(&sessions);
@@ -746,7 +747,8 @@ impl Client<'_> {
         if r.path == "/api/wake" {
             // It starts a program, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
-            let said = wake::act(db, "user", &need("name")?, &need("what")?, &d.get("command").map(words).unwrap_or_default())?;
+            // "stop" and "go" are for all agents and carry no name.
+            let said = wake::act(db, "user", &d.get("name").map(words).unwrap_or_default(), &need("what")?, &d.get("command").map(words).unwrap_or_default())?;
             return self.json(&json!({"ok": true, "said": said}));
         }
         // The transaction must roll back for a bad request too, so that travels beside the error of the hub.

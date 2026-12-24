@@ -549,8 +549,8 @@ fn commands() -> Vec<Cmd> {
     c(
         "wake-cmd",
         wake_cmd,
-        "master: the command that wakes a silent agent; without a line it shows the command",
-        &[arg("name"), arg("line").nargs('?'), flag("--off", "never wake this agent"), flag("--on", "wake it again"), flag("--reset", "back to the usual command")],
+        "master: the command that wakes a silent agent; without a line it shows the command. The person switches waking on, on the page",
+        &[arg("name"), arg("line").nargs('?'), flag("--reset", "back to the usual command")],
     );
     c("agents", agents, "who is in the hub", &[]);
     c("whoami", whoami, "name and role of this session", &[]);
@@ -684,9 +684,7 @@ fn wake_cmd(a: &Args) -> Res<()> {
     let who = write(&db, |db| me(db, &["master"]))?;
     let line = a.text("line");
     let what = match () {
-        () if a.flag("--off") => "off",
-        () if a.flag("--on") => "on",
-        () if a.flag("--reset") => "reset",
+        () if a.flag("reset") => "reset",
         () if !line.is_empty() => "set",
         () => "show",
     };

@@ -150,13 +150,17 @@ cowtree chat page --open                    # the live page for people: http://1
 - **Points for good work, not for claims.** Only a master or lead who is not the author can accept, and must say what was
   checked: +3 when it is right the first time, +1 after it was sent back, +2 (`credit`) for an honest report or for help.
   `back --false-proof` costs 5 and takes back what the task earned.
-- **Silent agents are woken.** While the page runs, an agent that is silent for 5 minutes and has an open task or an
-  unread message gets its wake command, at most one agent a minute, again after 10 minutes, 3 times. Then its open
-  work is free and the master is told. For a Claude Code session the command is `claude -p --resume <session>` in the
-  folder of the session; a tool without a command line gets a desktop note to you. No command skips the permission
-  questions of a tool, and such a flag is refused. Set your own with `cowtree chat wake-cmd <agent> "..."` or on the
-  Agents page; one that the master sets runs only after you allow it on the page. `wake-cmd <agent> --off` (or `--on`,
-  `--reset`) for one agent; `COWTREE_WAKE=0` in the environment of `cowtree chat page` switches the waker off.
+- **Silent agents can be woken.** Off until you switch it on for an agent on the Agents page, where the command is
+  shown; "Stop all waking" there stops every agent. While the page runs, a switched-on agent that is silent for 5
+  minutes with an open task or an unread message gets its wake command. For a Claude Code session that is
+  `claude -p --resume <session>` in the folder of the session. It is started only when Claude Code's list of open
+  sessions (`<settings folder>/sessions/`) shows that the session is closed. When it is open, or that cannot be told
+  (every other tool), nothing is started and you get a desktop note. Limits: 2 wakes run at one time, 6 starts an hour
+  for all agents, 4 a day for one, 10 minutes between tries; after 3 starts with no sign of life its open work is free
+  and the master is told. The usual command adds no flag that skips permission questions. A command of your own
+  (`cowtree chat wake-cmd <agent> "..."` or the Agents page) runs as written: the known flags of that kind are refused,
+  but no list is complete, so read it. One that the master sets runs only after you allow it, and what you set only
+  you change. `COWTREE_WAKE=0` in the environment of `cowtree chat page` also switches waking off.
   `cowtree chat start` and the join text end with the loop that keeps an agent awake.
 - **A live page for people.** `cowtree chat page` starts a small web server on `127.0.0.1:8377` (`--port` to change,
   `--stop` to end). The page follows the hub by itself, no reload: what waits for the person, the work of each agent, who
