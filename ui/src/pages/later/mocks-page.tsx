@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
+import { MockDecide } from "@/components/mock-decide"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
 import { Page, PageHead } from "@/components/page-head"
 import { Ago } from "@/components/time"
@@ -14,7 +15,21 @@ import type { Mock } from "@/data/types"
 import { view } from "@/state/view"
 import { MockAnswer } from "../chat/need-card"
 
-const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"] } as const
+const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"], disapproved: ["Disapproved", "destructive"] } as const
+const FILTERS = [
+  ["open", "Waiting"],
+  ["approved", "Approved"],
+  ["disapproved", "Disapproved"],
+] as const
+type Filter = (typeof FILTERS)[number][0]
+/** "Changes asked" is an older kind of no: it is listed with the disapproved ones. */
+const group = (m: Mock): Filter => (m.status === "changes" ? "disapproved" : m.status)
+const FIRST: Record<Filter, string> = { open: "Nothing waits for you.", approved: "You approved no mock yet.", disapproved: "You disapproved no mock yet." }
+
+function Answered({ mock: m }: { mock: Mock }) {
+  if (m.status === "open" || !m.note) return null
+  return <p className="text-sm break-words">Your note: {m.note}</p>
+}
 const WIDTHS = [
   ["390", "Phone"],
   ["768", "Tablet"],
@@ -25,6 +40,10 @@ export function MocksPage() {
   const s = useHub((x) => x)
   const open = view.use((v) => v.mock)
   const mock = s.mocks.find((m) => m.id === open)
+  const [picked, setFilter] = useState<Filter | null>(null)
+  const count = (f: Filter) => s.mocks.filter((m) => group(m) === f).length
+  const filter = picked ?? (count("open") || !s.mocks.length ? "open" : "approved")
+  const shown = s.mocks.filter((m) => group(m) === filter)
   if (mock) return <Big mock={mock} />
   return (
     <Page>
@@ -37,8 +56,18 @@ export function MocksPage() {
           </EmptyHeader>
         </Empty>
       )}
+      {s.mocks.length > 0 && (
+        <ToggleGroup variant="outline" value={[filter]} onValueChange={(v) => v[0] && setFilter(v[0] as Filter)} aria-label="Which mocks to show">
+          {FILTERS.map(([f, name]) => (
+            <ToggleGroupItem key={f} value={f}>
+              {name} {count(f)}
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      )}
+      {s.mocks.length > 0 && shown.length === 0 && <p className="text-sm text-muted-foreground">{FIRST[filter]}</p>}
       <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {s.mocks.map((m) => (
+        {shown.map((m) => (
           <li key={m.id} data-id={m.id}>
             <Card className="h-full gap-3 pt-3">
               <CardContent className="flex flex-col gap-2 px-3">
@@ -50,6 +79,8 @@ export function MocksPage() {
                   From {nameOf(s, m.agent)}, version {m.version}, <Ago at={m.at} />
                 </p>
                 <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
+                <Answered mock={m} />
+                {m.status === "open" && <MockDecide mock={m} />}
               </CardContent>
             </Card>
           </li>
@@ -99,7 +130,21 @@ function Big({ mock: m }: { mock: Mock }) {
           From {nameOf(s, m.agent)}, version {m.version}.
         </p>
         <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
+        <Answered mock={m} />
         <MockAnswer key={m.id} need={{ key: "mock" + m.id, kind: "mock", id: m.id, agent: m.agent, mock: m } as Parameters<typeof MockAnswer>[0]["need"]} />
+        {m.past && (
+          <section className="flex flex-col gap-1 border-t pt-3 text-sm">
+            <h3 className="font-bold">Older versions</h3>
+            <ul className="flex flex-col gap-1">
+              {m.past.map((p) => (
+                <li key={p.version} className="break-words text-muted-foreground">
+                  Version {p.version}: {STATUS[p.status][0]}
+                  {p.note ? `. ${p.note}` : ""}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
       </aside>
     </div>
   )

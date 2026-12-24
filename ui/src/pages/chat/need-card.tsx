@@ -1,5 +1,6 @@
 import { memo, type ReactNode } from "react"
 import { AgentName, Face } from "@/components/face"
+import { DisapproveButton } from "@/components/mock-decide"
 import { MockPreview } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
 import { RichText } from "@/components/rich-text"
@@ -128,6 +129,7 @@ export function MockAnswer({ need }: { need: Need }) {
         <Button disabled={sending} onClick={() => say("approve", `Approved. ${who} was told.`)}>
           Approve
         </Button>
+        {need.kind === "mock" && <DisapproveButton mock={need.mock} />}
         <Button variant="outline" disabled={sending} onClick={() => written("Write what must change first.") && say("changes", `Sent. ${who} was told what to change.`)}>
           Ask for changes
         </Button>
