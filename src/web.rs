@@ -396,6 +396,8 @@ fn state(db: &Connection) -> Res<Value> {
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
     if !hub::self_join(db)? { out["self_join_off"] = true.into() }
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
+    let ownerless = crate::care::ownerless(db)?;
+    if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let tokens = usage::today(&sessions);

@@ -414,6 +414,15 @@ fn usage(prog: &str, specs: &[Arg]) -> String {
     lines.join("\n") + "\n"
 }
 
+const MOST_USED: [(&str, &str); 6] = [
+    ("send <agent> \"...\"", "write to one agent"),
+    ("ask <agent> \"...\"", "a question that stays open; ask user: to the person"),
+    ("inbox --wait 3600", "new messages; waits until one comes"),
+    ("progress <id> \"...\"", "what is done and what is next on your task"),
+    ("done <id> \"...\"", "your task is done, with proof"),
+    ("mock <file> <title>", "show a screen to the person before you build it"),
+];
+
 fn help(prog: &str, about: &str, specs: &[Arg], commands: &[Cmd]) -> String {
     let widest = specs.iter().map(|a| a.header().len() + 2).chain(commands.iter().map(|c| c.name.len() + 4)).max().unwrap_or(0);
     let column = (widest + 2).min(24);
@@ -429,6 +438,10 @@ fn help(prog: &str, about: &str, specs: &[Arg], commands: &[Cmd]) -> String {
         o + "\n"
     };
     let mut o = format!("{}\n{}\n", usage(prog, specs), wrap(about, width()).join("\n"));
+    if !commands.is_empty() {
+        o += "\nmost used:\n";
+        for (head, text) in MOST_USED { o += &row(2, head, text) }
+    }
     if specs.iter().any(|a| !a.is_option()) {
         o += "\npositional arguments:\n";
         o.extend(specs.iter().filter(|a| !a.is_option()).map(|a| row(2, &a.header(), a.help)));
@@ -463,11 +476,12 @@ fn commands() -> Vec<Cmd> {
     c("role", role, "master: make an agent a lead, or an agent again", &[NAME, arg("role").choices(ROLES)]);
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
-    c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again")]);
+    c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again, and the state of every topic")]);
     c("send", |a| send(a, false), "send a message to one agent, or (master) to all", &[arg("to"), TEXT, AGAIN]);
     let answer = Arg { many: true, ..arg("--option").metavar("ANSWER").help("to the user only: a short answer to pick, up to 4") };
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
-    c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT]);
+    c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
+    c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
     c("close", close, "close your own question", &[ID]);
     let wait = Arg { kind: Kind::Float, ..arg("--wait").metavar("SECONDS").help("wait for a message") };
     c("inbox", inbox, "show new messages once", &[wait, flag("--peek", "do not mark as read"), LIMIT]);
@@ -671,7 +685,8 @@ fn alias(a: &Args) -> Res<()> {
     let who = write(&db, |db| {
         let who = me(db, &[])?;
         if exists(db, "select 1 from agents where name<>?1 and (lower(alias)=lower(?2) or name=lower(?2))", [&who.name, name])? {
-            return refused(format!("{name} is taken. Pick another first name"));
+            let free = crate::care::free_names(db)?;
+            return refused(format!("{name} is taken. Pick another first name{}", if free.is_empty() { String::new() } else { format!(". Free now: {}", free.join(", ")) }));
         }
         db.execute("update agents set alias=? where name=?", [name, &who.name])?;
         event(db, &who.name, &format!("alias {name}"), &who.name)?;
@@ -975,6 +990,14 @@ fn send(a: &Args, ask: bool) -> Res<()> {
     }
 }
 
+/// Seconds in which the same answer to the same agent is a repeat.
+const REPEAT: f64 = 120.0;
+
+fn limit(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    out(&write(&db, |db| crate::care::set_limit(db, &me(db, &[])?.name, &a.words("text")))?)
+}
+
 fn reply(a: &Args) -> Res<()> {
     let text = body(&a.words("text"))?;
     let (db, id) = (connect(false)?, a.id());
@@ -991,6 +1014,8 @@ fn reply(a: &Args) -> Res<()> {
             if agent(db, &to)?.is_none_or(|t| t.status == "removed") {
                 return refused(format!("{to} was removed"));
             }
+            let sent = "select id, text from messages where sender=? and recipient=? and at>? order by id desc limit 30";
+            not_again(&rows(db, sent, params![who.name, to, now() - REPEAT], id_text)?, &text, a.flag("again"))?;
             post(db, &who.name, &to, &text, false, Some(id), &[])?
         };
         let done = m.ask && !m.closed && (who.name == m.recipient || who.role == "master") && who.name != m.sender;
@@ -1299,6 +1324,10 @@ fn start(a: &Args) -> Res<()> {
         let (name, lead, is_master) = (&who.name, who.role != "agent", who.role == "master");
         let list = |lines: Vec<String>| lines.join("\n");
         let mut o = vec![format!("{name}{}{} ({})", if who.alias.is_empty() { "" } else { ", " }, who.alias, who.role)];
+        if let Some(old) = crate::care::old_program(db)? { o.push(old) }
+        if let Some(until) = crate::care::limit(db, name)? {
+            o.push(format!("YOU SAID: LIMIT REACHED, {until}\n  Your open work shows as \"needs an owner\". Back again? cowtree chat limit off"));
+        }
         if who.alias.is_empty() {
             o.push("YOU HAVE NO FIRST NAME YET\n  Pick one that a person can say and that nobody has: cowtree chat alias <Name>".into());
         }
@@ -1309,8 +1338,11 @@ fn start(a: &Args) -> Res<()> {
             o.push(format!("RULES AND DECISIONS{}: follow them\n{}", if a.flag("all") { "" } else { " NEW TO YOU" }, all.join("\n\n")));
         }
         let state = rows(db, "select * from notes where kind='state' and replaced_by is null order by topic", [], Note::from_row)?;
-        if !state.is_empty() {
+        if !state.is_empty() && a.flag("all") {
             o.push(format!("STATE\n{}", list(state.iter().map(|n| format!("  {}: {} ({}, {})", n.topic, short(&n.text, 140), n.author, when(Some(n.at)))).collect())));
+        } else if !state.is_empty() {
+            let topics: Vec<_> = state.iter().map(|n| n.topic.as_str()).collect();
+            o.push(format!("STATE: {} topics ({})\n  Read one: cowtree chat memory state --topic <topic>; all: cowtree chat start --all", topics.len(), short(&topics.join(", "), 160)));
         }
         let work = rows(db, "select * from tasks where status<>'accepted' and (agent=?1 or agent='' or ?2) order by agent<>?1, id", params![name, lead], Task::from_row)?;
         let has_work = work.iter().any(|t| t.agent == *name);

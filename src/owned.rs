@@ -42,6 +42,10 @@ struct Sum {
     base: PathBuf,
     shown: u64,
     own: u64,
+    files: u64,
+    /// A list must answer fast: COWTREE_OWNED_SECONDS stops the count, and the answer is "? ?".
+    end: Option<std::time::Instant>,
+    late: bool,
 }
 
 impl Sum {
@@ -49,6 +53,10 @@ impl Sum {
         let Ok(st) = fs::symlink_metadata(path) else { return };
         if !st.is_file() {
             return;
+        }
+        self.files += 1;
+        if self.files % 256 == 0 && self.end.is_some_and(|e| std::time::Instant::now() > e) {
+            self.late = true;
         }
         self.shown += st.blocks() * 512;
         self.own += private(path).unwrap_or_else(|| {
@@ -63,6 +71,7 @@ impl Sum {
     fn walk(&mut self, dir: &Path) {
         let Ok(entries) = fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
+            if self.late { return }
             let path = entry.path();
             match entry.file_type() {
                 Ok(t) if t.is_dir() => {
@@ -81,7 +90,9 @@ pub fn main(args: Vec<String>) -> i32 {
         eprintln!("usage: owned <worktree> <base> [<relpath>...]");
         return 2;
     };
-    let mut sum = Sum { wt: wt.into(), base: base.into(), shown: 0, own: 0 };
+    let limit = std::env::var("COWTREE_OWNED_SECONDS").ok().and_then(|s| s.parse::<f64>().ok()).filter(|s| *s > 0.0);
+    let end = limit.map(|s| std::time::Instant::now() + std::time::Duration::from_secs_f64(s));
+    let mut sum = Sum { wt: wt.into(), base: base.into(), shown: 0, own: 0, files: 0, end, late: false };
     let roots: Vec<PathBuf> = if rels.is_empty() { vec![wt.into()] } else { rels.iter().map(|r| Path::new(wt).join(r)).collect() };
     for root in roots {
         if root.is_dir() && !root.is_symlink() {
@@ -89,6 +100,10 @@ pub fn main(args: Vec<String>) -> i32 {
         } else {
             sum.add(&root);
         }
+    }
+    if sum.late {
+        println!("? ?");
+        return 0;
     }
     println!("{} {}", sum.shown, sum.own);
     0

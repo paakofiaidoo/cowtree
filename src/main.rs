@@ -1,4 +1,5 @@
 mod board;
+mod care;
 mod chat;
 mod dedupe;
 mod hub;

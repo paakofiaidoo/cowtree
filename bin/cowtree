@@ -8,6 +8,7 @@ GLOBAL_CFG="${COWTREE_CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/cowtree/config.t
 PROJECT_CFG=cowtree.toml
 WT_CFG=.cowtree.toml
 CORE="$HERE/bin/cowtree-core"
+LS_SECONDS=${COWTREE_LS_SECONDS:-4}
 
 usage() {
   cat <<USAGE
@@ -49,8 +50,11 @@ expand() { local v=$1; v=${v/#\~/$HOME}; echo "$v"; }
 need_core() {
   [ -x "$CORE" ] || die "cowtree-core is not built: run $HERE/install.sh"
   local f
+  # said once a day, and at every "chat start"
+  local said="${XDG_STATE_HOME:-$HOME/.local/state}/cowtree/older-$(date +%Y%m%d)"
+  [ "${NEED_SAY:-}" = 1 ] || [ ! -e "$said" ] || return 0
   for f in "$HERE"/src/*.rs "$HERE"/Cargo.toml "$HERE"/Cargo.lock "$HERE"/build.rs "$HERE"/lib/web.html "$HERE"/lib/drag.js; do
-    [ "$f" -nt "$CORE" ] && { echo "cowtree: cowtree-core is older than its sources: run $HERE/install.sh" >&2; break; }
+    [ "$f" -nt "$CORE" ] && { echo "cowtree: cowtree-core is older than its sources: run $HERE/install.sh" >&2; mkdir -p "${said%/*}" 2>/dev/null && rm -f "${said%-*}"-* 2>/dev/null; : > "$said" 2>/dev/null; break; }
   done
   return 0
 }
@@ -236,6 +240,7 @@ created = "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 TOML
   git -C "$dest" update-index -q --refresh || true
   link_set "$base" "$branch" "$dest"
+  [ "$mode" != light ] || echo "cowtree: light folder, it holds only: ${only[*]}. For a file outside these, git add will refuse; first run: cowtree widen $dest <path>..." >&2
   echo "$dest"
 }
 
@@ -290,16 +295,27 @@ all_worktrees() { # every cowtree worktree under wt_root (by .cowtree.toml) plus
   fi
 }
 
-cmd_ls() {
-  local base=${1:-.}
+cmd_ls() { # sizes are counted for LS_SECONDS in all, so a base with many big worktrees still answers; --size counts them all
+  local full="" base="" a
+  for a in "$@"; do if [ "$a" = --size ]; then full=1; else base=$a; fi; done
+  base=${base:-.}
   [ "$base" = --all ] || { base=$(cd "$base" && pwd -P); echo "$base  (base)"; }
-  all_worktrees "$base" | while read -r wt; do
+  local began=$SECONDS skipped=0
+  while read -r wt; do
     [ -d "$wt" ] || continue
-    local main shown owned
+    local main shown="?" owned="?" left
     main=$(wt_base "$wt")
-    read -r shown owned < <(core owned "$wt" "$main")
-    printf "%s  [%s]  real %s  shown %s  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$(human "$owned")" "$(human "$shown")" "$main"
-  done
+    left=$(( LS_SECONDS - (SECONDS - began) ))
+    if [ -n "$full" ]; then read -r shown owned < <(core owned "$wt" "$main")
+    elif [ "$left" -gt 0 ]; then read -r shown owned < <(COWTREE_OWNED_SECONDS=$left core owned "$wt" "$main"); fi
+    if [ "$owned" = "?" ]; then
+      skipped=$((skipped + 1))
+      printf "%s  [%s]  real ?  shown ?  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$main"
+    else
+      printf "%s  [%s]  real %s  shown %s  base %s\n" "$wt" "$(git -C "$wt" branch --show-current)" "$(human "$owned")" "$(human "$shown")" "$main"
+    fi
+  done < <(all_worktrees "$base")
+  [ "$skipped" -eq 0 ] || echo "cowtree: $skipped sizes not counted, to answer fast. Count them all: cowtree ls ${base} --size" >&2
 }
 
 cmd_status() {
@@ -562,7 +578,7 @@ cmd_agent_install() {
 
 case ${1:-} in
   agent-install) shift; cmd_agent_install "$@" ;;
-  chat|term|mcp) need_core; exec "$CORE" "$@" ;;
+  chat|term|mcp) [ "${1:-} ${2:-}" != "chat start" ] || NEED_SAY=1; need_core; exec "$CORE" "$@" ;;
   add) shift; cmd_add "$@" ;;
   rm) shift; cmd_rm "$@" ;;
   adopt) shift; cmd_adopt "$@" ;;
