@@ -71,3 +71,17 @@ pub fn ownerless(db: &Connection) -> Res<Vec<Value>> {
 }
 /// Seconds without a sign of life after which open work "needs an owner".
 pub const SILENT: f64 = 3600.0;
+
+/// Plain messages to all end the wait of this agent too. The usual is: they wait in the inbox.
+pub fn listens_to_all(db: &Connection, name: &str) -> Res<bool> {
+    Ok(option(db, &format!("listen:{name}"))? == "all")
+}
+
+pub fn set_listen(db: &Connection, name: &str, what: &str) -> Res<String> {
+    match what {
+        "all" => set_option(db, &format!("listen:{name}"), "all")?,
+        "less" => set_option(db, &format!("listen:{name}"), "")?,
+        _ => return refused("say less or all: cowtree chat listen less"),
+    }
+    Ok(if what == "all" { "Your wait ends on every message to all now." } else { "Your wait ends on messages to you, words of the person and new rules. Plain messages to all stay in your inbox." }.into())
+}

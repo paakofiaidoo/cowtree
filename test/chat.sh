@@ -197,6 +197,14 @@ hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "same version"; set_program 99.0.0
 out=$(as A2 start); has "$out" "THIS PROGRAM IS OLD" "old program"; has "$out" "the hub is written by 99.0.0" "newest version"; has "$out" "cowtree-core" "its path"
 set_program 0.0.1; hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "newer program"; hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "it wrote its version"
 out=$("$CT" chat --help); has "$out" "most used:" "help block"; has "$out" 'send <agent> "..."' "send in the block"
+# a plain message to all waits in the inbox; a message to me, a new rule or "listen all" ends the wait
+as A2 inbox >/dev/null; as B send all "plain words to all" >/dev/null
+t=$(date +%s); out=$(as A2 inbox --wait 2); [ $(( $(date +%s) - t )) -ge 2 ] || fail "plain words to all ended the wait"; has "$out" "plain words to all" "it is in the inbox"
+no "say less or all" as A2 listen loud; has "$(as A2 listen all)" "every message to all" "listen all"; as B send all "second words to all" >/dev/null
+t=$(date +%s); has "$(as A2 inbox --wait 6)" "second words to all" "wait with listen all"; [ $(( $(date +%s) - t )) -lt 5 ] || fail "listen all waits"
+has "$(as A2 listen less)" "stay in your inbox" "listen less"
+(sleep 1; as B remember rule quiet "speak low" >/dev/null) & t=$(date +%s); has "$(as A2 inbox --wait 8)" "a rule or decision is new" "a new rule ends the wait"; wait; [ $(( $(date +%s) - t )) -lt 7 ] || fail "a rule waits"
+as A2 start >/dev/null
 # joining without a code
 no "Join now: cowtree chat join --name" as N1 inbox
 no "name your seat" as N1 join
@@ -229,4 +237,4 @@ for i in $(seq 8); do as "L$i" join --name "extra-$i" >/dev/null; done; no "in t
 sql "insert into settings values('self_join','off')" >/dev/null
 no "need a code" as L9 join --name extra-9; no "Ask the master for an invite" as L9 inbox
 as L9 join "$(code "$(as B invite extra-9)")" >/dev/null
-echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP, no repeated reply, free names, limit, old program, help"
+echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP, no repeated reply, free names, limit, old program, help, listen"

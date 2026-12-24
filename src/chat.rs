@@ -482,6 +482,7 @@ fn commands() -> Vec<Cmd> {
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
     c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
+    c("listen", listen, "what ends your wait: less (the usual: messages to you, words of the person, new rules) or all (also plain messages to all)", &[arg("what").metavar("less|all")]);
     c("close", close, "close your own question", &[ID]);
     let wait = Arg { kind: Kind::Float, ..arg("--wait").metavar("SECONDS").help("wait for a message") };
     c("inbox", inbox, "show new messages once", &[wait, flag("--peek", "do not mark as read"), LIMIT]);
@@ -998,6 +999,11 @@ fn limit(a: &Args) -> Res<()> {
     out(&write(&db, |db| crate::care::set_limit(db, &me(db, &[])?.name, &a.words("text")))?)
 }
 
+fn listen(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    out(&write(&db, |db| crate::care::set_listen(db, &me(db, &[])?.name, a.text("what")))?)
+}
+
 fn reply(a: &Args) -> Res<()> {
     let text = body(&a.words("text"))?;
     let (db, id) = (connect(false)?, a.id());
@@ -1049,11 +1055,18 @@ fn inbox(a: &Args) -> Res<()> {
     let end = now() + a.text("wait").parse::<f64>().unwrap_or(0.0);
     me(&db, &[])?;
     let sql = format!("select * from messages m where {UNREAD} order by id limit :l");
+    let mut rules = None;
     let (who, msgs) = loop {
         // Waiting in the background goes on when the session itself has stopped, so it is no sign of life.
         let who = me_quiet(&db, &[])?;
         let msgs = rows(&db, &sql, named_params! {":n": who.name, ":s": who.since, ":l": limit}, Msg::from_row)?;
-        if !msgs.is_empty() || now() >= end {
+        let unread = crate::hub::unread_rules(&db, &who.name)?.len();
+        let more_rules = unread > *rules.get_or_insert(unread);
+        let all = crate::care::listens_to_all(&db, &who.name)?;
+        if now() >= end || more_rules || msgs.iter().any(|m| all || m.recipient != "all" || m.sender == "user") {
+            if more_rules {
+                out("a rule or decision is new: cowtree chat start\n")?;
+            }
             break (who, msgs);
         }
         std::thread::sleep(Duration::from_secs_f64((end - now()).clamp(0.05, 1.0)));

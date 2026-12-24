@@ -116,6 +116,8 @@ cowtree chat join --name web --tool claude  # or without a code: any session joi
 cowtree chat start                          # new rules, state, your work; needed before the first message
 cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
+cowtree chat limit "until 14:00"            # you hit your usage limit: your open work shows as "needs an owner"; back: limit off
+cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
 cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at it on the page and approves or asks for changes
