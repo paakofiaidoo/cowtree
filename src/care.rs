@@ -1,0 +1,73 @@
+//! Small helps for an agent: is this program old, which first names are free, and "I hit my usage limit".
+use crate::hub::{Res, clean, event, now, option, refused, rows, set_option, short};
+use rusqlite::Connection;
+use serde_json::{Value, json};
+
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+fn parts(v: &str) -> Vec<u64> {
+    v.split('.').map(|p| p.parse().unwrap_or(0)).collect()
+}
+
+/// The hub keeps the newest version that wrote to it. An older program gets a warning with its own path.
+pub fn old_program(db: &Connection) -> Res<Option<String>> {
+    let newest = option(db, "program")?;
+    if newest.is_empty() || parts(&newest) < parts(VERSION) {
+        set_option(db, "program", VERSION)?;
+        return Ok(None);
+    }
+    if parts(&newest) == parts(VERSION) { return Ok(None) }
+    let path = std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_default();
+    Ok(Some(format!("THIS PROGRAM IS OLD: cowtree {VERSION}, the hub is written by {newest}\n  It ran from {path}\n  Update it (./install.sh in the cowtree folder), or call the newer cowtree by its full path")))
+}
+
+const NAMES: [&str; 24] = [
+    "Abena", "Adjoa", "Akua", "Ama", "Araba", "Efua", "Ekow", "Esi", "Fiifi", "Kojo", "Kwame", "Kweku", "Mara", "Nana", "Naa", "Nii", "Oko", "Serwa", "Sena", "Tawia", "Yaa",
+    "Yaw", "Zuri", "Lamisi",
+];
+
+/// Three first names that nobody has, for an agent whose choice was taken.
+pub fn free_names(db: &Connection) -> Res<Vec<&'static str>> {
+    let used: Vec<String> = rows(db, "select lower(alias) from agents union select name from agents", [], |r| r.get(0))?;
+    let start = (now() as usize) % NAMES.len();
+    Ok(NAMES.iter().cycle().skip(start).take(NAMES.len()).filter(|n| !used.contains(&n.to_lowercase())).take(3).copied().collect())
+}
+
+fn key(name: &str) -> String {
+    format!("limit:{name}")
+}
+
+/// An agent says it hit its usage limit, and until when. Its open work then shows as "needs an owner"; nothing moves by itself.
+pub fn set_limit(db: &Connection, name: &str, until: &str) -> Res<String> {
+    let until = short(&clean(until), 80);
+    if until.is_empty() { return refused("say until when, for example: cowtree chat limit \"until 14:00\"; back again: cowtree chat limit off") }
+    if until == "off" {
+        db.execute("delete from settings where key=?", [key(name)])?;
+        event(db, name, "limit over", name)?;
+        return Ok("you are back; your work is yours again".into());
+    }
+    set_option(db, &key(name), &json!({"until": until, "at": now()}).to_string())?;
+    event(db, name, "limit reached", name)?;
+    Ok(format!("noted: limit reached, {until}. Your open work shows as \"needs an owner\"; a lead or the master may give it to another. When you are back: cowtree chat limit off"))
+}
+
+pub fn limit(db: &Connection, name: &str) -> Res<Option<String>> {
+    let raw = option(db, &key(name))?;
+    Ok(serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["until"].as_str().map(String::from)))
+}
+
+/// Open work of an agent that cannot go on: it said "limit reached", or it is silent for an hour. For the page.
+pub fn ownerless(db: &Connection) -> Res<Vec<Value>> {
+    let sql = "select t.id, t.agent, a.seen from tasks t join agents a on a.name=t.agent and a.status='active' where t.status in ('open','back') order by t.id";
+    let mut out = vec![];
+    for (id, agent, seen) in rows(db, sql, [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<f64>>(2)?)))? {
+        if let Some(until) = limit(db, &agent)? {
+            out.push(json!({"id": id, "agent": agent, "why": "limit", "until": until}));
+        } else if seen.unwrap_or(0.0) < now() - SILENT {
+            out.push(json!({"id": id, "agent": agent, "why": "silent", "seen": seen}));
+        }
+    }
+    Ok(out)
+}
+/// Seconds without a sign of life after which open work "needs an owner".
+pub const SILENT: f64 = 3600.0;

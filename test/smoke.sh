@@ -111,4 +111,9 @@ mkdir -p "$T/wt/stray"; "$CT" rm "$T/wt/stray" >/dev/null 2>&1 && fail stray-wit
 D=$("$CT" add "$T/base" dirtyone | tail -1); echo x >> "$D/a.txt"
 "$CT" rm "$D" >/dev/null 2>&1 && fail dirty-removed
 grep -q x "$D/a.txt" || fail dirty-lost
+# a list answers fast: without time the sizes are left out and it says so; --size counts them
+out=$(COWTREE_LS_SECONDS=0 "$CT" ls "$T/base" 2>&1); grep -q "real ?" <<<"$out" || fail "ls without time: $out"; grep -q "sizes not counted" <<<"$out" || fail "ls says nothing: $out"
+out=$(COWTREE_LS_SECONDS=0 "$CT" ls "$T/base" --size 2>&1); grep -q "real ?" <<<"$out" && fail "ls --size: $out"
+out=$("$CT" ls "$T/base" 2>&1); grep -q "real ?" <<<"$out" && fail "ls: $out"
+L=$("$CT" add "$T/base" lightone --only a.txt 2>&1); grep -q "cowtree widen" <<<"$L" || fail "light folder says nothing of widen: $L"; "$CT" rm "$(tail -1 <<<"$L")" >/dev/null 2>&1 || true
 echo "PASS clone cost ${delta}KB for $(du -sk . | cut -f1)KB checkout, dedupe freed $((q-p))KB"
