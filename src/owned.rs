@@ -55,7 +55,7 @@ impl Sum {
             return;
         }
         self.files += 1;
-        if self.files % 256 == 0 && self.end.is_some_and(|e| std::time::Instant::now() > e) {
+        if self.files.is_multiple_of(256) && self.end.is_some_and(|e| std::time::Instant::now() > e) {
             self.late = true;
         }
         self.shown += st.blocks() * 512;

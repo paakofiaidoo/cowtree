@@ -59,11 +59,14 @@ export type Command = { agent: string; term: string; command: string; rc: string
 
 export type Wake = { agent: string; command: string; allowed: boolean; on: boolean; tries: number; last: number; result: string }
 
+export type Ownerless = { id: number; agent: string; why: "limit" | "silent"; until?: string; seen?: number | null }
+
 export type HubState = {
   /** Tokens of today, only for agents whose tool writes them down. */
   tokens?: Record<string, number>
   wakes?: Wake[]
   wake_stopped?: boolean
+  ownerless?: Ownerless[]
   now: number
   asks: Ask[]
   health: number
