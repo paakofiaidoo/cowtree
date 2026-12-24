@@ -3,6 +3,7 @@
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
+export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
 trap 'as M page --stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
@@ -23,13 +24,19 @@ has "$(as M page --port "$PORT")" "$U" start
 has "$(as M page)" "$U" "second start"
 
 # the page itself: nothing of a message is in it, and it may not be framed or scripted from outside
-out=$(curl -sS -m 10 -D - "$U/"); has "$out" "frame-ancestors 'none'" csp; has "$out" "script-src 'nonce-" nonce; hasnt "$out" "{{nonce}}" "nonce left"
+out=$(curl -sS -m 10 -D - "$U/"); has "$out" "frame-ancestors 'none'" csp; grep -qE "script-src ('nonce-|'self')" <<<"$out" || fail "scripts: $out"; hasnt "$out" "unsafe-inline" "inline scripts"; hasnt "$out" "{{nonce}}" "nonce left"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Host: evil.example' "$U/")" = 403 ] || fail "another host name is served"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$U/api/state")" = 401 ] || fail "state without a PIN"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d '{"pin":"4321"}' "$U/api/pin")" = 403 ] || fail "post without origin"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: http://evil.example' -H 'Content-Type: application/json' -d '{"pin":"4321"}' "$U/api/pin")" = 403 ] || fail "post from another site"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: text/plain' -d '{"pin":"4321"}' "$U/api/pin")" = 403 ] || fail "form post"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d '{"id":1,"yes":true}' "$U/api/decide")" = 401 ] || fail "decide without a PIN"
+
+# the script of the page is code that runs
+if command -v node >/dev/null; then
+  python3 -c "import re,sys; print(max(re.findall(r'<script[^>]*>(.*?)</script>', open(sys.argv[1]).read(), re.S), key=len))" "$(dirname "$CT")/../lib/web.html" >"$T/page.js"
+  node --check "$T/page.js" || fail "the script of the page does not parse"
+fi
 
 # the PIN: set once, then needed
 has "$(get /api/me)" '"pin": false' "pin before"

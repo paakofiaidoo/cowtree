@@ -1,6 +1,6 @@
 # cowtree — instructions for coding agents
 
-This repository is the `cowtree` CLI (bash + a python helper). If you are an agent working *in a project that
+This repository is the `cowtree` CLI (bash + a Rust program, cowtree-core). If you are an agent working *in a project that
 uses cowtree*, the rules are:
 
 - One session works in one worktree on one branch. Never edit the base checkout; it stays on `main` and clean.
@@ -14,6 +14,6 @@ uses cowtree*, the rules are:
 The repo is also a Claude Code plugin (`.claude-plugin/`, `skills/cowtree`, `commands/`, `lib/mcp_server.py`);
 `cowtree agent-install` wires it into Claude Code, Codex and Cursor.
 
-If you are changing cowtree itself: keep `bin/cowtree` bash 3.2 compatible (macOS default), keep `lib/`
-standard-library only, run `./test/smoke.sh`, `./test/mcp.sh`, `./test/chat.sh`, `./test/web.sh`, `./test/switch.sh` and `./test/term.sh` before you open a PR, and document every new command and key in
+If you are changing cowtree itself: keep `bin/cowtree` bash 3.2 compatible (macOS default), put the chat, board, page and MCP code in
+`src/` (`lib/` holds only the page and the MCP entry), build with `./install.sh`, keep `cargo clippy -- -D warnings` clean, run `./test/smoke.sh`, `./test/mcp.sh`, `./test/chat.sh`, `./test/web.sh`, `./test/board.sh`, `./test/switch.sh`, `./test/pulls.sh`, `./test/wake.sh` and `./test/term.sh` before you open a PR, and document every new command and key in
 `README.md`.

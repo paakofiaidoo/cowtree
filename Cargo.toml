@@ -1,0 +1,22 @@
+[package]
+name = "cowtree-core"
+version = "0.13.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+sha2 = "0.10"
+hmac = "0.12"
+pbkdf2 = "0.12"
+getrandom = "0.3"
+libc = "0.2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+
+[profile.release]
+opt-level = 2
+lto = "thin"
+strip = true

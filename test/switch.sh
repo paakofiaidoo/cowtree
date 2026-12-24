@@ -4,6 +4,7 @@ set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export COWTREE_HUB="$T/hub" CLAUDE_CONFIG_DIR="$T/claude" PYTHONDONTWRITEBYTECODE=1
+export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 fail() { echo "FAIL $*" >&2; exit 1; }
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
@@ -13,15 +14,13 @@ no() { local want=$1 out; shift; if out=$("$@" 2>&1); then fail "allowed: $*"; f
 sql() { python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); print(*[r[0] for r in d.execute(sys.argv[2])]); d.commit()" "$T/hub/hub.db" "$1"; }
 seen() { sql "update agents set seen=unixepoch()-$2 where name='$1'" >/dev/null; }
 # lets the time between two steps pass, then runs one step
-step() { python3 - "$T/hub/hub.db" "$(dirname "$CT")/../lib" <<'P'
+step() { python3 - "$T/hub/hub.db" <<'P'
 import json, sqlite3, sys
-sys.path.insert(0, sys.argv[2]); import chat
 d = sqlite3.connect(sys.argv[1]); r = d.execute("select value from settings where key='switch'").fetchone()
 if r and r[0]:
     s = json.loads(r[0]); s["at"] -= 100; d.execute("update settings set value=? where key='switch'", (json.dumps(s),)); d.commit()
-chat.tick(chat.connect())
 P
-}
+"$CT" chat _tick; }
 # writes the log of a Claude Code session: id, age in seconds, model, stop reason
 turn() { mkdir -p "$T/claude/projects/p"; python3 -c "
 import json,sys,datetime as d
@@ -83,7 +82,7 @@ no "cannot be removed" as opu remove opu
 as opu remove old >/dev/null; no "was removed" as old inbox
 [ -z "$(sql "select agent from tasks where id=$t")" ] || fail "work of a removed agent is not free"
 # free and silent agents go by themselves
-sweep() { python3 -c "import sys; sys.path.insert(0,sys.argv[1]); import chat; print(*chat.sweep(chat.connect(), sys.argv[2:]))" "$(dirname "$CT")/../lib" "$@"; }
+sweep() { "$CT" chat _sweep "$@"; }
 M=$(sql "select name from agents where role='master'"); BOSS=""
 for s in M son opu old; do if as "$s" whoami 2>/dev/null | grep -q "^$M (master)"; then BOSS=$s; break; fi; done
 [ -n "$BOSS" ] || fail "no session of the master"

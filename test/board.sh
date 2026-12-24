@@ -3,6 +3,7 @@
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
+export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
 trap 'as M page --stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
@@ -59,13 +60,16 @@ cat >"$T/bin/gh" <<'G'
 echo '{"data":{"open":{"issueCount":2,"nodes":[{"number":1,"title":"A","url":"https://github.com/x/y/pull/1","isDraft":false,"updatedAt":"2026-01-01T00:00:00Z","mergedAt":null,"mergeable":"MERGEABLE","headRefName":"T-1-a","repository":{"name":"y","nameWithOwner":"x/y"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"SUCCESS"}}}]}},{"number":2,"title":"B","url":"https://github.com/x/y/pull/2","isDraft":true,"updatedAt":"2026-01-01T00:00:00Z","mergedAt":null,"mergeable":"UNKNOWN","headRefName":"b","repository":{"name":"y","nameWithOwner":"x/y"},"commits":{"nodes":[{"commit":{"statusCheckRollup":{"state":"FAILURE"}}}]}}]},"merged":{"issueCount":0,"nodes":[]}}}'
 G
 chmod +x "$T/bin/gh"
-[ "$(PATH="$T/bin:$PATH" python3 -c "import sys; sys.path.insert(0,'$(dirname "$CT")/../lib'); import board; d=board.Pulls().get(); print([(p['number'],p['state']) for p in d['open']], d['total'], d['error'])")" = "[(1, 'ready'), (2, 'bad')] 2 " ] || fail "pull requests"
-[ "$(PATH=/usr/bin:/bin python3 -c "import sys,shutil; sys.path.insert(0,'$(dirname "$CT")/../lib'); import board; board.shutil.which=lambda n, path=None: None; print(board.Pulls().get()['error'][:15])")" = "The gh tool of " ] || fail "without gh"
+CORE="$(dirname "$CT")/cowtree-core"
+[ "$(PATH="$T/bin:$PATH" "$CT" chat _pulls | field "[(p['number'],p['state']) for p in d['open']], d['total'], d['error']")" = "([(1, 'ready'), (2, 'bad')], 2, '')" ] || fail "pull requests"
+[ "$(PATH=/nonexistent "$CORE" chat _pulls "" | field "d['error'][:15]")" = "The gh tool of " ] || fail "without gh"
 
 # the usage limit of an agent, from the last words of its session
-[ "$(python3 -c "
-import sys,time,datetime; sys.path.insert(0,'$(dirname "$CT")/../lib'); import web
-at=datetime.datetime(2026,3,4,18,5).timestamp(); f=lambda t: (lambda e: e and str(datetime.datetime.fromtimestamp(e)))(web.limit(t,at))
-print(f('You have hit your 5-hour limit · resets 9:30pm (Africa/Accra)'), f('your weekly limit · resets Mar 7, 3pm (X)'), f('limit · resets 2am'), f('all is well'))")" = "2026-03-04 21:30:00 2026-03-07 15:00:00 2026-03-05 02:00:00 None" ] || fail "usage limit"
+at=$(python3 -c "import datetime; print(int(datetime.datetime(2026,3,4,18,5).timestamp()))")
+ends() { local e; e=$("$CT" chat _limit "$1" "$at"); if [ "$e" = None ]; then echo None; else python3 -c "import sys,datetime; print(datetime.datetime.fromtimestamp(float(sys.argv[1])))" "$e"; fi; }
+[ "$(ends 'You have hit your 5-hour limit · resets 9:30pm (Africa/Accra)')" = "2026-03-04 21:30:00" ] || fail "usage limit"
+[ "$(ends 'your weekly limit · resets Mar 7, 3pm (X)')" = "2026-03-07 15:00:00" ] || fail "usage limit of a week"
+[ "$(ends 'limit · resets 2am')" = "2026-03-05 02:00:00" ] || fail "usage limit past midnight"
+[ "$(ends 'all is well')" = None ] || fail "a limit where none is"
 
 echo "PASS board: columns, moves by the person, cards of agents, new work, order, progress, pull requests, usage limit"

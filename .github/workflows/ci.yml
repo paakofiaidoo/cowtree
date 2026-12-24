@@ -7,18 +7,34 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  smoke:
+  test:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-      - run: bash -n bin/cowtree && python3 -m py_compile lib/dedupe.py lib/chat.py lib/web.py lib/board.py lib/term.py lib/mcp_server.py
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+      - run: bash -n bin/cowtree install.sh
+      - run: rustup component add clippy
+      - run: cargo clippy --release --locked -- -D warnings
+      - run: COWTREE_AGENTS=0 ./install.sh
       - run: ./test/smoke.sh
       - run: ./test/mcp.sh
       - run: ./test/chat.sh
       - run: ./test/web.sh
       - run: ./test/board.sh
       - run: ./test/switch.sh
+      - run: ./test/pulls.sh
+      - run: ./test/wake.sh
       - run: brew list tmux >/dev/null 2>&1 || brew install tmux
       - run: ./test/term.sh
-      - run: python3 -c "import json; json.load(open('.claude-plugin/plugin.json')); json.load(open('.claude-plugin/marketplace.json'))"
-      - run: COWTREE_AGENTS=0 ./install.sh && ~/bin/cowtree version && ~/bin/cowtree agent-install codex && grep -q cowtree ~/.codex/AGENTS.md
+      - run: jq -e . .claude-plugin/plugin.json .claude-plugin/marketplace.json >/dev/null
+      - run: ~/bin/cowtree version && ~/bin/cowtree agent-install codex && grep -q cowtree ~/.codex/AGENTS.md
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # the new page, which is not in the program unless COWTREE_UI=1
+      - run: cd ui && npm ci && npm run build && cd .. && COWTREE_UI=1 cargo build --release --locked

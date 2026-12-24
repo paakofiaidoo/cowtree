@@ -4,6 +4,7 @@ set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
+export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 fail() { echo "FAIL $*" >&2; exit 1; }
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
@@ -162,8 +163,7 @@ as B invite zed >/dev/null
 # MCP: the same agents through the server
 python3 - "$CT" "$(code "$(as B invite gem)")" <<'PY'
 import json, os, subprocess, sys
-srv = os.path.join(os.path.dirname(sys.argv[1]), "..", "lib", "mcp_server.py")
-p = subprocess.Popen([sys.executable, srv], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+p = subprocess.Popen([sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
 def call(*args, text=None):
     p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "cowtree_chat", "arguments": dict({"args": args}, **({"text": text} if text else {}))}}) + "\n"); p.stdin.flush()
     r = json.loads(p.stdout.readline())["result"]; return r["content"][0]["text"], r["isError"]

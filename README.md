@@ -33,9 +33,14 @@ $ cowtree ls ~/code/myapp
 
 ## Install
 
-Requirements: git ≥ 2.31, python3, bash ≥ 3.2, and a filesystem with file cloning: APFS on macOS (clonefile) or
+Requirements: git ≥ 2.31, bash ≥ 3.2, and a filesystem with file cloning: APFS on macOS (clonefile) or
 btrfs / XFS / bcachefs on Linux (reflink, via `cp --reflink` and the `FICLONE` ioctl; written, not yet exercised on
 a Linux box). Elsewhere cowtree still works but falls back to a plain copy and says so.
+
+Python is not needed. `cowtree` is a bash script plus one program, `cowtree-core`, written in Rust. The installer
+builds it with `cargo` when you have it; without `cargo` it downloads the file of the GitHub release (macOS arm64 and
+x86_64) and checks its sha256. On Linux you need `cargo` (https://rustup.rs). `cowtree term` also needs `tmux`.
+Run `./install.sh` again after you update a clone.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/paakofiaidoo/cowtree/main/install.sh | bash
@@ -52,15 +57,15 @@ cowtree agent-install                   # Claude Code skill + /cowtree-* command
 cowtree agent-install --project .       # add the cowtree rules to this repo's CLAUDE.md/AGENTS.md and .cursor/rules
 ```
 
-- **Claude Code**: the repo is a plugin. `/plugin marketplace add paakofiaidoo/cowtree` then `/plugin install cowtree`,
+- **Claude Code**: the repo is a plugin. `/plugin marketplace add paakofiaidoo/cowtree` then `/plugin install cowtree`
+  (its MCP server needs the program: run `./install.sh` in the plugin folder),
   or `cowtree agent-install claude`, which links the skill into `~/.claude/skills`, the slash commands
   `/cowtree-add`, `/cowtree-status`, `/cowtree-clear`, `/cowtree-sweep` into `~/.claude/commands`, and registers the MCP server.
-- **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `python3 <cowtree>/lib/mcp_server.py` over stdio,
-  standard library only. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
+- **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `<cowtree>/bin/cowtree mcp` over stdio. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
   `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`, and
   `cowtree_chat`, one tool for all chat commands so that the tool list stays short.
   ```json
-  { "mcpServers": { "cowtree": { "command": "python3", "args": ["/Users/me/.cowtree/lib/mcp_server.py"] } } }
+  { "mcpServers": { "cowtree": { "command": "/Users/me/.cowtree/bin/cowtree", "args": ["mcp"] } } }
   ```
 - **Codex / anything that reads AGENTS.md**: `cowtree agent-install codex` appends the rules to `~/.codex/AGENTS.md`;
   `--project <path>` appends them to that repo's `AGENTS.md` (and `CLAUDE.md` if present).
@@ -93,6 +98,7 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | `cowtree config set <key> <value> [--project <base>]` | Set a key in the global (default) or project config. |
 | `cowtree chat <command>` | Verified messages between agents, with shared rules, state and work. See [Agents that talk to each other](#agents-that-talk-to-each-other). |
 | `cowtree term <command>` | Live terminals that agents share and people can watch. See [A terminal they share](#a-terminal-they-share). |
+| `cowtree mcp` | The MCP server over stdio. |
 | `cowtree agent-install [claude\|codex\|cursor\|antigravity\|kiro\|freebuff\|all] [--project <path>]` | Wire cowtree into coding agents: skill, slash commands and MCP server for Claude Code, `AGENTS.md` for Codex, `.cursor/rules` for Cursor, the MCP server for Antigravity, Kiro (with the skill) and FreeBuff, or a project's own `CLAUDE.md`/`AGENTS.md`. |
 
 ## Agents that talk to each other
@@ -144,6 +150,18 @@ cowtree chat page --open                    # the live page for people: http://1
 - **Points for good work, not for claims.** Only a master or lead who is not the author can accept, and must say what was
   checked: +3 when it is right the first time, +1 after it was sent back, +2 (`credit`) for an honest report or for help.
   `back --false-proof` costs 5 and takes back what the task earned.
+- **Silent agents can be woken.** Off until you switch it on for an agent on the Agents page, where the command is
+  shown; "Stop all waking" there stops every agent. While the page runs, a switched-on agent that is silent for 5
+  minutes with an open task or an unread message gets its wake command. For a Claude Code session that is
+  `claude -p --resume <session>` in the folder of the session. It is started only when Claude Code's list of open
+  sessions (`<settings folder>/sessions/`) shows that the session is closed. When it is open, or that cannot be told
+  (every other tool), nothing is started and you get a desktop note. Limits: 2 wakes run at one time, 6 starts an hour
+  for all agents, 4 a day for one, 10 minutes between tries; after 3 starts with no sign of life its open work is free
+  and the master is told. The usual command adds no flag that skips permission questions. A command of your own
+  (`cowtree chat wake-cmd <agent> "..."` or the Agents page) runs as written: the known flags of that kind are refused,
+  but no list is complete, so read it. One that the master sets runs only after you allow it, and what you set only
+  you change. `COWTREE_WAKE=0` in the environment of `cowtree chat page` also switches waking off.
+  `cowtree chat start` and the join text end with the loop that keeps an agent awake.
 - **A live page for people.** `cowtree chat page` starts a small web server on `127.0.0.1:8377` (`--port` to change,
   `--stop` to end). The page follows the hub by itself, no reload: what waits for the person, the work of each agent, who
   is active (an agent that ran a command or, for Claude Code, wrote to its session in the last 5 minutes; nobody is
@@ -292,6 +310,7 @@ from the same path in the base. For a true number use `df` before and after.
 ## Development
 
 ```bash
+./install.sh        # build bin/cowtree-core from src/ after a change
 ./test/smoke.sh     # end-to-end on a temp repo: clone cost, divergence, dedupe, sweep, rm
 ./test/mcp.sh       # MCP server handshake, tools/list and a tool call
 ```

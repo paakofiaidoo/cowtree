@@ -1,3 +1,7 @@
 .cowtree.toml
 __pycache__/
 .DS_Store
+/target
+/bin/cowtree-core
+/ui/node_modules
+/ui/dist

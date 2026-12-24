@@ -4,9 +4,12 @@ Issues and pull requests are welcome.
 
 - **Bugs**: open an issue with the command you ran, `cowtree config` output, `git --version`, macOS version and
   the filesystem (`diskutil info / | grep Personality`).
-- **Changes**: fork, branch, run `./test/smoke.sh`, open a PR. CI runs the same script on a macOS runner.
-  Keep `bin/cowtree` bash 3.2 compatible and `lib/dedupe.py` dependency-free. New commands and config keys need
+- **Changes**: fork, branch, run `./test/smoke.sh`, open a PR. CI builds with cargo and runs all the tests on a macOS runner.
+  Keep `bin/cowtree` bash 3.2 compatible. The rest is
+  Rust in `src/`: build with `./install.sh`, keep `cargo clippy -- -D warnings` clean, add no dependency without need. New commands and config keys need
   a row in `README.md`.
+- **The new page** (`ui/`, React, off by default): `cd ui && npm ci && npm run build`, then `COWTREE_UI=1 ./install.sh`.
+  Without `COWTREE_UI=1` the program serves `lib/web.html`.
 - **Scope**: cowtree is a thin layer over `git worktree` and `clonefile`. `cowtree chat` adds messages
   between agents in one SQLite file. Features that need a daemon, a virtual filesystem or a server belong in another project.
 - **Linux / other filesystems**: the fallback is a plain copy today. A reflink (`cp --reflink`, btrfs/XFS) or

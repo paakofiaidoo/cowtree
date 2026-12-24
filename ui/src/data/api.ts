@@ -1,0 +1,28 @@
+import type { Actions, Done, Hit, HubState, Me, Progress, Pulls } from "./types"
+
+export class SignedOut extends Error {}
+
+let onSignedOut = () => {}
+export const whenSignedOut = (fn: () => void) => void (onSignedOut = fn)
+
+async function ask<T>(path: string, data?: object): Promise<T> {
+  const r = await fetch(path, data ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data) } : {})
+  const body = await r.json().catch(() => null)
+  if (r.status === 401) {
+    onSignedOut()
+    throw new SignedOut("Sign in again with your PIN.")
+  }
+  if (!body) throw new Error("The page did not answer. Try again.")
+  if (!r.ok) throw new Error(body.error || "It did not work. Try again.")
+  return body as T
+}
+
+export const api = {
+  me: () => ask<Me>("/api/me"),
+  pin: (pin: string) => ask<Done>("/api/pin", { pin }),
+  state: () => ask<HubState>("/api/state"),
+  pulls: () => ask<Pulls>("/api/pulls"),
+  progress: () => ask<Progress>("/api/progress"),
+  search: (q: string) => ask<Hit[]>("/api/search?q=" + encodeURIComponent(q)),
+  act: <K extends keyof Actions>(what: K, data: Actions[K]) => ask<Done>("/api/" + what, data),
+}
