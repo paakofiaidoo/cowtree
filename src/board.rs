@@ -194,6 +194,15 @@ pub fn move_task(db: &Connection, id: i64, stage: &str, before: Option<i64>) -> 
 }
 
 /// New work from the person. The backlog tells nobody; every other column is an order that the master hands out.
+/// The person writes on a card. The agent that holds the work gets it as a message.
+pub fn comment(db: &Connection, id: i64, text: &str) -> Res<String> {
+    let Some(agent) = hub::one(db, "select agent from tasks where id=?", [id], |r| r.get::<_, String>(0))? else { return refused(format!("no task {id}")) };
+    hub::log_task(db, id, "user", "comment", text)?;
+    let active = hub::one(db, "select 1 from agents where name=? and status='active'", [&agent], |_| Ok(()))?.is_some();
+    if active { hub::say(db, &agent, &format!("COMMENT on task {id}: {text}"))?; }
+    Ok(if active { format!("{agent} gets it") } else { "saved on the card".into() })
+}
+
 pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<String> {
     let to = match label(stage) {
         Some(l) if !["done", "approval", "questions"].contains(&stage) => l,

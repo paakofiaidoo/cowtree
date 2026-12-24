@@ -539,10 +539,12 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
             let before = if truthy(d.get("before")) { Some(whole(d.get("before"))?) } else { None };
             board::move_task(db, num()?, &need("stage")?, before)?
         }
+        "comment" => board::comment(db, num()?, &body()?)?,
+        "unwatch" => crate::runs::off(db, "user", true, num()?)?,
         "add" => board::add(db, &body()?, &need("stage")?, &maybe("product"))?,
         "health" => {
             hub::set_option(db, "health_at", &hub::now().to_string())?;
-            hub::say(db, "all", "HEALTH CHECK by the person. Run: cowtree chat start. Your next command counts as your answer. Then go on with your open work.")?
+            hub::tell(db, "user", "all", "HEALTH CHECK by the person. Run: cowtree chat start. Your next command counts as your answer. Then go on with your open work.").map(|id| format!("sent #{id} to all"))?
         }
         _ => refused("unknown action")?,
     })

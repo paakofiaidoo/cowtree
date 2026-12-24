@@ -728,7 +728,10 @@ pub fn answer_person(db: &Connection, who: &Agent, m: &Msg, text: &str) -> Res<i
         return refused("reply to a message of the person, not to your own");
     }
     if m.recipient == "all" && !leading(db, who)? {
-        return refused("the master answers what the person wrote to all");
+        let taken = exists(db, "select 1 from messages where recipient='user' and reply_to=?", [m.id])?;
+        if taken || leader_awake(db)?.is_some() {
+            return refused("the master answers what the person wrote to all");
+        }
     }
     let given = rows(db, "select id, text from messages where sender=? and recipient='user' and reply_to=?", params![who.name, m.id], id_text)?;
     not_again(&given, text, false)?;
@@ -738,8 +741,25 @@ pub fn answer_person(db: &Connection, who: &Agent, m: &Msg, text: &str) -> Res<i
     post(db, &who.name, "user", text, false, Some(m.id), &[])
 }
 
+fn find_name(db: &Connection, name: &str) -> Res<String> {
+    let alias: String = db.query_row("select alias from agents where name=?", [name], |r| r.get(0))?;
+    Ok(if alias.is_empty() { name.into() } else { alias })
+}
+/// Who answers for all now: the master, else the stand-in. None: nobody leads, so the first agent that reads may answer.
+fn leader_awake(db: &Connection) -> Res<Option<String>> {
+    let here = one(db, "select name from agents where role='master' and status='active' and seen>?", [now() - AWAY], |r| r.get(0))?;
+    Ok(if here.is_some() { here } else { standin(db)? })
+}
+
 pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
-    let to = if to == "all" { to.to_string() } else { known(db, to)?.name };
+    if to == "all" {
+        tell(db, "user", "all", text)?;
+        return Ok(match leader_awake(db)? {
+            Some(name) => format!("Sent to everyone. {} answers.", find_name(db, &name)?),
+            None => "Sent to everyone. No agent is awake now: the first one that starts again answers.".into(),
+        });
+    }
+    let to = known(db, to)?.name;
     Ok(format!("sent #{} to {to}", tell(db, "user", &to, text)?))
 }
 pub fn answer_question(db: &Connection, id: i64, text: &str) -> Res<String> {
@@ -823,8 +843,11 @@ pub fn order(db: &Connection, by: &str, text: &str, to: &str, again: bool) -> Re
     let id = db.last_insert_rowid();
     log_task(db, id, by, if by == "user" { "typed on the page" } else { "heard it from the user" }, "recorded")?;
     let boss = master_name(db)?;
-    let both = if to == boss { vec![&boss] } else { vec![&boss, &to] };
-    for name in both {
+    let stand = standin(db)?.unwrap_or_default();
+    let mut told = vec![&boss, &stand, &to];
+    told.sort();
+    told.dedup();
+    for name in told {
         if !name.is_empty() && name != by {
             tell(db, by, name, &format!("Order {id} from the user{}: {text}", if *name == to { ", for you" } else { "" }))?;
         }

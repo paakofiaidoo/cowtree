@@ -1,12 +1,12 @@
 import { api, whenSignedOut } from "./api"
 import { share } from "./share"
 import { createStore } from "./store"
-import type { Actions, Done, HubState, Progress, Pulls } from "./types"
+import type { Actions, Done, HubState, Progress, Pulls, Tests } from "./types"
 
 type Gate = "loading" | "choose" | "type" | "open"
-type Live = { gate: Gate; connected: boolean; state: HubState | null; pulls: Pulls | null; progress: Progress | null }
+type Live = { gate: Gate; connected: boolean; state: HubState | null; pulls: Pulls | null; progress: Progress | null; tests: Tests | null }
 
-export const live = createStore<Live>({ gate: "loading", connected: false, state: null, pulls: null, progress: null })
+export const live = createStore<Live>({ gate: "loading", connected: false, state: null, pulls: null, progress: null, tests: null })
 
 /** The hub, for parts that show only after the gate is open. */
 export const useHub = <R>(pick: (s: HubState) => R) => live.use((l) => pick(l.state!))
@@ -81,14 +81,15 @@ whenSignedOut(() => {
 })
 
 // Pull requests and progress are asked only while a page shows them.
-const EVERY = { pulls: 60_000, progress: 10_000 }
-const last = { pulls: 0, progress: 0 }
+const EVERY = { pulls: 60_000, progress: 10_000, tests: 2_500 }
+const last = { pulls: 0, progress: 0, tests: 0 }
 
 export async function refresh(what: keyof typeof EVERY, now = false) {
   if (!now && (document.hidden || Date.now() - last[what] < EVERY[what])) return
   last[what] = Date.now()
   try {
     if (what === "pulls") live.set({ pulls: share(live.get().pulls, await api.pulls()) })
+    else if (what === "tests") live.set({ tests: share(live.get().tests, await api.tests()) })
     else live.set({ progress: share(live.get().progress, await api.progress()) })
   } catch {
     /* asked again at the next tick */

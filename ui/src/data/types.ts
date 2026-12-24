@@ -90,6 +90,8 @@ export type HubState = {
   runs: Command[]
   /** Pull requests that merge by themselves, first to last. */
   queue?: Queued[]
+  watches?: Watch[]
+  version?: string
 }
 
 export type PullState = "ready" | "bad" | "conflict" | "runs" | "draft" | "open" | "merged"
@@ -97,6 +99,53 @@ export type Pull = { repo: string; number: number; title: string; url: string; b
 export type QueueState = "waits" | "updates" | "checks" | "merges" | "stopped"
 export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
+
+export type Watch = {
+  id: number
+  agent: string
+  repo: string
+  kind: string
+  number: number
+  title: string
+  url: string
+  next: string
+  state: string
+  why: string
+  at: number
+  ended: number | null
+}
+
+export type StepState = "waits" | "runs" | "passed" | "failed" | "stopped"
+export type ScriptRun = {
+  id: number
+  project: string
+  name: string
+  parts: { name: string; state: StepState }[]
+  who: string
+  state: "waits" | "runs" | "passed" | "failed" | "stopped" | "lost"
+  at: number
+  started: number | null
+  ended: number | null
+  result: { passed: number; failed: number; skipped: number } | null
+}
+export type Script = {
+  name: string
+  about: string
+  command: string
+  one: string
+  parts: string[]
+  /** The phone that is not there: "android", "iphone" or "". */
+  missing: string
+  digest: string
+  /** The person has not run this command yet, or it changed. */
+  fresh: boolean
+  usual: number | null
+  last: ScriptRun | null
+}
+export type ScriptProject = { name: string; file: string; tests: Script[] }
+export type Tests = { root: string; projects: ScriptProject[]; without: string[]; runs: ScriptRun[] }
+export type Report = ScriptRun & { failures: string[]; end: string; pictures: string[]; token: string; folder: string }
+export type Example = { id: string; name: string; about: string; with: string }
 
 export type RowKind = "done" | "testing" | "doing" | "blocked" | "todo"
 export type Counts = Record<RowKind, number>
@@ -117,7 +166,15 @@ export type Actions = {
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove"; text: string }
   remove: { name: string }
   alias: { name: string; alias: string }
-  pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue"; head: string }
+  pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix"; head: string }
+  test:
+    | { what: "run"; project: string; name: string; parts: string[]; seen: string }
+    | { what: "stop" | "repair"; id: number }
+    | { what: "ask"; project: string }
+    | { what: "copy"; example: string; project: string }
+  out: Record<string, never>
+  comment: { id: number; text: string }
+  unwatch: { id: number }
   idle: { hours: number }
   selfjoin: { on: boolean }
   confirm: { name: string }

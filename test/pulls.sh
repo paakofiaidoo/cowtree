@@ -29,7 +29,7 @@ if a[:2] == ["api", "graphql"]:
     print(json.dumps(dict(data=dict(open=dict(issueCount=len(nodes), nodes=nodes), merged=dict(issueCount=0, nodes=[])))))
 elif a[:2] == ["pr", "view"]:
     p = load(a[2])
-    print(json.dumps(dict(state=p["state"], headRefOid=p["head"], baseRefName="main", mergeable="MERGEABLE", mergeStateStatus="CLEAN" if p["check"] == "SUCCESS" else "BLOCKED", isDraft=False,
+    print(json.dumps(dict(state=p["state"], headRefOid=p["head"], baseRefName="main", mergeable="CONFLICTING" if p["check"] == "CONFLICT" else "MERGEABLE", mergeStateStatus="CLEAN" if p["check"] == "SUCCESS" else "BLOCKED", isDraft=False,
                           statusCheckRollup=[dict(status="COMPLETED", conclusion=p["check"])])))
 elif a[:2] in (["pr", "merge"], ["pr", "close"], ["pr", "update-branch"]):
     p = load(a[2])
@@ -83,6 +83,12 @@ pr 5 eee PENDING 0; has "$(act 5 queue eee)" "in the queue" queue; pr 5 fff SUCC
 for _ in $(seq 20); do s=$(get /api/state | state); [ "$s" = "[(5, 'stopped', 'new code came in')]" ] && break; sleep 0.5; done
 [ "$s" = "[(5, 'stopped', 'new code came in')]" ] || fail "new code: $s"
 grep -q "pr merge 5" "$T/calls" && fail "merged code that the person did not see"
+
+# a conflict becomes work for an agent, once
+has "$(act 2 fix)" "sees no conflict" "fix without a conflict"
+pr 6 ggg CONFLICT 3; sleep 1; post /api/pull '{"repo":"y","number":2,"what":"close","head":""}' >/dev/null; get /api/pulls >/dev/null
+has "$(act 6 fix)" "is in To do" fix; has "$(act 6 fix)" "repairs it already" "fix twice"
+has "$(get /api/state)" "Repair the conflict of y 6: T6" "work item"
 
 # another first name for an agent, by the person
 as M invite alice >/dev/null

@@ -128,6 +128,16 @@ pub fn act(db: &Connection, repo: &str, number: i64, what: &str, head: &str) -> 
     // Only what GitHub itself listed for the person; the owner never comes from the page.
     let Some(known) = board::listed(repo, number) else { return refused("this pull request is not in the open list. Look again") };
     let (full, title, url) = (known.full, known.title, known.url);
+    if what == "fix" {
+        if !look(&full, number)?.conflict { return refused("GitHub sees no conflict any more. Look again.") }
+        let open: Option<i64> = db.query_row("select id from tasks where status<>'accepted' and text like 'Repair the conflict of %' and instr(text||' ', ?1||' ')>0", [&url], |r| r.get(0)).optional()?;
+        if let Some(id) = open { return refused(format!("task {id} repairs it already")) }
+        let ask = format!("Repair the conflict of {repo} {number}: {title}. Bring the newest main into the branch, keep both changes, run the tests and push. No force-push. {url} ");
+        return hub::write(db, |db| {
+            record(db, what, &full, number)?;
+            board::add(db, ask.trim(), "todo", repo)
+        });
+    }
     let said = match what {
         "close" => {
             let r = gh(&["pr", "close", &number.to_string(), "-R", &full])?;
