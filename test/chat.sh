@@ -93,7 +93,8 @@ has "$(as A2 start)" "RULES.md" rule-file; as A2 send bob "I read the file" >/de
 echo "be brief" >> "$T/RULES.md"; no "Read them first" as A2 send bob hi; as A2 start >/dev/null; as M start >/dev/null; as B start >/dev/null
 # state: one per topic; repeats are refused
 as A2 remember state shop "half moved" >/dev/null; as B remember state shop "all moved" >/dev/null
-out=$(as M start); has "$out" "shop: all moved" state; hasnt "$out" "half moved" state-old
+out=$(as M start); has "$out" "STATE: " "start names the topics"; has "$out" "shop" "the topic"; hasnt "$out" "shop: all moved" "start is short"
+out=$(as M start --all); has "$out" "shop: all moved" state; hasnt "$out" "half moved" state-old
 as A2 send bob "The build of the web shop is green now, please take a look" >/dev/null
 no "says the same as" as A2 send bob "The build of the web shop is green now - please take a look"
 as A2 send bob --again "The build of the web shop is green now, please take a look" >/dev/null
@@ -181,6 +182,29 @@ p.stdin.close(); p.wait()
 PY
 has "$(as A2 inbox)" "--from mcp" mcp-delivery
 
+# the same answer twice in two minutes is a repeat
+n=$(as A2 send bob "Is the port of the shop 8080 or 9090, which one" | grep -oE '#[0-9]+' | tr -d '#')
+has "$(as B reply "$n" "It is 9090, as the rule says")" "sent #" "reply"; no "says the same as" as B reply "$n" "It is 9090, as the rule says"
+has "$(as B reply "$n" "It is 9090, as the rule says" --again)" "sent #" "reply again on purpose"
+# a taken first name: three free ones are named
+as B alias Tawia >/dev/null; no "Free now: " as A2 alias Tawia
+# usage limit: the agent says it, start shows it, off ends it
+no "say until when" as A2 limit ""; has "$(as A2 limit "until 14:00")" "limit reached, until 14:00" "limit"
+has "$(as A2 start)" "YOU SAID: LIMIT REACHED, until 14:00" "start shows the limit"; has "$(as A2 limit off)" "you are back" "limit off"; hasnt "$(as A2 start)" "LIMIT REACHED" "limit is over"
+# an old program is told so, with its path
+set_program() { python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); d.execute('insert or replace into settings values(?,?)',('program',sys.argv[2])); d.commit()" "$T/hub/hub.db" "$1"; }
+hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "same version"; set_program 99.0.0
+out=$(as A2 start); has "$out" "THIS PROGRAM IS OLD" "old program"; has "$out" "the hub is written by 99.0.0" "newest version"; has "$out" "cowtree-core" "its path"
+set_program 0.0.1; hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "newer program"; hasnt "$(as A2 start)" "THIS PROGRAM IS OLD" "it wrote its version"
+out=$("$CT" chat --help); has "$out" "most used:" "help block"; has "$out" 'send <agent> "..."' "send in the block"
+# a plain message to all waits in the inbox; a message to me, a new rule or "listen all" ends the wait
+as A2 inbox >/dev/null; as B send all "plain words to all" >/dev/null
+t=$(date +%s); out=$(as A2 inbox --wait 2); [ $(( $(date +%s) - t )) -ge 2 ] || fail "plain words to all ended the wait"; has "$out" "plain words to all" "it is in the inbox"
+no "say less or all" as A2 listen loud; has "$(as A2 listen all)" "every message to all" "listen all"; as B send all "second words to all" >/dev/null
+t=$(date +%s); has "$(as A2 inbox --wait 6)" "second words to all" "wait with listen all"; [ $(( $(date +%s) - t )) -lt 5 ] || fail "listen all waits"
+has "$(as A2 listen less)" "stay in your inbox" "listen less"
+(sleep 1; as B remember rule quiet "speak low" >/dev/null) & t=$(date +%s); has "$(as A2 inbox --wait 8)" "a rule or decision is new" "a new rule ends the wait"; wait; [ $(( $(date +%s) - t )) -lt 7 ] || fail "a rule waits"
+as A2 start >/dev/null
 # joining without a code
 no "Join now: cowtree chat join --name" as N1 inbox
 no "name your seat" as N1 join
@@ -213,4 +237,4 @@ for i in $(seq 8); do as "L$i" join --name "extra-$i" >/dev/null; done; no "in t
 sql "insert into settings values('self_join','off')" >/dev/null
 no "need a code" as L9 join --name extra-9; no "Ask the master for an invite" as L9 inbox
 as L9 join "$(code "$(as B invite extra-9)")" >/dev/null
-echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP"
+echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP, no repeated reply, free names, limit, old program, help, listen"

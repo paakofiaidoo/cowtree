@@ -206,6 +206,10 @@ wait
 pkill -f "$T/hub" 2>/dev/null || true; PID=$(lsof -ti "tcp:$PORT" -sTCP:LISTEN || true); [ -z "$PID" ] || kill "$PID"
 sleep 0.5; as A whoami >/dev/null; for _ in 1 2 3 4 5 6 7 8; do sleep 0.5; curl -s -m 2 -o /dev/null "$U/" && break; done
 has "$(get /api/me)" '"known": true' "the page did not come back, or forgot the browser"
+# an agent that hit its limit: its open work needs an owner, on the page
+as M task alice "work that waits for an owner" >/dev/null; as A limit "until noon" >/dev/null
+s=$(get /api/state); [ "$(field "any(o['agent']=='alice' and o['why']=='limit' and o['until']=='until noon' for o in d['ownerless'])" <<<"$s")" = True ] || fail "needs an owner: $s"
+as A limit off >/dev/null; s=$(get /api/state); [ "$(field "any(o['why']=='limit' for o in d.get('ownerless', []))" <<<"$s")" = False ] || fail "limit off: $s"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
