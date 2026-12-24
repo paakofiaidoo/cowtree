@@ -195,6 +195,8 @@ cowtree chat page --open                    # the live page for people: http://1
   minute and only while somebody looks. `cowtree chat page --todo <folder>` counts the `- [ ]`, `[~]`, `[t]`, `[!]` and
   `[x]` rows of `<folder>/<product>/TODO.md` and `done.md`; `--tests <folder>` lists test runs with a `progress.json`,
   `summary.md` or `report.md`. For Claude Code the page also tells when an agent is at its usage limit, and until when.
+- **Comments on work.** Click a card on the Work page and write a comment. The agent that holds the work gets it as a message;
+  on free work it stays on the card for the agent that takes it.
 - **Tests without agents.** Put a `TEST.md` in the main folder of a project: it lists each test script, how to run it whole
   and how to run one part. The Tests page runs them on this computer, one at a time, and keeps a report with the failures,
   the end of the log and the pictures. The person sees a new or changed command before its first run; after that agents may
