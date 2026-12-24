@@ -14,6 +14,11 @@ pub fn keep(db: &Connection, id: i64, version: i64, status: &str, note: &str) ->
     Ok(())
 }
 
+/// Nobody approves what cannot be seen.
+pub fn gone(db: &Connection, id: i64) -> Res<bool> {
+    Ok(one(db, "select path from mocks where id=?", [id], |r| r.get::<_, String>(0))?.is_some_and(|p| !std::path::Path::new(&p).is_file()))
+}
+
 /// Only the page calls this, for the person who signed in with the PIN.
 pub fn disapprove(db: &Connection, id: i64, agent: &str, version: i64, note: &str) -> Res<String> {
     let note = short(&clean(note), 300);

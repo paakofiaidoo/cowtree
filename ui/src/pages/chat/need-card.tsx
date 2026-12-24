@@ -1,6 +1,6 @@
 import { memo, type ReactNode } from "react"
 import { AgentName, Face } from "@/components/face"
-import { DisapproveButton } from "@/components/mock-decide"
+import { DisapproveButton, MockDecide } from "@/components/mock-decide"
 import { MockPreview } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
 import { RichText } from "@/components/rich-text"
@@ -122,6 +122,7 @@ export function MockAnswer({ need }: { need: Need }) {
   const { box, text, setText, note, sending, send, written, bad } = useAnswer(need)
   const who = useHub((s) => nameOf(s, need.agent))
   const say = (what: "approve" | "changes" | "comment", ok: string) => void send(() => act("mock", { id: need.id, what, text: text.trim() }), ok, [box])
+  if (need.kind === "mock" && need.mock.gone) return <MockDecide mock={need.mock} />
   return (
     <>
       <TextField id={box} label="What must change, or a comment" value={text} onChange={setText} bad={bad} />

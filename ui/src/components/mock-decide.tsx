@@ -66,6 +66,17 @@ export function DisapproveButton({ mock }: { mock: Mock }) {
 export function MockDecide({ mock }: { mock: Mock }) {
   const who = useHub((s) => nameOf(s, mock.agent))
   const { note, sending, send } = useSend(`mock${mock.id}-approve`)
+  if (mock.gone)
+    return (
+      <div className="flex flex-col gap-2">
+        <div>
+          <Button variant="outline" disabled={sending} onClick={() => void send(() => act("mock", { id: mock.id, what: "disapprove", text: "file gone" }), `Dismissed. ${who} was told.`)}>
+            Dismiss
+          </Button>
+        </div>
+        <SendNote note={note} />
+      </div>
+    )
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">

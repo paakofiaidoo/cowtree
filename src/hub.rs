@@ -770,6 +770,9 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
         "disapprove" => return crate::mocks::disapprove(db, id, &agent, version, text),
         _ => return refused("unknown answer"),
     };
+    if what == "approve" && crate::mocks::gone(db, id)? {
+        return refused("the file of this mock is gone, so it cannot be approved. Dismiss it, or ask the agent to show it again");
+    }
     if what != "approve" && text.is_empty() {
         return refused(if what == "changes" { "write what must change" } else { "the text is empty" });
     }

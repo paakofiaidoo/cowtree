@@ -107,7 +107,8 @@ out=$(curl -sS -m 10 -D - -o /dev/null -H "If-None-Match: $TAG" "$U/mock/1/$TOK/
 mkdir -p "$T/gone"; echo '<h1>Old</h1>' >"$T/gone/index.html"; as A mock "$T/gone/index.html" Old screen >/dev/null; rm "$T/gone/index.html"
 s=$(get /api/state); TOK2=$(field "[m['token'] for m in d['mocks'] if m['title']=='Old screen'][0]" <<<"$s"); [ "$(field "[m.get('gone') for m in d['mocks'] if m['title']=='Old screen'][0]" <<<"$s")" = True ] || fail "gone in state: $s"
 out=$(curl -sS -m 10 -D - "$U/mock/2/$TOK2/"); has "$out" "404 Not Found" "gone mock"; has "$out" "The file of this mock is gone" "gone text"; has "$out" "sandbox allow-scripts" "gone page is sandboxed"
-echo '<h1>Old</h1>' >"$T/gone/index.html"; post /api/mock '{"id":2,"what":"approve"}' >/dev/null; as A inbox >/dev/null
+has "$(post /api/mock '{"id":2,"what":"approve"}')" "cannot be approved" "approve what is gone"
+has "$(post /api/mock '{"id":2,"what":"disapprove","text":"file gone"}')" "to alice" "dismiss"; has "$(as A inbox)" "mock 2 v1 disapproved: file gone" "dismiss message"
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
 out=$(post /api/mock '{"id":1,"what":"changes"}'); has "$out" "write what must change" "changes without text"
