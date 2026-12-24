@@ -100,6 +100,14 @@ has "$(as A mock "$T/mock/index.html" Home screen)" "mock 1 is on the page" "moc
 s=$(get /api/state); TOK=$(field "d['mocks'][0]['token']" <<<"$s"); [ "$(field "d['mocks'][0]['file']" <<<"$s")" = index.html ] || fail "mock in state: $s"; hasnt "$s" "$T/mock" "the full path leaves the hub"
 out=$(curl -sS -m 10 -D - "$U/mock/1/$TOK/"); has "$out" "Home screen" "mock page"; has "$out" "sandbox allow-scripts" "mock is not sandboxed"; hasnt "$out" "frame-ancestors" "a mock cannot show its own screens in frames"
 has "$(curl -sS -m 10 "$U/mock/1/$TOK/css/a.css")" "color:green" "file beside the mock"
+# a mock that shows itself in many frames is sent once: the browser asks again and gets 304
+TAG=$(curl -sS -m 10 -D - -o /dev/null "$U/mock/1/$TOK/" | tr -d '\r' | sed -n 's/^ETag: //p'); [ -n "$TAG" ] || fail "a mock has no ETag"
+out=$(curl -sS -m 10 -D - -o /dev/null -H "If-None-Match: $TAG" "$U/mock/1/$TOK/"); has "$out" "304 Not Modified" "mock asked again"; has "$out" "sandbox allow-scripts" "304 keeps the sandbox"
+# the file of a mock is gone: the frame says so, and the page knows it
+mkdir -p "$T/gone"; echo '<h1>Old</h1>' >"$T/gone/index.html"; as A mock "$T/gone/index.html" Old screen >/dev/null; rm "$T/gone/index.html"
+s=$(get /api/state); TOK2=$(field "[m['token'] for m in d['mocks'] if m['title']=='Old screen'][0]" <<<"$s"); [ "$(field "[m.get('gone') for m in d['mocks'] if m['title']=='Old screen'][0]" <<<"$s")" = True ] || fail "gone in state: $s"
+out=$(curl -sS -m 10 -D - "$U/mock/2/$TOK2/"); has "$out" "404 Not Found" "gone mock"; has "$out" "The file of this mock is gone" "gone text"; has "$out" "sandbox allow-scripts" "gone page is sandboxed"
+echo '<h1>Old</h1>' >"$T/gone/index.html"; post /api/mock '{"id":2,"what":"approve"}' >/dev/null; as A inbox >/dev/null
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
 out=$(post /api/mock '{"id":1,"what":"changes"}'); has "$out" "write what must change" "changes without text"
@@ -114,7 +122,7 @@ out=$(post /api/mock '{"id":1,"what":"disapprove","text":"the title is too small
 out=$(as A inbox); has "$out" "FROM THE PERSON" "disapprove comes from the person"; has "$out" "mock 1 v3 disapproved: the title is too small" "disapprove message"
 has "$(as A mocks)" "mock 1 · disapproved · version 3" "disapproved in the list"
 out=$(as A mock status 1); has "$out" "mock 1 · version 3 · disapproved" "status"; has "$out" "note: the title is too small" "status note"; has "$out" "version 2 · approved" "older version keeps its state"; has "$out" "version 1 · changes · bigger buttons" "older version keeps its note"
-s=$(get /api/state); [ "$(field "(d['mocks'][0]['status'], d['mocks'][0]['note'], [(p['version'], p['status']) for p in d['mocks'][0]['past']])" <<<"$s")" = "('disapproved', 'the title is too small', [(2, 'approved'), (1, 'changes')])" ] || fail "disapproved in state: $s"
+s=$(get /api/state); [ "$(field "[(m['status'], m['note'], [(p['version'], p['status']) for p in m['past']]) for m in d['mocks'] if m['id']==1][0]" <<<"$s")" = "('disapproved', 'the title is too small', [(2, 'approved'), (1, 'changes')])" ] || fail "disapproved in state: $s"
 as A mock "$T/mock/index.html" Home screen >/dev/null; out=$(as A mock status 1); has "$out" "mock 1 · version 4 · waiting" "a new version waits again"; has "$out" "note: none" "no note yet"; has "$out" "version 3 · disapproved · the title is too small" "the old version keeps disapproved"
 out=$(post /api/mock '{"id":1,"what":"disapprove"}'); has "$out" "to alice" "disapprove without a note"; has "$(as A inbox)" "mock 1 v4 disapproved" "message without a note"
 no "no mock 9" as A mock status 9; no "by its number" as A mock status x

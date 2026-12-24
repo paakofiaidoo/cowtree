@@ -566,7 +566,7 @@ function viewAgents() {
       el("td", {}, nowText(a), el("small", {}, a.status === "invited" ? "" : cut(worksOn(a), 48))), S.health ? el("td", {class: "hide"}, a.status === "invited" ? "-" : el("span", {class: "st " + (a.seen >= S.health ? "ok" : "bad")}, a.seen >= S.health ? "Answered" : "No answer")) : null, el("td", {class: "hide"}, a.tool || "-", el("small", {}, a.role)), el("td", {class: "num"}, openWork(a.name).length), el("td", {class: "num hide"}, a.points, el("small", {}, a.first + " right")), el("td", {class: "num hide"}, a.false),
       wakeCell(a), el("td", {}, a.role === "master" ? dim("Master") : removeBtn(a, "Delete"))))))), note("wake"), wakeBox());
 }
-const MOCK = {open: ["Waits for you", "you"], approved: ["Approved", "ok"], changes: ["Changes asked", "bad"]};
+const MOCK = {open: ["Waits for you", "you"], approved: ["Approved", "ok"], changes: ["Changes asked", "bad"], disapproved: ["Disapproved", "bad"]};
 function viewMocks() {
   return el("main", {class: "page", "data-id": "mocks"}, el("h1", {}, "Mocks"), el("p", {}, "Screens the agents drew before they build them. Click one to look at it and answer."),
     S.mocks.length ? el("div", {class: "gal"}, S.mocks.map(m => el("div", {class: "g", role: "button", tabIndex: 0, "data-id": "g" + m.id, onclick: lookAt(m.id), onkeydown: e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); lookAt(m.id)(); } }}, preview(m), el("div", {}, el("b", {}, m.title), el("span", {}, "From " + nameOf(m.agent) + ", version " + m.version + ", ", time(m.at)), el("div", {}, el("span", {class: "st " + MOCK[m.status][1]}, MOCK[m.status][0])))))) : el("div", {class: "sheet"}, el("p", {class: "nt"}, "No mocks yet. An agent shows one with: cowtree chat mock <file> <title>")));

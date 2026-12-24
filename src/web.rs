@@ -377,6 +377,7 @@ fn state(db: &Connection) -> Res<Value> {
     for m in &mut mocks {
         let path = m.shift_remove("path").unwrap_or_default();
         m.insert("file".into(), path.as_str().unwrap_or("").rsplit('/').next().into());
+        if !Path::new(path.as_str().unwrap_or("")).is_file() { m.insert("gone".into(), true.into()); }
         crate::mocks::fill(db, m)?;
     }
     let total: i64 = db.query_row("select count(*) from messages", [], |r| r.get(0))?;
@@ -709,7 +710,7 @@ impl Client<'_> {
         let path = r.path.split('#').next().unwrap_or("");
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
         if path == "/api/agent/live" { return self.agent_live(db, r) }
-        if let Some(rest) = path.strip_prefix("/mock/") { return self.mock(db, rest) }
+        if let Some(rest) = path.strip_prefix("/mock/") { return self.mock(db, r, rest) }
         if let Some(f) = page(path) { return self.page_file(r, f) }
         if path == "/api/me" { return self.json(&json!({"known": known(db, self.token(r))?, "pin": !hub::option(db, "web_pin")?.is_empty()})) }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
@@ -766,15 +767,22 @@ impl Client<'_> {
     }
 
     /// A mock is code of an agent: it runs in a sandbox without the cookie of the person, and its token opens only its own folder.
-    fn mock(&mut self, db: &Connection, path: &str) -> Answer<()> {
+    fn mock(&mut self, db: &Connection, r: &Request, path: &str) -> Answer<()> {
         let mut parts = path.splitn(3, '/');
         let (id, token, rest) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
         let id = if id.bytes().all(|b| b.is_ascii_digit()) { id.parse::<i64>().ok() } else { None };
         let found = db.query_row("select path, token from mocks where id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional()?;
-        let Some(raw) = found.filter(|m| same(m.1.as_bytes(), token.as_bytes())).and_then(|m| mock_file(Path::new(&m.0), &unquote(rest))) else {
-            return self.fail(404, "not found");
+        let Some(mock) = found.filter(|m| same(m.1.as_bytes(), token.as_bytes())) else { return self.fail(404, "not found") };
+        let sandbox = ("Content-Security-Policy", "sandbox allow-scripts");
+        let Some(raw) = mock_file(Path::new(&mock.0), &unquote(rest)) else {
+            if !rest.is_empty() { return self.fail(404, "not found") }
+            return Ok(self.send(404, GONE.as_bytes(), "text/html", &[sandbox])?);
         };
-        Ok(self.send(200, &raw.1, kind(&raw.0), &[("Content-Security-Policy", "sandbox allow-scripts")])?)
+        // A mock may show itself in many frames, or load one file many times: the browser asks again, and gets it only when it changed.
+        let etag = format!("\"{:x}\"", Sha256::digest(&raw.1));
+        let headers = [sandbox, ("ETag", etag.as_str()), ("Cache-Control", "no-cache")];
+        if r.header("If-None-Match").split(',').any(|t| t.trim().trim_start_matches("W/") == etag) { return Ok(self.send(304, b"", "", &headers)?) }
+        Ok(self.send(200, &raw.1, kind(&raw.0), &headers)?)
     }
 
     /// An agent that sends its chat key, for example with curl: its name, since when it is here, and the key.
@@ -849,6 +857,8 @@ impl Client<'_> {
 }
 
 const JSON: &str = "application/json";
+/// Shown in the frame when the agent moved or deleted the file of a mock.
+const GONE: &str = "<!doctype html><meta charset=utf-8><title>Mock file is gone</title><body style=\"font:600 2rem system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555;text-align:center\"><p>The file of this mock is gone.<br>Ask the agent to show it again.</p>";
 
 fn reason(code: u16) -> &'static str {
     match code {
