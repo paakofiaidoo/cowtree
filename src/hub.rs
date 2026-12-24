@@ -373,6 +373,7 @@ pub fn connect(create: bool) -> Res<Connection> {
     db.busy_timeout(Duration::from_secs(15))?;
     db.query_row("pragma journal_mode=wal", [], |_| Ok(()))?;
     db.execute_batch(SCHEMA)?;
+    db.execute_batch(crate::mocks::SCHEMA)?;
     for (table, col) in LATER_COLUMNS {
         if !exists(&db, "select 1 from pragma_table_info(?) where name=?", [table, col])? {
             // Another process may have added it in between; a real fault shows at the next statement.
@@ -766,13 +767,18 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
         "approve" => ("APPROVED", "approved"),
         "changes" => ("CHANGES ASKED", "changes"),
         "comment" => ("comment", ""),
+        "disapprove" => return crate::mocks::disapprove(db, id, &agent, version, text),
         _ => return refused("unknown answer"),
     };
+    if what == "approve" && crate::mocks::gone(db, id)? {
+        return refused("the file of this mock is gone, so it cannot be approved. Dismiss it, or ask the agent to show it again");
+    }
     if what != "approve" && text.is_empty() {
         return refused(if what == "changes" { "write what must change" } else { "the text is empty" });
     }
     if !status.is_empty() {
         db.execute("update mocks set status=? where id=?", params![status, id])?;
+        crate::mocks::keep(db, id, version, status, &short(&clean(text), 300))?;
     }
     event(db, "user", &format!("mock {}", head.to_lowercase()), &format!("mock {id}"))?;
     let more = if text.is_empty() { String::new() } else { format!(". {text}") };

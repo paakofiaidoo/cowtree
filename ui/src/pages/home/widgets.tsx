@@ -186,7 +186,7 @@ export function MessagesWidget() {
   )
 }
 
-const MOCK_STATE = { open: ["Waits for you", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "destructive"] } as const
+const MOCK_STATE = { open: ["Waits for you", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "destructive"], disapproved: ["Disapproved", "destructive"] } as const
 
 export function MockWidget() {
   const mock = useHub((s) => s.mocks.find((m) => m.status === "open") ?? s.mocks[0])

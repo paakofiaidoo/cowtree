@@ -537,7 +537,7 @@ fn commands() -> Vec<Cmd> {
         "master: let an agent that can only read and write files talk through out.md and in.md in a folder",
         &[arg("agent"), arg("dir")],
     );
-    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version", &[arg("file"), arg("title").nargs('+')]);
+    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version. mock status <id>: what the person said", &[arg("file"), arg("title").nargs('+')]);
     c("mocks", mocks, "the mocks and what the person said", &[]);
     let todo = arg("--todo").help("folder with <product>/TODO.md files for the Progress page; empty switches it off");
     let tests = arg("--tests").help("folder with the results of test runs");
@@ -1343,7 +1343,7 @@ fn start(a: &Args) -> Res<()> {
             o.push("THE MASTER IS AWAY and no lead is here to stand in. Go on with your open work; ask the person with: cowtree chat ask user".into());
         }
         if is_master || !has_work {
-            o.push("KEEP LISTENING, so that a message or a ping wakes you\n  Run in the background, and again each time it ends: cowtree chat inbox --wait 3600".into());
+            o.push("KEEP LISTENING, so that a message or a ping wakes you\n  Run in the foreground, as the last command of your turn, and again each time it ends: cowtree chat inbox --wait 3600".into());
         }
         if lead {
             let sql = "select name from agents a where role='agent' and status='active' and seen>? and not exists
@@ -1677,6 +1677,12 @@ A message starts with @ and a name at the start of a line. It runs to the next s
 }
 
 fn mock(a: &Args) -> Res<()> {
+    if a.text("file") == "status" && !Path::new("status").is_file() {
+        let db = connect(false)?;
+        me(&db, &[])?;
+        let Ok(id) = a.words("title").trim().parse::<i64>() else { return refused("name the mock by its number: cowtree chat mock status 3") };
+        return out(&crate::mocks::status(&db, id)?);
+    }
     let path = realpath(a.text("file"));
     let low = path.to_lowercase();
     if !Path::new(&path).is_file() || !MOCK_FILES.iter().any(|e| low.ends_with(e)) {

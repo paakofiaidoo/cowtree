@@ -37,7 +37,7 @@ as M init boss >/dev/null
 as A join "$(as M invite alice --tool kiro | grep -oE 'cti_[0-9a-f]+')" >/dev/null
 has "$(as A start | tail -1)" "cowtree_chat" "the loop in the words of an MCP tool"
 claude_agent bob $S
-has "$(CLAUDE_CODE_SESSION_ID=$S "$CT" chat start)" "STAY AWAKE: 1) run: cowtree chat start" "start ends with the loop"
+has "$(CLAUDE_CODE_SESSION_ID=$S "$CT" chat start)" "STAY AWAKE: 1) run: cowtree chat start" "start ends with the loop"; has "$(CLAUDE_CODE_SESSION_ID=$S "$CT" chat start)" "run in the foreground, as the last command of your turn: cowtree chat inbox --wait 3600" "the wait runs in the foreground"
 log_for $S
 
 # who may set a command, and what it may not hold

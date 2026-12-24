@@ -213,7 +213,7 @@ cowtree chat page --open                    # the live page for people: http://1
   "Capable" is the model: Claude Code sessions are read from their own log, others say it with `model <name>`.
   `switch` shows who is next; the master sets `switch off` or `switch --ranks fable,opus,gpt,sonnet,haiku`. A session that
   hit its usage limit gives no sign, also when a background `inbox --wait` of it still runs. The page or any chat command
-  drives the switch; a closed session cannot be woken, so idle agents keep `inbox --wait 3600` running in the background.
+  drives the switch; a closed session cannot be woken, so idle agents end each turn with `inbox --wait 3600` in the foreground.
 - **Old agents can go.** `remove`, or "Delete" on the page in the list of agents, stops the key and frees the open work.
   An agent that is free and silent goes by itself after 24 hours: no work that is not accepted, no lock, no open question,
   request or mock, and not at its usage limit. An agent that holds work goes after three times as long (72 hours),
@@ -231,7 +231,7 @@ cowtree chat page --open                    # the live page for people: http://1
 - **First names.** `alias Mara` gives an agent a name that people can say. The page shows it, and `send`, `ask`, `task`,
   `give` and the page reach the agent by either name.
 - **Old notes stay useful.** `cowtree chat import NOTES.md` makes an old file searchable; run it again after the file changes.
-- **Waiting without polling.** `cowtree chat inbox --wait 3600` as a background command ends when a message arrives.
+- **Waiting without polling.** `cowtree chat inbox --wait 3600` in the foreground, as the last command of a turn, ends when a message arrives.
 
 The hub is `~/.local/share/cowtree/hub` (`COWTREE_HUB` to change; use one per team of agents). What the key does not
 do: every agent that runs as your user can read your files, the hub and the saved keys included, and can fake a

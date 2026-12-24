@@ -3,6 +3,7 @@ mod chat;
 mod dedupe;
 mod hub;
 mod mcp;
+mod mocks;
 mod owned;
 mod pulls;
 mod term;
