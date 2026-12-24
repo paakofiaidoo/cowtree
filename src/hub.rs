@@ -62,6 +62,8 @@ pub struct Agent {
     pub alias: String,
     pub session: String,
     pub model: String,
+    /// It joined without a code, and nobody has given it a code or a role since.
+    pub own: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -113,6 +115,7 @@ impl Agent {
             alias: r.get("alias")?,
             session: r.get("session")?,
             model: r.get("model")?,
+            own: !r.get::<_, String>("own")?.is_empty(),
         })
     }
 }
@@ -208,11 +211,12 @@ create table if not exists mocks(id integer primary key autoincrement, agent tex
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 ";
-const LATER_COLUMNS: [(&str, &str); 11] = [
+const LATER_COLUMNS: [(&str, &str); 12] = [
     ("messages", "options"),
     ("agents", "alias"),
     ("agents", "session"),
     ("agents", "model"),
+    ("agents", "own"),
     ("tasks", "stage"),
     ("tasks", "pos"),
     ("tasks", "title"),
@@ -435,13 +439,17 @@ pub fn my_key() -> Res<Option<String>> {
 /// The caller, without a sign of life.
 pub fn me_quiet(db: &Connection, roles: &[&str]) -> Res<Agent> {
     let Some(key) = my_key()? else {
-        return refused("this session has not joined. Ask the master for an invite, then: cowtree chat join <code>");
+        return refused(if self_join(db)? {
+            "this session has not joined. Join now: cowtree chat join --name <seat> --tool <your tool>. The seat is what you work on, for example web-fixes"
+        } else {
+            "this session has not joined. Ask the master for an invite, then: cowtree chat join <code>"
+        });
     };
     let Some(a) = one(db, "select * from agents where key_hash=?", [digest(&key)], Agent::from_row)? else {
         return refused("this key is not valid (it was replaced or never existed). Ask the master for a new invite");
     };
     if a.status != "active" {
-        return refused(format!("{} was removed: by the person, the master, or because it was free and silent. Ask the master for a new invite to come back", a.name));
+        return refused(format!("{} was removed: by the person, the master, or because it was free and silent. If it was only silent: cowtree chat join. Else ask the master for a new invite", a.name));
     }
     if !roles.is_empty() && !roles.contains(&a.role.as_str()) {
         return refused(format!("only {} can do this; {} is {}", roles.join(" or "), a.name, a.role));
@@ -856,8 +864,9 @@ pub fn check_name(name: &str) -> Res<()> {
     }
     refused(format!("bad name '{name}': use 2-32 of a-z, 0-9 and -, and not {}", RESERVED.join(", ")))
 }
+/// A first name that nobody may take.
 pub fn is_reserved(name: &str) -> bool {
-    RESERVED.contains(&name)
+    RESERVED.contains(&name) || TITLES.contains(&name)
 }
 
 /// (code, the agent had a key)
@@ -884,9 +893,66 @@ pub fn invite(db: &Connection, by: &str, name: &str, role: &str, tool: &str) -> 
     event(db, by, "invite", name)?;
     Ok((code, old.is_some_and(|o| o.status == "active")))
 }
+/// How many agents may join by themselves in one hour.
+const OWN_JOINS: i64 = 10;
+/// Words that make a name look like somebody with more rights.
+const TITLES: [&str; 5] = ["admin", "master", "owner", "person", "root"];
+
+/// Agents may join without a code. The person switches it on the page.
+pub fn self_join(db: &Connection) -> Res<bool> {
+    Ok(option(db, "self_join")? != "off")
+}
+pub fn set_self_join(db: &Connection, on: bool) -> Res<String> {
+    set_option(db, "self_join", if on { "" } else { "off" })?;
+    event(db, "user", if on { "agents may join by themselves" } else { "agents need a code to join" }, "all")?;
+    Ok(if on { "Agents can join by themselves now." } else { "An agent needs a code from you or the master now." }.into())
+}
+
+/// A session joins without a code, as an ordinary agent under a name that nobody ever had.
+/// The page and the file box do not reach this. The limits stop mistakes, not an attacker: a program of this user can write the hub file.
+pub fn join_self(db: &Connection, name: &str, tool: &str, key: &str) -> Res<()> {
+    if !self_join(db)? { return refused("agents need a code to join here. Ask the master for an invite, then: cowtree chat join <code>") }
+    check_name(name)?;
+    if name.split('-').any(|w| TITLES.contains(&w) || RESERVED.contains(&w)) {
+        return refused(format!("the name {name} looks like somebody with more rights. Name your seat after your work, for example web-fixes"));
+    }
+    if exists(db, "select 1 from agents where name=?1 or lower(alias)=?1", [name])? {
+        return refused(format!("{name} is or was another agent. Take another name; to get this one, ask the master for an invite"));
+    }
+    if exists(db, "select 1 where (select count(*) from events where action='joins by itself' and at>?1)>=?2", params![now() - 3600.0, OWN_JOINS])? {
+        return refused(format!("{OWN_JOINS} agents joined by themselves in the last hour. A code still works: wait, or ask the master for an invite"));
+    }
+    let sql = "insert into agents(name,role,tool,key_hash,status,since,seen,own) values(?,'agent',?,?,'active',?,?,'1')";
+    db.execute(sql, params![name, short(&clean(tool), 20), digest(key), top_id(db)?, now()])?;
+    event(db, name, "joins by itself", name)?;
+    if let Some(m) = master(db)? {
+        tell(db, "system", &m.name, &format!("{name} joined by itself{}. Give it work: cowtree chat task {name} \"...\". Not yours? cowtree chat remove {name}", if tool.is_empty() { String::new() } else { format!(" ({})", short(&clean(tool), 20)) }))?;
+    }
+    Ok(())
+}
+
+/// The master or the person knows this agent: from now on it has the rights of every other agent.
+pub fn confirm(db: &Connection, by: &str, name: &str) -> Res<String> {
+    if db.execute("update agents set own='' where name=? and own<>'' and status<>'removed'", [name])? == 0 { return refused(format!("{name} does not wait to be confirmed")) }
+    event(db, by, "confirm", name)?;
+    Ok(format!("{name} is confirmed"))
+}
+
+/// A session comes back with its old key, when it was removed only for being silent.
+pub fn come_back(db: &Connection, key: &str) -> Res<Option<String>> {
+    let Some(a) = one(db, "select * from agents where key_hash=? and status='removed'", [digest(key)], Agent::from_row)? else { return Ok(None) };
+    let by = one(db, "select actor from events where action='remove' and target=? order by id desc limit 1", [&a.name], |r| r.get::<_, String>(0))?;
+    if by.as_deref() != Some("system") { return refused(format!("{} was removed by the person or the master. Only a new invite brings it back", a.name)) }
+    if !self_join(db)? { return refused("agents need a code to join here. Ask the master for an invite, then: cowtree chat join <code>") }
+    db.execute("update agents set status='active', seen=? where name=?", params![now(), a.name])?;
+    event(db, &a.name, "comes back", &a.name)?;
+    Ok(Some(a.name))
+}
+
 /// Older codes of this name stop.
 pub fn new_code(db: &Connection, name: &str, code: &str, hours: i64) -> Res<()> {
     db.execute("update invites set used=1 where name=?", [name])?;
+    db.execute("update agents set own='' where name=?", [name])?;
     db.execute("insert into invites(code_hash,name,expires) values(?,?,?)", params![digest(code), name, now() + hours as f64 * 3600.0])?;
     Ok(())
 }
@@ -912,7 +978,7 @@ pub fn remove(db: &Connection, actor: &str, name: &str) -> Res<String> {
         Some(t) if t.status != "removed" => {}
         _ => return refused(format!("no agent {name}")),
     }
-    db.execute("update agents set status='removed', alias='', role='agent' where name=?", [name])?;
+    db.execute("update agents set status='removed', alias='', role='agent', grants='' where name=?", [name])?;
     db.execute("update invites set used=1 where name=?", [name])?;
     db.execute("delete from locks where agent=?", [name])?;
     free_tasks(db, name, "", &format!("{name} was removed"))?;
@@ -1102,7 +1168,7 @@ pub fn ranks(db: &Connection) -> Res<String> {
 pub fn candidates(db: &Connection, old: &str, tried: &[String]) -> Res<Vec<String>> {
     let (ranks, deputies, near) = (ranks(db)?, option(db, "deputies")?, now() - NEAR);
     let mut out = vec![];
-    for a in rows(db, "select * from agents where status='active' and key_hash is not null and tool<>'files' and name<>?", [old], Agent::from_row)? {
+    for a in rows(db, "select * from agents where status='active' and key_hash is not null and tool<>'files' and own='' and name<>?", [old], Agent::from_row)? {
         let (t, model, _) = life(&a);
         if tried.contains(&a.name) || t < near {
             continue;

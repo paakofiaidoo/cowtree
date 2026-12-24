@@ -180,4 +180,37 @@ assert call("done", "1", text="x")[1] and call("inbox", "--wait", "9")[1]
 p.stdin.close(); p.wait()
 PY
 has "$(as A2 inbox)" "--from mcp" mcp-delivery
-echo "PASS chat: keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP"
+
+# joining without a code
+no "Join now: cowtree chat join --name" as N1 inbox
+no "name your seat" as N1 join
+no "bad name" as N1 join --name "Web Fixes"
+for bad in fittaa-master the-user admin system-2; do no "more rights" as N1 join --name $bad; done
+no "is or was another agent" as N1 join --name alice; no "is or was another agent" as N1 join --name eve
+has "$(as N1 join --name web-fixes --tool claude)" "joined as web-fixes" "joins by itself"
+has "$(as N1 whoami)" "web-fixes (agent)" "an ordinary agent"
+no "already web-fixes" as N1 join --name second
+has "$(as B inbox)" "web-fixes joined by itself (claude)" "the master hears it"
+no "only master" as N1 remove alice; no "only" as N1 remember rule x y; no "only master" as N1 invite pal
+sql() { python3 -c "import sqlite3,sys; d=sqlite3.connect(sys.argv[1]); print(*[r[0] for r in d.execute(sys.argv[2])]); d.commit()" "$T/hub/hub.db" "$1"; }
+# the master role: never for one that joined by itself, until it is confirmed
+as N1 start >/dev/null
+offer() { sql "update agents set seen=1 where role='master'" >/dev/null; sql "insert or replace into settings values('switch','{\"old\":\"bob\",\"since\":2,\"pings\":5,\"at\":$(date +%s),\"tried\":[],\"offer\":\"all\"}')" >/dev/null; }
+offer; hasnt "$(as N1 start)" "takeover" "no offer at start"; no "joined without a code" as N1 takeover
+sql "delete from settings where key='switch'" >/dev/null
+no "joined without a code" as N1 order "Paint it red"; no "first name is" as N1 alias Master; no "only master" as N1 confirm web-fixes
+as B grant web-fixes main >/dev/null 2>&1 || true
+has "$(as B confirm web-fixes)" "is confirmed" confirm; no "does not wait" as B confirm web-fixes; as N1 order "Paint it red" >/dev/null
+sql "update agents set own='1' where name='web-fixes'" >/dev/null; as B role web-fixes lead >/dev/null; [ -z "$(sql "select own from agents where name='web-fixes'")" ] || fail "a role confirms it"
+as B role web-fixes agent >/dev/null
+# removed by the master: stays out; removed for silence: comes back with its key
+as B remove web-fixes >/dev/null; [ -z "$(sql "select grants from agents where name='web-fixes'")" ] || fail "the terminal right stays after a removal"; no "Only a new invite" as N1 join; no "Only a new invite" as N1 join --name other
+as N2 join --name docs >/dev/null
+sql "update agents set status='removed' where name='docs'" >/dev/null; sql "insert into events(actor,action,target,at) values('system','remove','docs',1)" >/dev/null
+no "cowtree chat join" as N2 inbox; has "$(as N2 join)" "joined as docs" "comes back"; has "$(as N2 whoami)" "docs (agent)" "with its old key"
+# limit, and off
+for i in $(seq 8); do as "L$i" join --name "extra-$i" >/dev/null; done; no "in the last hour" as L9 join --name extra-9
+sql "insert into settings values('self_join','off')" >/dev/null
+no "need a code" as L9 join --name extra-9; no "Ask the master for an invite" as L9 inbox
+as L9 join "$(code "$(as B invite extra-9)")" >/dev/null
+echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP"

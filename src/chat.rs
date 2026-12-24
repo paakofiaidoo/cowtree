@@ -456,9 +456,10 @@ fn commands() -> Vec<Cmd> {
     const GRANTS: &[&str] = &["terminal"];
     c("init", init, "start the hub; this session becomes the master", &[NAME, arg("--tool")]);
     c("invite", cmd_invite, "master: make a code for one agent (again for a new key)", &[NAME, arg("--role").choices(ROLES), arg("--tool")]);
-    c("join", join, "join with a code from the master", &[arg("code")]);
+    c("join", join, "join: with --name and no code, as an ordinary agent; or with a code from the master", &[arg("code").nargs('?'), arg("--name"), arg("--tool")]);
     c("alias", alias, "give yourself a first name that people can say, like Mara; messages reach you by it too", &[NAME]);
     c("remove", cmd_remove, "master: stop the key of an agent", &[NAME]);
+    c("confirm", confirm_agent, "master: an agent that joined by itself gets the rights of every other agent", &[NAME]);
     c("role", role, "master: make an agent a lead, or an agent again", &[NAME, arg("role").choices(ROLES)]);
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
@@ -711,10 +712,19 @@ pub fn rename(db: &Connection, name: &str, alias: &str) -> Res<String> {
 fn join(a: &Args) -> Res<()> {
     let db = connect(false)?;
     let key = format!("ctk_{}", token_hex(32));
-    let (name, master, rules) = write(&db, |db| {
+    let (name, new, master, rules) = write(&db, |db| {
         let mine = |k: String| one(db, "select name from agents where key_hash=? and status='active'", [digest(&k)], |r| r.get::<_, String>(0));
         if let Some(n) = my_key()?.map_or(Ok(None), mine)? {
             return refused(format!("this session is already {n}"));
+        }
+        if a.text("code").is_empty() {
+            let back = my_key()?.map_or(Ok(None), |k| come_back(db, &k))?;
+            let found = |name: String, own: bool| Ok((name, own, master_name(db)?, rows(db, RULES, [], |_| Ok(()))?.len()));
+            if let Some(name) = back { return found(name, false) }
+            let name = a.text("name").trim().to_lowercase();
+            if name.is_empty() { return refused("name your seat after your work: cowtree chat join --name web-fixes --tool claude; or use a code: cowtree chat join <code>") }
+            join_self(db, &name, a.text("tool"), &key)?;
+            return found(name, true);
         }
         let code = digest(a.text("code").trim());
         let Some(name) = one(db, "select name from invites where code_hash=? and used=0 and expires>=?", params![code, now()], |r| r.get::<_, String>(0))? else {
@@ -723,9 +733,10 @@ fn join(a: &Args) -> Res<()> {
         db.execute("update invites set used=1 where code_hash=?", [code])?;
         db.execute("update agents set key_hash=?, status='active', seen=? where name=?", params![digest(&key), now(), name])?;
         event(db, &name, "join", &name)?;
-        Ok((name, master_name(db)?, rows(db, RULES, [], |_| Ok(()))?.len()))
+        Ok((name, true, master_name(db)?, rows(db, RULES, [], |_| Ok(()))?.len()))
     })?;
-    out(&format!("joined as {name}; the master is {master}\n{}", save_key(&key, &name)?))?;
+    let saved = if new { save_key(&key, &name)? } else { "its old key works again".into() };
+    out(&format!("joined as {name}; the master is {master}\n{saved}"))?;
     out(&format!("now run: cowtree chat start ({rules} rules and decisions to read; you cannot write before that)"))?;
     out("people read everything written here. Points come from checked work and honest reports; a false proof costs more than it earns")
 }
@@ -743,10 +754,15 @@ fn role(a: &Args) -> Res<()> {
         if t.role == "master" {
             return refused("to give the master role away, use: cowtree chat handover <name>");
         }
-        db.execute("update agents set role=? where name=?", [role, name])?;
+        db.execute("update agents set role=?, own='' where name=?", [role, name])?;
         event(db, &who.name, &format!("role {role}"), name)
     })?;
     out(&format!("{name} is {role}"))
+}
+
+fn confirm_agent(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    out(&write(&db, |db| crate::hub::confirm(db, &me(db, &["master"])?.name, a.text("name")))?)
 }
 
 fn handover(a: &Args) -> Res<()> {
@@ -798,6 +814,7 @@ fn takeover(_: &Args) -> Res<()> {
         if who.name == m.name {
             return refused("you are the master already");
         }
+        if who.own { return refused("you joined without a code, so you cannot take the role. The master or the person must confirm you first") }
         let Some(s) = s.filter(|s| !s.over(&m)) else { return refused(format!("the master {} is here; there is nothing to take over", m.name)) };
         if s.offer.is_empty() {
             return refused("the role is not free yet; the master is being pinged");
@@ -914,7 +931,7 @@ fn send(a: &Args, ask: bool) -> Res<()> {
         let who = worker(db)?;
         let mut to = a.text("to").to_string();
         if to != "all" && to != "user" {
-            let sql = "select name from agents where role='master' and ?1='master' or alias<>'' and lower(alias)=lower(?1)";
+            let sql = "select name from agents where role='master' and ?1='master' or alias<>'' and lower(alias)=lower(?1) order by not (role='master' and ?1='master')";
             to = one(db, sql, [&to], |r| r.get(0))?.unwrap_or(to);
         }
         let sent = "select id, text from messages where sender=? and recipient=? and at>? order by id desc limit 30";
@@ -1227,7 +1244,11 @@ fn task(a: &Args) -> Res<()> {
 fn cmd_order(a: &Args) -> Res<()> {
     let text = body(&a.words("text"))?;
     let db = connect(false)?;
-    out(&write(&db, |db| order(db, &me(db, &[])?.name, &text, "", a.flag("again")))?)
+    out(&write(&db, |db| {
+        let who = me(db, &[])?;
+        if who.own { return refused("you joined without a code and are not confirmed yet, so you cannot save an order of the person. Write it to the master: cowtree chat send master \"...\"") }
+        order(db, &who.name, &text, "", a.flag("again"))
+    })?)
 }
 
 fn claim(a: &Args) -> Res<()> {
@@ -1310,7 +1331,7 @@ fn start(a: &Args) -> Res<()> {
         if !asked.is_empty() {
             o.push(format!("QUESTIONS FOR YOU\n{}", list(asked.iter().map(|m| format!("  #{} {}: {}", m.id, m.sender, short(&m.text, 140))).collect())));
         }
-        if !is_master && switch(db)?.is_some_and(|s| s.offer == *name || s.offer == "all") {
+        if !is_master && !who.own && switch(db)?.is_some_and(|s| s.offer == *name || s.offer == "all") {
             o.push("THE MASTER DOES NOT ANSWER. Take the role now: cowtree chat takeover".into());
         }
         let away = standin(db)?;

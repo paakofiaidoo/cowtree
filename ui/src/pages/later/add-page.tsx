@@ -42,7 +42,7 @@ export function AddPage() {
   }
   return (
     <Page className="max-w-3xl">
-      <PageHead title="Add an agent" text="Make a text and paste it into the chat of the new agent. It joins by itself. The same name again gives that agent a new key." />
+      <PageHead title="Add an agent" text="Most agents join by themselves. Make a text here for a lead, or to give an agent a new key: use the same name again." />
       <form noValidate onSubmit={make}>
         <FieldGroup>
           <Field data-invalid={bad || undefined}>

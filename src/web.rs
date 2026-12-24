@@ -344,7 +344,7 @@ fn options(list: &mut [Map<String, Value>]) {
 
 fn state(db: &Connection) -> Res<Value> {
     let (now, score) = (hub::now(), hub::scores(db)?);
-    let mut agents = rows(db, "select rowid n, name, alias, role, tool, model, status, seen, key_hash, grants from agents where status<>'removed' order by role<>'master', role<>'lead', name", [])?;
+    let mut agents = rows(db, "select rowid n, name, alias, role, tool, model, status, seen, key_hash, grants, own from agents where status<>'removed' order by role<>'master', role<>'lead', name", [])?;
     {
         let live = held(&LIVE.seen);
         for a in &mut agents {
@@ -392,6 +392,7 @@ fn state(db: &Connection) -> Res<Value> {
     if !queue.is_empty() { out["queue"] = queue.into() }
     let wakes = wake::list(db)?;
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
+    if !hub::self_join(db)? { out["self_join_off"] = true.into() }
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
@@ -517,6 +518,8 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "mock" => hub::mock_say(db, num()?, &need("what")?, &note()?)?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
+        "confirm" => hub::confirm(db, "user", &need("name")?)?,
+        "selfjoin" => hub::set_self_join(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
         "idle" => hub::set_idle(db, "user", whole(d.get("hours"))?)?,
         "move" => {
             let before = if truthy(d.get("before")) { Some(whole(d.get("before"))?) } else { None };

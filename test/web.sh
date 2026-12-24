@@ -120,6 +120,7 @@ out=$(api "$KEY" '{"args":["approve","1"]}'); has "$out" '"ok": false' "an agent
 out=$(api "$KEY" '{"args":["page","--stop"]}'); has "$out" "not right" "page by HTTP"
 ( curl -sN -m 5 -H "Authorization: Bearer $KEY" "$U/api/agent/live" >"$T/alive" 2>/dev/null || true ) &
 sleep 1; as M send alice "hear this" >/dev/null; sleep 2; has "$(cat "$T/alive")" '"unread": 1' "agent stream"; wait
+has "$(api "$KEY" '{"args":["join","--name","from-far"]}')" 'the request is not right' "no joining through the page"; hasnt "$(get /api/state)" from-far "and nobody joined"
 [ "$(curl -s -m 5 -o /dev/null -w '%{http_code}' "$U/api/agent/live")" = 401 ] || fail "stream without a key"
 
 # an agent that can only read and write files
@@ -156,6 +157,7 @@ no "only the master writes to all" as L send all "again, after the master is bac
 # the person deletes an old agent; its open work is free, and the master stays
 as Z join "$(as M invite zoe | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M task zoe "old work" >/dev/null
 has "$(post /api/remove '{"name":"boss"}')" "cannot be removed" "delete the master"
+hasnt "$(get /api/state)" self_join_off "agents join by themselves"; has "$(post /api/selfjoin '{"on":false}')" "needs a code" "off"; has "$(get /api/state)" '"self_join_off": true' "it shows"; no "need a code" as Q9 join --name newone; has "$(post /api/selfjoin '{"on":true}')" "by themselves" "on"; has "$(as Q9 join --name newone)" "joined as newone" "on again"; has "$(get /api/state)" '"own": "1"' "shown on the page"; has "$(post /api/confirm '{"name":"newone"}')" "is confirmed" "confirm"; hasnt "$(get /api/state)" '"own": "1"' "confirmed"
 has "$(post /api/remove '{"name":"zoe"}')" "removed zoe" "delete an agent"; has "$(post /api/idle '{"hours":72}')" "after 72 silent hours" "time of a silent agent"; has "$(get /api/state)" '"idle": 72' "it shows"; has "$(post /api/idle '{"hours":-1}')" "1 to 720" "wrong time"; no "was removed" as Z whoami
 s=$(get /api/state); [ "$(field "[t['agent'] for t in d['work'] if t['text']=='old work'], 'zoe' in [a['name'] for a in d['agents']]" <<<"$s")" = "([''], False)" ] || fail "delete: $s"
 

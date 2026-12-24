@@ -112,6 +112,7 @@ for people, and only after `cowtree chat page`.
 cowtree chat init master                    # in the session that will be the master
 cowtree chat invite api --tool codex        # master: prints a code that works once, for 24 hours
 cowtree chat join cti_…                     # in the api agent's session
+cowtree chat join --name web --tool claude  # or without a code: any session joins by itself as an ordinary agent
 cowtree chat start                          # new rules, state, your work; needed before the first message
 cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
@@ -125,7 +126,7 @@ cowtree chat page --open                    # the live page for people: http://1
 |---|---|
 | everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
 | person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
@@ -134,6 +135,12 @@ cowtree chat page --open                    # the live page for people: http://1
   comes from the key. The key is saved for the session (`CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`,
   `GEMINI_SESSION_ID`, or your own `COWTREE_SESSION`); a tool that gives no session id gets the key printed once, to
   pass as `COWTREE_CHAT_KEY`. A new `invite` for the same name replaces the key, `remove` stops it.
+- **Joining without a code.** A session on this machine joins by itself with `join --name <seat>`. It becomes an ordinary
+  agent: no lead, no terminal. Until the master (`confirm <name>`) or the person (the page) confirms it, it cannot
+  become the master and cannot save orders of the person. A name that somebody has or had is refused, 10 may join in
+  an hour, and the master gets a line for each. An agent that was removed only for being silent comes back with
+  `join`; one that a person or the master removed does not. The person switches this off on the page (Agents).
+  These limits stop mistakes; they are no lock. Every program of the same user account can write the hub file.
 - **Rules come first.** `start` shows the rules and decisions that are new to this agent, and nobody can write before
   reading them. `remember rule house --file RULES.md` links a file; when the file changes, everyone has to read it again.
 - **Chat, memory and state are separate.** The inbox shows a message once. What must last is a `rule`, `decision` or
