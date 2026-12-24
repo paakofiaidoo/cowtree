@@ -1,3 +1,4 @@
+import { cn } from "cn"
 import { useMemo, type FormEvent, type ReactNode } from "react"
 import { GitPullRequestIcon } from "lucide-react"
 import { AgentName, Face } from "@/components/face"
@@ -26,7 +27,8 @@ export function Waits() {
   const list = useMemo(() => needs(s), [s])
   const ready = useMemo(() => pullsIn(s, pulls, "ready").filter((p) => !queued(s, p)), [s, pulls])
   return (
-    <Card data-widget="Waits for you" className="gap-0 border-2 border-wait py-2 lg:col-span-8">
+    // Amber and a frame only while something waits; never taller than what it holds.
+    <Card data-widget="Waits for you" className={cn("gap-0 self-start py-2 lg:col-span-8", list.length > 0 && "border-2 border-wait")}>
       <CardContent className="flex flex-col">
         <h2 className="sr-only">Waits for you</h2>
         {!list.length && <p className="py-4">Nothing waits for you. The agents go on by themselves.</p>}
