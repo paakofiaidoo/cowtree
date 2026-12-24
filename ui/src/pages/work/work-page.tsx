@@ -17,6 +17,7 @@ import { allWork } from "@/lib/text"
 import { useSend } from "@/state/forms"
 import { view } from "@/state/view"
 import { Board } from "./board"
+import { NeedsOwner } from "./needs-owner"
 
 export function WorkPage() {
   const { note } = useSend("move")
@@ -32,6 +33,7 @@ export function WorkPage() {
         </div>
         <SendNote note={note} />
       </header>
+      <NeedsOwner />
       <Board />
     </div>
   )
