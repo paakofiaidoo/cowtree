@@ -351,9 +351,9 @@ fn agent(db: &Connection, name: &str) -> Res<Agent> {
 pub fn stay_awake(tool: &str) -> String {
     let mcp = ["kiro", "antigravity", "cursor", "freebuff"].iter().any(|t| tool.to_lowercase().contains(t));
     let (start, wait, claim, ask) = if mcp {
-        ("call the tool cowtree_chat with args [\"start\"]", "with a shell run: cowtree chat inbox --wait 3600 (without one call cowtree_chat [\"inbox\"] once a minute)", "cowtree_chat [\"claim\", \"<id>\"]", "cowtree_chat [\"ask\", \"user\", \"...\"]")
+        ("call the tool cowtree_chat with args [\"start\"]", "with a shell run in the foreground, as the last command of your turn: cowtree chat inbox --wait 3600 (without one call cowtree_chat [\"inbox\"] once a minute)", "cowtree_chat [\"claim\", \"<id>\"]", "cowtree_chat [\"ask\", \"user\", \"...\"]")
     } else {
-        ("run: cowtree chat start", "run: cowtree chat inbox --wait 3600", "cowtree chat claim <id>", "cowtree chat ask user \"...\"")
+        ("run: cowtree chat start", "run in the foreground, as the last command of your turn: cowtree chat inbox --wait 3600", "cowtree chat claim <id>", "cowtree chat ask user \"...\"")
     };
     format!("STAY AWAKE: 1) {start}. 2) Then {wait}. 3) Do what comes; finish your open tasks; with none, claim a free one ({claim}). 4) After each task go back to 2 and never end your turn. Questions for the person only with {ask}. END OF THE LOOP.")
 }
