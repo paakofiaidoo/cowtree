@@ -501,6 +501,9 @@ fn commands() -> Vec<Cmd> {
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
     c("task", task, "open a task for yourself, or (master, lead) give one", &[arg("agent"), TEXT]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
+    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: the list. watch off <id> ends one", &[
+        Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
+    ]);
     c("claim", claim, "take a free task; only one agent gets it", &[ID]);
     c("give", give, "master, lead: move a task to an agent", &[ID, arg("agent")]);
     c("lock", lock, "hold a file or folder so that no other agent edits it", &[arg("path"), int("--minutes")]);
@@ -1287,6 +1290,19 @@ fn cmd_order(a: &Args) -> Res<()> {
         if who.own { return refused("you joined without a code and are not confirmed yet, so you cannot save an order of the person. Write it to the master: cowtree chat send master \"...\"") }
         order(db, &who.name, &text, "", a.flag("again"))
     })?)
+}
+
+fn watch(a: &Args) -> Res<()> {
+    let (db, what) = (connect(false)?, a.list("what"));
+    let who = me(&db, &[])?;
+    match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => out(&crate::runs::lines(&db)?),
+        ["off", id] => {
+            let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
+            out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)
+        }
+        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"))?),
+    }
 }
 
 fn claim(a: &Args) -> Res<()> {

@@ -93,7 +93,7 @@ fn lock() -> Res<Option<File>> {
     }
 }
 
-fn running() -> Res<bool> {
+pub fn running() -> Res<bool> {
     Ok(lock()?.is_none())
 }
 
@@ -109,7 +109,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -202,6 +202,10 @@ fn serving() -> Res<()> {
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_QUEUE_PAUSE", 15)));
+    });
+    std::thread::spawn(|| loop {
+        if let Err(e) = hub::connect(false).and_then(|db| crate::runs::step(&db)) { println!("watch list: {e}") }
+        std::thread::sleep(Duration::from_secs(pause("COWTREE_WATCH_PAUSE", 30)));
     });
     std::thread::spawn(|| loop {
         std::thread::sleep(Duration::from_secs(pause("COWTREE_WAKE_PAUSE", 60)));
@@ -392,6 +396,8 @@ fn state(db: &Connection) -> Res<Value> {
         "runs": rows(db, "select agent, term, command, rc, at from term_log order by id desc limit 100", [])?});
     // Only when there is one, so that a hub without a queue answers as before.
     if !queue.is_empty() { out["queue"] = queue.into() }
+    let watches = crate::runs::list(db)?;
+    if !watches.is_empty() { out["watches"] = watches.into() }
     let wakes = wake::list(db)?;
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
     if !hub::self_join(db)? { out["self_join_off"] = true.into() }

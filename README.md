@@ -117,6 +117,8 @@ cowtree chat start                          # new rules, state, your work; neede
 cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
 cowtree chat limit "until 14:00"            # you hit your usage limit: your open work shows as "needs an owner"; back: limit off
+cowtree chat watch <link of a GitHub run or pull request> --then "merge it"   # the page program watches; a message comes when it ends
+cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
 cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
@@ -126,7 +128,7 @@ cowtree chat page --open                    # the live page for people: http://1
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |

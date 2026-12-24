@@ -21,7 +21,7 @@ fn gh(args: &[&str]) -> Res<Ran> {
     }
 }
 
-fn gh_json(args: &[&str]) -> Res<Value> {
+pub fn gh_json(args: &[&str]) -> Res<Value> {
     let r = gh(args)?;
     match serde_json::from_slice(&r.out) {
         Ok(v) if r.ok => Ok(v),
@@ -34,13 +34,13 @@ fn last_line(raw: &[u8]) -> String {
 }
 
 #[derive(PartialEq, Debug, Clone, Copy)]
-enum Checks {
+pub enum Checks {
     Green,
     Runs,
     Failed,
 }
 
-fn checks(rollup: &Value) -> Checks {
+pub fn checks(rollup: &Value) -> Checks {
     let mut all = Checks::Green;
     for c in rollup.as_array().map(Vec::as_slice).unwrap_or_default() {
         let status = c["status"].as_str().unwrap_or("COMPLETED");
