@@ -501,6 +501,12 @@ fn commands() -> Vec<Cmd> {
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
     c("task", task, "open a task for yourself, or (master, lead) give one", &[arg("agent"), TEXT]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
+    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: the list. watch off <id> ends one", &[
+        Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
+    ]);
+    c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>]; stop <run>; report <run>; guide; example <phone|two-apps|web|code> <folder>", &[
+        Arg { nargs: '*', ..arg("what") }, Arg { many: true, help: "only this part; give it again for more", ..arg("--part") },
+    ]);
     c("claim", claim, "take a free task; only one agent gets it", &[ID]);
     c("give", give, "master, lead: move a task to an agent", &[ID, arg("agent")]);
     c("lock", lock, "hold a file or folder so that no other agent edits it", &[arg("path"), int("--minutes")]);
@@ -552,15 +558,16 @@ fn commands() -> Vec<Cmd> {
         "master: let an agent that can only read and write files talk through out.md and in.md in a folder",
         &[arg("agent"), arg("dir")],
     );
-    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version. mock status <id>: what the person said", &[arg("file"), arg("title").nargs('+')]);
+    c("mock", mock, "show a mock (an HTML page or a picture) to the person on the page; the same file again is a new version. mock status <id>: what the person said. mock changing <id> <what>: the person told you in a chat what must change, so it stops waiting for them", &[arg("file"), arg("title").nargs('+')]);
     c("mocks", mocks, "the mocks and what the person said", &[]);
     let todo = arg("--todo").help("folder with <product>/TODO.md files for the Progress page; empty switches it off");
     let tests = arg("--tests").help("folder with the results of test runs");
+    let projects = arg("--projects").help("folder with your projects; each TEST.md in it fills the Tests page; empty switches it off");
     c(
         "page",
         page,
         "master, lead or a person at a terminal: start the live page, where people read everything and answer",
-        &[flag("--open", ""), int("--port").help("default 8377"), flag("--stop", ""), todo, tests],
+        &[flag("--open", ""), int("--port").help("default 8377"), flag("--stop", ""), todo, tests, projects],
     );
     c(
         "wake-cmd",
@@ -1289,6 +1296,37 @@ fn cmd_order(a: &Args) -> Res<()> {
     })?)
 }
 
+fn watch(a: &Args) -> Res<()> {
+    let (db, what) = (connect(false)?, a.list("what"));
+    let who = me(&db, &[])?;
+    match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => out(&crate::runs::lines(&db)?),
+        ["off", id] => {
+            let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
+            out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)
+        }
+        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"))?),
+    }
+}
+
+fn test(a: &Args) -> Res<()> {
+    let (db, what) = (connect(false)?, a.list("what"));
+    let who = me(&db, &[])?;
+    let number = |id: &str| id.parse::<i64>().or_else(|_| refused("give the number of the run"));
+    match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => out(&crate::suite::lines(&db)?),
+        ["guide"] => out(&format!("TEST.md is in the main folder of a project. Each \"## name\" with a command is a test; exit code 0 means passed. A last line like \"12 passed, 1 failed, 2 skipped\" fills the numbers.\nA new test script goes into TEST.md in the same pull request. No passwords in it. Working examples: cowtree chat test example phone <folder of the project>\n\n{}", crate::suite::GUIDE)),
+        ["example", id, dir] => out(&crate::suite::copy(id, Path::new(&realpath(dir)))?),
+        ["run", project, name] => {
+            let said = crate::suite::start(&db, &who.name, project, name, a.list("part"), "")?;
+            out(&format!("{said}\nA message comes to you when it ends. Do other work now."))
+        }
+        ["stop", id] => out(&crate::suite::stop(&db, &who.name, number(id)?)?),
+        ["report", id] => out(&crate::suite::report_text(&db, number(id)?)?),
+        _ => refused("cowtree chat test [run <project> \"<test>\" | stop <run> | report <run> | guide | example <phone|two-apps|web|code> <folder>]"),
+    }
+}
+
 fn claim(a: &Args) -> Res<()> {
     let (db, id) = (connect(false)?, a.id());
     let t = write(&db, |db| {
@@ -1728,6 +1766,13 @@ fn mock(a: &Args) -> Res<()> {
         let Ok(id) = a.words("title").trim().parse::<i64>() else { return refused("name the mock by its number: cowtree chat mock status 3") };
         return out(&crate::mocks::status(&db, id)?);
     }
+    if a.text("file") == "changing" && !Path::new("changing").is_file() {
+        let words = a.words("title");
+        let (id, note) = words.trim().split_once(' ').unwrap_or((words.trim(), ""));
+        let Ok(id) = id.parse::<i64>() else { return refused("name the mock by its number: cowtree chat mock changing 3 \"bigger buttons\"") };
+        let (db, note) = (connect(false)?, body(note)?);
+        return out(&write(&db, |db| crate::mocks::changing(db, &worker(db)?.name, id, &note))?);
+    }
     let path = realpath(a.text("file"));
     let low = path.to_lowercase();
     if !Path::new(&path).is_file() || !MOCK_FILES.iter().any(|e| low.ends_with(e)) {
@@ -1776,7 +1821,7 @@ fn page(a: &Args) -> Res<()> {
         web::stop(&db)?;
         return out("the page is off");
     }
-    for (key, name) in [("todo_dir", "todo"), ("tests_dir", "tests")] {
+    for (key, name) in [("todo_dir", "todo"), ("tests_dir", "tests"), ("projects_dir", "projects")] {
         let Some(v) = a.maybe(name) else { continue };
         let dir = expand_user(v);
         if !v.is_empty() && !Path::new(&dir).is_dir() {

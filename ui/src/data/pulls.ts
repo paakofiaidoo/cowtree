@@ -52,11 +52,14 @@ export function agentOfPull(s: HubState, p: Pull) {
   return allWork(s).find((t) => t.agent && (linkOf(t) === p.url || (key && [t.text, ...t.log.map((l) => l.text)].join(" ").includes(key))))?.agent ?? ""
 }
 
+/** An agent has the conflict of this pull request as open work. */
+export const inRepair = (s: HubState, p: Pull) => s.work.some((t) => t.text.startsWith("Repair the conflict of ") && linkOf(t) === p.url)
+
 type One = Pick<Pull, "repo" | "number">
 export const pullName = (p: One) => `${p.repo} ${p.number}`
 export const queued = (s: HubState, p: One): Queued | undefined => s.queue?.find((q) => q.repo === p.repo && q.number === p.number)
 
-export async function actPull(p: One & { head?: string }, what: "merge" | "close" | "queue" | "unqueue") {
+export async function actPull(p: One & { head?: string }, what: "merge" | "close" | "queue" | "unqueue" | "fix") {
   try {
     return await api.act("pull", { repo: p.repo, number: p.number, what, head: p.head ?? "" })
   } finally {

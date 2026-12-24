@@ -1,0 +1,14 @@
+{
+  "parts": {
+    "order": [
+      { "open": "com.example.customer" },
+      { "tap": "Order now" },
+      { "see": "Order sent" },
+      { "open": "com.example.shop" },
+      { "tap": "New order" },
+      { "tap": "Accept" },
+      { "open": "com.example.customer" },
+      { "see": "Accepted" }
+    ]
+  }
+}

@@ -79,7 +79,7 @@ has "$(post /api/order '{"text":"make the report","to":"mara"}')" "order 1 is sa
 has "$(as A tasks --agent Mara)" "make the report" "order reaches the first name"
 has "$(as A inbox)" "Order 1 from the user, for you" "order message"
 has "$(as M send Mara "hi by first name")" "to alice" "send by first name"
-has "$(post /api/say '{"text":"<script>alert(1)</script>","to":"all"}')" "to all" say
+has "$(post /api/say '{"text":"<script>alert(1)</script>","to":"all"}')" "Sent to everyone. boss answers." say
 has "$(post /api/say '{"text":"","to":"all"}')" "empty" "empty text"
 has "$(post /api/say '{"text":"x","to":"nobody"}')" "no agent" "unknown agent"
 s=$(get /api/state); has "$s" '"alias": "Mara"' "alias in state"; has "$s" "make the report" "work in state"; hasnt "$s" key_hash "key hash leaves the hub"; hasnt "$s" ctk_ "a key leaves the hub"
@@ -127,6 +127,12 @@ s=$(get /api/state); [ "$(field "[(m['status'], m['note'], [(p['version'], p['st
 as A mock "$T/mock/index.html" Home screen >/dev/null; out=$(as A mock status 1); has "$out" "mock 1 · version 4 · waiting" "a new version waits again"; has "$out" "note: none" "no note yet"; has "$out" "version 3 · disapproved · the title is too small" "the old version keeps disapproved"
 out=$(post /api/mock '{"id":1,"what":"disapprove"}'); has "$out" "to alice" "disapprove without a note"; has "$(as A inbox)" "mock 1 v4 disapproved" "message without a note"
 no "no mock 9" as A mock status 9; no "by its number" as A mock status x
+# told in a chat: the mock stops waiting for the person until its next version; an answered mock stays as it is
+mkdir -p "$T/told"; echo '<h1>Told</h1>' >"$T/told/index.html"; N=$(as A mock "$T/told/index.html" Told screen | grep -oE '[0-9]+' | head -1)
+no "does not wait for the person: disapproved" as A mock changing 1 bigger; no "the text is empty" as A mock changing "$N"; no "no mock 99" as A mock changing 99 bigger; no "by its number" as A mock changing x bigger
+has "$(as A mock changing "$N" "bigger buttons")" 'shows "Being changed"' changing
+[ "$(field "[(m['status'], m['note']) for m in d['mocks'] if m['id']==$N][0]" <<<"$(get /api/state)")" = "('changing', 'bigger buttons')" ] || fail "changing in the state"
+as A mock "$T/told/index.html" Told screen >/dev/null; has "$(as A mocks)" "mock $N · open · version 2" "open after the change"; has "$(as A mock status "$N")" "version 1 · changing · bigger buttons" "what changed stays"
 # no agent sets either state: not by the CLI, not by MCP, not by HTTP with its key
 as A mock "$T/mock/index.html" Home screen >/dev/null
 KEYA=$(cat "$T/hub/keys/$(python3 -c "import hashlib; print(hashlib.sha256(b'COWTREE_SESSION:A').hexdigest()[:32])")")
@@ -210,6 +216,13 @@ has "$(get /api/me)" '"known": true' "the page did not come back, or forgot the 
 as M task alice "work that waits for an owner" >/dev/null; as A limit "until noon" >/dev/null
 s=$(get /api/state); [ "$(field "any(o['agent']=='alice' and o['why']=='limit' and o['until']=='until noon' for o in d['ownerless'])" <<<"$s")" = True ] || fail "needs an owner: $s"
 as A limit off >/dev/null; s=$(get /api/state); [ "$(field "any(o['why']=='limit' for o in d.get('ownerless', []))" <<<"$s")" = False ] || fail "limit off: $s"
+# Everyone: the master answers; when no leader is awake, one agent may
+last() { sqlite3 "$T/hub/hub.db" "select max(id) from messages where sender='user' and recipient='all'"; }
+post /api/say '{"text":"who is here","to":"all"}' >/dev/null; as K whoami >/dev/null
+no "the master answers" as K reply "$(last)" "me"
+sqlite3 "$T/hub/hub.db" "update agents set seen=seen-5000 where role in ('master','lead')"
+has "$(post /api/say '{"text":"anybody","to":"all"}')" "No agent is awake now" "nobody leads"
+as K reply "$(last)" "kiro is here" >/dev/null; no "the master answers" as A reply "$(last)" "alice too"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

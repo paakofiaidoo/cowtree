@@ -7,6 +7,8 @@ mod mcp;
 mod mocks;
 mod owned;
 mod pulls;
+mod runs;
+mod suite;
 mod term;
 mod usage;
 mod wake;

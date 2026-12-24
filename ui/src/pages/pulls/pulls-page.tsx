@@ -1,5 +1,5 @@
 import { useMemo } from "react"
-import { EllipsisIcon, ExternalLinkIcon, GitMergeIcon, GitPullRequestClosedIcon, ListPlusIcon } from "lucide-react"
+import { EllipsisIcon, ExternalLinkIcon, GitMergeIcon, GitPullRequestClosedIcon, ListPlusIcon, WrenchIcon } from "lucide-react"
 import { AgentName, Face } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
 import { SortHead, useSort, type SortColumn } from "@/components/sort-table"
@@ -19,10 +19,11 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { live, useHub } from "@/data/hub"
-import { agentOfPull, keyOfPull, PULL_STATE, pullName, pullsIn, queued, stateOfPull, type PullTab } from "@/data/pulls"
+import { agentOfPull, inRepair, keyOfPull, PULL_STATE, pullName, pullsIn, queued, stateOfPull, type PullTab } from "@/data/pulls"
 import type { HubState, Pull } from "@/data/types"
 import { view, type PullAsk } from "@/state/view"
 import { Queue } from "./queue"
+import { WatchList } from "./watch-list"
 
 const TABS: [PullTab, string][] = [
   ["open", "Open"],
@@ -120,7 +121,8 @@ export function PullsPage() {
             </Table>
           )}
         </div>
-        <div className="max-xl:order-first">
+        <div className="flex flex-col gap-8 max-xl:order-first">
+          <WatchList />
           <Queue />
         </div>
       </div>
@@ -133,7 +135,8 @@ function PullRow({ p, s }: { p: Pull; s: HubState }) {
   const state = stateOfPull(s, p)
   const agent = agentOfPull(s, p)
   const key = keyOfPull(p)
-  const look = inQueue ? { name: "In the queue", tone: "secondary" as const } : PULL_STATE[state]
+  const repair = p.state === "conflict" && inRepair(s, p)
+  const look = repair ? { name: "Conflict, being fixed", tone: "secondary" as const } : inQueue ? { name: "In the queue", tone: "secondary" as const } : PULL_STATE[state]
   const badge = <Badge variant={look.tone}>{look.name}</Badge>
   return (
     <TableRow data-id={p.url}>
@@ -157,12 +160,12 @@ function PullRow({ p, s }: { p: Pull; s: HubState }) {
       <TableCell className={WIDE}>
         <Ago at={Date.parse(p.at) / 1000} className="text-muted-foreground" />
       </TableCell>
-      <TableCell>{state !== "merged" && <Actions p={p} ready={p.state === "ready"} inQueue={inQueue} />}</TableCell>
+      <TableCell>{state !== "merged" && <Actions p={p} ready={p.state === "ready"} inQueue={inQueue} canFix={p.state === "conflict" && !repair} />}</TableCell>
     </TableRow>
   )
 }
 
-function Actions({ p, ready, inQueue }: { p: Pull; ready: boolean; inQueue: boolean }) {
+function Actions({ p, ready, inQueue, canFix }: { p: Pull; ready: boolean; inQueue: boolean; canFix: boolean }) {
   const canQueue = !inQueue && p.state !== "draft" && p.state !== "conflict" && p.state !== "bad"
   return (
     <div className="flex items-center justify-end gap-1">
@@ -176,6 +179,11 @@ function Actions({ p, ready, inQueue }: { p: Pull; ready: boolean; inQueue: bool
           Add to queue
         </Button>
       )}
+      {canFix && (
+        <Button size="sm" variant="outline" className="max-sm:hidden" onClick={() => ask("fix", p)}>
+          Fix the conflict
+        </Button>
+      )}
       <DropdownMenu>
         <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={`Actions for ${pullName(p)}`} />}>
           <EllipsisIcon />
@@ -186,6 +194,12 @@ function Actions({ p, ready, inQueue }: { p: Pull; ready: boolean; inQueue: bool
               <GitMergeIcon />
               Merge now
             </DropdownMenuItem>
+            {canFix && (
+              <DropdownMenuItem onClick={() => ask("fix", p)}>
+                <WrenchIcon />
+                Fix the conflict
+              </DropdownMenuItem>
+            )}
             <DropdownMenuItem disabled={!canQueue} onClick={() => ask("queue", p)}>
               <ListPlusIcon />
               Add to queue

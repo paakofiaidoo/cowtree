@@ -11,6 +11,7 @@ export const PAGES = {
   you: "For you",
   work: "Work",
   prs: "Pull requests",
+  tests: "Tests",
   prog: "Progress",
   mocks: "Mocks",
   agents: "Agents",
@@ -18,8 +19,9 @@ export const PAGES = {
   add: "Add an agent",
 } as const
 export type Page = keyof typeof PAGES
+export type RulesTab = "rule" | "state" | "learning" | "test"
 export type ListTab = "all" | "on" | "wait"
-export type PullAsk = { what: "merge" | "close" | "queue"; pull: Pull }
+export type PullAsk = { what: "merge" | "close" | "queue" | "fix"; pull: Pull }
 
 type View = {
   page: Page
@@ -38,6 +40,7 @@ type View = {
   orders: boolean
   pullTab: PullTab
   pullAsk: PullAsk | null
+  rulesTab: RulesTab
   readTo: ReadTo
   hidden: string[]
 }
@@ -67,6 +70,7 @@ export const view = createStore<View>({
   orders: false,
   pullTab: "open",
   pullAsk: null,
+  rulesTab: "rule",
   readTo: readSaved(),
   hidden: (saved.get("widgets") || "").split(",").filter(Boolean),
 })

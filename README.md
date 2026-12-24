@@ -117,16 +117,24 @@ cowtree chat start                          # new rules, state, your work; neede
 cowtree chat ask api "Which port does the backend use?"
 cowtree chat inbox                          # api sees it once; answer with: cowtree chat reply 1 "8080"
 cowtree chat limit "until 14:00"            # you hit your usage limit: your open work shows as "needs an owner"; back: limit off
+cowtree chat watch <link of a GitHub run or pull request> --then "merge it"   # the page program watches; a message comes when it ends
+cowtree chat test                           # the test scripts of your projects, from their TEST.md files, and the last results
+cowtree chat test run shop "Phone apps" --part booking   # runs without an agent; a message comes when it ends
+cowtree chat test report 12 | stop 12       # what failed, with pictures; end a run
+cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a working script (phone, two-apps, web, code)
+cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
+cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
 cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
 cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at it on the page and approves or asks for changes
+cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
@@ -187,9 +195,13 @@ cowtree chat page --open                    # the live page for people: http://1
   minute and only while somebody looks. `cowtree chat page --todo <folder>` counts the `- [ ]`, `[~]`, `[t]`, `[!]` and
   `[x]` rows of `<folder>/<product>/TODO.md` and `done.md`; `--tests <folder>` lists test runs with a `progress.json`,
   `summary.md` or `report.md`. For Claude Code the page also tells when an agent is at its usage limit, and until when.
+- **Tests without agents.** Put a `TEST.md` in the main folder of a project: it lists each test script, how to run it whole
+  and how to run one part. The Tests page runs them on this computer, one at a time, and keeps a report with the failures,
+  the end of the log and the pictures. The person sees a new or changed command before its first run; after that agents may
+  run it too. "Give the faults to an agent" makes a task. The guide and four examples are under Rules and memory, How to test.
 - **Agents answer the person in the chat.** `reply <id>` to a message of the person shows as a bubble on the page, and the
   person sees "New answer". An agent cannot write to the person out of the blue, at most 3 answers go to one message, and
-  only the master answers what the person wrote to all.
+  what the person writes in Everyone is a plain message; the master or its stand-in answers it, and when no leader is awake, the first agent that reads it.
 - **The person answers on the page.** `request` asks for a yes before something risky, `ask user` asks what only the
   person knows, with up to four `--option` answers. Both wait under "For you"; the answer goes to the inbox of
   the agent, marked as from the person. The person can also give an order, write to one agent or to all, and make the

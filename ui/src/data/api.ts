@@ -1,4 +1,4 @@
-import type { Actions, Done, Hit, HubState, Me, Progress, Pulls } from "./types"
+import type { Actions, Done, Example, Hit, HubState, Me, Progress, Pulls, Report, Tests } from "./types"
 
 export class SignedOut extends Error {}
 
@@ -23,6 +23,9 @@ export const api = {
   state: () => ask<HubState>("/api/state"),
   pulls: () => ask<Pulls>("/api/pulls"),
   progress: () => ask<Progress>("/api/progress"),
+  tests: () => ask<Tests>("/api/tests"),
+  report: (id: number) => ask<Report>("/api/test?id=" + id),
+  examples: () => ask<{ guide: string; examples: Example[] }>("/api/examples"),
   search: (q: string) => ask<Hit[]>("/api/search?q=" + encodeURIComponent(q)),
   act: <K extends keyof Actions>(what: K, data: Actions[K]) => ask<Done>("/api/" + what, data),
 }

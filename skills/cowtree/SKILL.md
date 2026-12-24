@@ -43,10 +43,13 @@ env `COWTREE_<KEY>` overrides files. The branch↔worktree link is also in git: 
 - The user asks you for something: `order "<their words>"`, also when it is not your work. Then it is not lost.
 - Work: `claim <id>`; `progress <id> "done: …; next: …"` at each step so that another can go on; `card <id> --stage mocking|approval|questions|progress|needtest|testing|blocked --title "<short>" --product <name> --link <pull request> --percent <n>` keeps your card on the board of the person right; `done <id> "<proof>"` after you ran it. `lock <path>` before you edit what others may edit.
 - How things stand: `remember state <topic> "…"`. What you found out: `remember learning <topic> "…"`.
+- Test with scripts, not by hand: list each script in `TEST.md` in the main folder of the project (`cowtree chat test guide`), then `cowtree chat test run <project> "<test>"`. A message comes with the result; read it with `cowtree chat test report <id>`. A new command: the person runs it once on the Tests page first
+- A GitHub run or the checks of a pull request: `cowtree chat watch <link> --then "<your next step>"`, then do other work. One message comes when it ends. Do not poll GitHub and do not run `gh run watch`.
 - Before something risky: `request "…"`. When only the person knows the answer: `ask user "…" --option "A" --option "B"`. Both show on the person's page; go on with other work until the answer comes to your inbox. Do not ask the person in your own chat what you can ask there.
 - A screen to draw: make the mock in a folder of its own, then `cowtree chat mock <file> "<title>"`. The person approves or asks for changes on the page; build only after "APPROVED" is in your inbox.
 - No shell? Use the MCP tool, or HTTP with your key (`/api/agent`), or the file box the master made for you (read its `HOW.md`).
 - When `start` says the master is away, write to the stand-in it names.
+- The person tells you in a chat what must change in a mock: run `cowtree chat mock changing <id> "<what>"` at once, then send the next version with the same file, so that no old copy stays.
 - A silent master is pinged 5 times in a minute. Then the most capable session gets the offer: run `cowtree chat takeover`, then `start`, and give the free agents work. You got a PING: run `start` at once.
 - Not Claude Code? Say which model you run on, once: `cowtree chat model <name>`.
 - Write to `master` for the master, whoever has the role.

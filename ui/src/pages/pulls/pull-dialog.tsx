@@ -20,6 +20,7 @@ const TEXT = {
   merge: { title: "Merge this pull request?", text: "The code goes into main now. This starts the build and the release.", go: "Merge", done: "is merged." },
   close: { title: "Close this pull request?", text: "The code does not go in. The branch stays, so it can be opened again on GitHub.", go: "Close it", done: "is closed." },
   queue: { title: "Add this pull request to the queue?", text: "It gets the newest main, waits for green checks, then merges by itself.", go: "Add to queue", done: "is in the queue." },
+  fix: { title: "Let an agent fix the conflict?", text: "It goes on the Work page as an order. An agent brings in the newest main, keeps both changes, tests and pushes.", go: "Fix the conflict", done: "goes to an agent." },
 }
 
 export function PullDialog() {

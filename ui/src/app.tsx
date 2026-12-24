@@ -12,6 +12,7 @@ import { MocksPage } from "./pages/later/mocks-page"
 import { ProgressPage } from "./pages/later/progress-page"
 import { PullDialog } from "./pages/pulls/pull-dialog"
 import { PullsPage } from "./pages/pulls/pulls-page"
+import { TestsPage } from "./pages/tests/tests-page"
 import { WorkPage } from "./pages/work/work-page"
 import { TaskDialog } from "./pages/work/task-dialog"
 import { AppSidebar } from "./shell/app-sidebar"
@@ -26,6 +27,7 @@ const VIEWS: Record<Page, ComponentType> = {
   you: ChatPage,
   work: WorkPage,
   prs: PullsPage,
+  tests: TestsPage,
   prog: ProgressPage,
   mocks: MocksPage,
   agents: AgentsPage,

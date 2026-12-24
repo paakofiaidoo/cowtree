@@ -1,0 +1,21 @@
+{
+  "app": "com.example.app",
+  "parts": {
+    "sign-in": [
+      { "open": "" },
+      { "tap": "Log in" },
+      { "tap": "Email" },
+      { "type": "$TEST_EMAIL" },
+      { "tap": "Password" },
+      { "type": "$TEST_PASSWORD" },
+      { "tap": "Continue" },
+      { "see": "Home" }
+    ],
+    "settings": [
+      { "open": "" },
+      { "tap": "Settings" },
+      { "down": "" },
+      { "see": "Log out" }
+    ]
+  }
+}

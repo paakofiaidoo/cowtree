@@ -20,7 +20,7 @@ export function Compose({ room }: { room: string }) {
   const box = "say:" + room
   const name = useHub((s) => nameOf(s, room))
   const [text, setText] = useDraft(box, "")
-  const [order, setOrder] = useDraft("order:" + room, true)
+  const [order, setOrder] = useDraft("order:" + room, !all)
   const { note, sending, say, send } = useSend("say")
 
   function go(e?: FormEvent) {
@@ -32,7 +32,7 @@ export function Compose({ room }: { room: string }) {
       return
     }
     if (order) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
-    else void send(() => act("say", { text: t, to: room }), `Sent to ${name}.`, [box])
+    else void send(() => act("say", { text: t, to: room }), all ? "" : `Sent to ${name}.`, [box]).then((done) => all && done?.said && say({ ok: true, text: done.said }))
   }
 
   return (
