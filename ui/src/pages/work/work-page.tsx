@@ -6,6 +6,7 @@ import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Toggle } from "@/components/ui/toggle"
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
@@ -38,12 +39,21 @@ export function WorkPage() {
 
 const productsOf = (s: HubState) => [...new Set(allWork(s).map((t) => t.product))].filter(Boolean).sort()
 
+/** Faces in the row; the others are behind the +n button. */
+const FACES = 8
+
 function Filters() {
   const s = useHub((x) => x)
   const { agent, product, words } = { agent: view.use((v) => v.byAgent), product: view.use((v) => v.byProduct), words: view.use((v) => v.words) }
   const holders = useMemo(() => people(s).filter((a) => allWork(s).some((t) => t.agent === a.name) || needs(s, a.name).length), [s])
   const products = useMemo(() => productsOf(s), [s])
   const orders = view.use((v) => v.orders)
+  const { shown, rest } = useMemo(() => {
+    const first = holders.slice(0, FACES)
+    const chosen = holders.find((a) => a.name === agent)
+    if (chosen && !first.includes(chosen)) first[first.length - 1] = chosen
+    return { shown: first, rest: holders.filter((a) => !first.includes(a)) }
+  }, [holders, agent])
   const some = agent || product || words || orders
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-3 md:w-auto">
@@ -60,7 +70,7 @@ function Filters() {
         spacing={0}
         className="max-w-full overflow-x-auto p-1 no-scrollbar"
       >
-        {holders.map((a) => (
+        {shown.map((a) => (
           <Tooltip key={a.name}>
             <TooltipTrigger
               render={
@@ -77,6 +87,21 @@ function Filters() {
           </Tooltip>
         ))}
       </ToggleGroup>
+      {rest.length > 0 && (
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<Button variant="secondary" size="sm" className="-ml-2 rounded-full" aria-label={`${rest.length} more agents`} />}>+{rest.length}</DropdownMenuTrigger>
+          <DropdownMenuContent className="max-h-80 w-56">
+            <DropdownMenuGroup>
+              {rest.map((a) => (
+                <DropdownMenuItem key={a.name} onClick={() => view.set({ byAgent: a.name })}>
+                  <Face name={a.name} size="sm" />
+                  {nameOf(s, a.name)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       {products.length > 0 && (
         <Select value={product || "all"} onValueChange={(v) => view.set({ byProduct: v === "all" ? "" : (v as string) })}>
           <SelectTrigger aria-label="Product" className="min-w-36 bg-card">

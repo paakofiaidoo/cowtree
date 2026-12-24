@@ -22,7 +22,14 @@ no_program() {
   echo "install Rust (https://rustup.rs, or: brew install rustup && rustup-init), then run ./install.sh again" >&2
   exit 1
 }
-if [ -n "$CARGO" ]; then
+# the page: built when npm is there; without npm the release file, which holds the page
+PAGE=
+if [ "${COWTREE_UI:-1}" = 0 ]; then PAGE=old; elif [ -n "$CARGO" ] && command -v npm >/dev/null; then
+  (cd "$SRC/ui" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent)
+  export COWTREE_UI=1
+  PAGE=new
+fi
+if [ -n "$CARGO" ] && [ -n "$PAGE" ]; then
   PATH="$(dirname "$CARGO"):$PATH" "$CARGO" build --release --locked --manifest-path "$SRC/Cargo.toml" --target-dir "$SRC/target"
   cp "$SRC/target/release/cowtree-core" "$NEW"
 else
@@ -32,7 +39,7 @@ else
     *) no_program "no release file for $(uname -s) $(uname -m)" ;;
   esac
   url="https://github.com/paakofiaidoo/cowtree/releases/download/v$VERSION/$asset"
-  { curl -fsSL -o "$NEW" "$url" && curl -fsSL -o "$NEW.sha256" "$url.sha256"; } || no_program "could not download $url"
+  { curl -fsSL -o "$NEW" "$url" && curl -fsSL -o "$NEW.sha256" "$url.sha256"; } || no_program "could not download $url (or install npm, and the page is built here)"
   [ "$(shasum -a 256 "$NEW" | cut -d' ' -f1)" = "$(cut -d' ' -f1 "$NEW.sha256")" ] || no_program "$asset does not match its sha256"
   chmod +x "$NEW"
 fi
