@@ -178,6 +178,7 @@ export type Actions = {
   idle: { hours: number }
   selfjoin: { on: boolean }
   confirm: { name: string }
+  role: { name: string; role: "master" | "lead" | "agent" }
   move: { id: number; stage: Stage; before: number | null }
   add: { text: string; stage: Stage; product: string }
   health: Record<string, never>

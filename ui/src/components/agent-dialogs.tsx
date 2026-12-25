@@ -126,3 +126,42 @@ export function AliasDialog({ agent, open, onClose }: Props) {
     </Dialog>
   )
 }
+
+export function MasterDialog({ agent, open, onClose }: Props) {
+  const name = useHub((s) => nameOf(s, agent.name))
+  const present = useHub((s) => s.agents.find((a) => a.role === "master"))
+  const old = useHub((s) => (present ? nameOf(s, present.name) : ""))
+  const { note, sending, say, send } = useSend("role:" + agent.name)
+  async function give() {
+    if (!(await send(() => act("role", { name: agent.name, role: "master" })))) return
+    toast.add({ title: `${name} is the master now.`, type: "success" })
+    onClose(true)
+  }
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(on) => {
+        if (on) return
+        say(null)
+        onClose()
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Give the master role to {name}
+            {name === agent.name ? "" : ` (${agent.name})`}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>{present ? `The present master ${old} becomes an agent. Its key still works.` : "There is no master now."}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <SendNote note={note} />
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction disabled={sending} onClick={() => void give()}>
+            Make master
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
