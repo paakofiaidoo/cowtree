@@ -75,6 +75,14 @@ has "$(as opu inbox)" "are you there" "unread message moves"; has "$(as son inbo
 as son send master "hello new master" >/dev/null; has "$(as opu inbox)" "hello new master" "master is a role"
 as opu invite zed >/dev/null
 
+# a master that the person picked is never offered away; the person gets one line
+sql "insert into events(at, actor, action, target) values(unixepoch(), 'user', 'role master', 'opu')" >/dev/null 2>&1 || fail "events table"
+as son send master "still waiting" >/dev/null; seen opu 4000; step; step; step
+[ -z "$(sql "select value from settings where key='switch'")" ] || fail "offered a chosen master away"
+[ "$(sql "select count(*) from messages where recipient='user' and text like '%does not answer and agents wait%'")" = 1 ] || fail "one line to the person"
+no "is here" as son takeover
+as opu inbox >/dev/null
+
 # off stays off; removal frees work and keeps one master
 as opu switch off >/dev/null; seen opu 4000; step; [ -z "$(sql "select value from settings where key='switch'")" ] || fail "off is on"
 as opu switch on >/dev/null

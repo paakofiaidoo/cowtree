@@ -116,7 +116,9 @@ has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
 sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
 as M queue on x/y >/dev/null
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
-has "$in" "x/y#10 is merged; deploy green" "message at the end"
+has "$in" "x/y#10 is merged." "message at the end"
+for _ in $(seq 20); do s=$(get /api/state | state); grep -q "(10," <<<"$s" || break; sleep 0.5; done
+grep -q "(10," <<<"$s" && fail "a green run keeps the entry: $s"
 grep -q "pr merge 12\|pr merge 13" "$T/calls" && fail "merged without the yes"
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$J" -H "Origin: $U" -H 'Authorization: Bearer x' -H 'Content-Type: application/json' -d '{"repo":"y","number":12,"what":"yes","head":"3333333"}' "$U/api/pull")" = 403 ] || fail "an agent key said yes"
 has "$(act 12 yes 000)" "does not wait" "yes for another head"

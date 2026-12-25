@@ -31,7 +31,7 @@ export function Queue() {
 
 function Entry({ q, place }: { q: Queued; place: number }) {
   const { note, sending, send } = useSend("unqueue:" + pullName(q))
-  const works = ["updates", "checks", "merges", "deploys"].includes(q.state)
+  const works = ["updates", "checks", "merges", "deploys", "follows"].includes(q.state)
   const stopped = q.state === "stopped"
   const agents = useHub((s) => (q.agent ? nameOf(s, q.agent) : ""))
   return (

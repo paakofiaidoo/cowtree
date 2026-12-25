@@ -1276,6 +1276,21 @@ impl Switch {
     }
 }
 
+/// The person picked this master on the page, so the program never offers the role to another agent.
+fn chosen(db: &Connection, name: &str) -> Res<bool> {
+    let last: Option<String> = one(db, "select target from events where action='role master' and actor='user' order by id desc limit 1", [], |r| r.get(0))?;
+    Ok(last.as_deref() == Some(name))
+}
+
+/// The chosen master is silent and somebody waits: the time of its last sign, when the person was not told about this silence.
+fn untold(db: &Connection, m: &Agent) -> Res<Option<f64>> {
+    let t = now();
+    if m.seen.unwrap_or(0.0) > t - SILENT { return Ok(None) }
+    let (last, _, busy) = life(m);
+    if last > t - if busy { BUSY } else { SILENT } || number(db, "chosen_told")? >= last || !needed(db, &m.name, last)? { return Ok(None) }
+    Ok(Some(last))
+}
+
 /// What the switch must act on now, read without a lock.
 fn due(db: &Connection) -> Res<Option<(f64, Agent, Option<Switch>)>> {
     let Some(m) = master(db)? else { return Ok(None) };
@@ -1283,6 +1298,9 @@ fn due(db: &Connection) -> Res<Option<(f64, Agent, Option<Switch>)>> {
         return Ok(None);
     }
     let t = now();
+    if chosen(db, &m.name)? {
+        return Ok((switch(db)?.is_some() || untold(db, &m)?.is_some()).then_some((t, m, None)));
+    }
     if let Some(s) = switch(db)? {
         let wait = if s.offer.is_empty() { GAP } else { OFFER };
         let act = s.over(&m) || (s.offer != "all" && t - s.at >= wait);
@@ -1305,6 +1323,15 @@ pub fn tick(db: &Connection) -> Res<bool> {
     }
     write(db, |db| {
         let Some((t, m, s)) = due(db)? else { return Ok(false) };
+        if chosen(db, &m.name)? {
+            set_option(db, "switch", "")?;
+            if let Some(last) = untold(db, &m)? {
+                set_option(db, "chosen_told", &last.to_string())?;
+                event(db, "system", "master is silent", &m.name)?;
+                tell(db, "system", "user", &format!("The master {} does not answer and agents wait. It stays master until you pick another one at the top of the page.", m.name))?;
+            }
+            return Ok(true);
+        }
         if let Some(s) = s.as_ref().filter(|s| s.over(&m)) {
             set_option(db, "switch", "")?;
             if s.old == m.name {

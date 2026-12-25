@@ -347,16 +347,17 @@ pub fn step(db: &Connection) -> Res<()> {
     if !has_table(db)? { return Ok(()) }
     ensure(db)?;
     let firsts: Vec<Entry> = {
-        let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at, agent, url, task, proof from merge_queue where id in (select id from (select id, row_number() over (partition by owner, repo order by state in ('merges','deploys') desc, id) n from merge_queue q
-            where state not in ('stopped','hold') and (agent='' or state in ('merges','deploys') or exists(select 1 from settings where key='queue_on:'||q.owner||'/'||q.repo and value<>''))) where n=1)")?;
+        let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at, agent, url, task, proof from merge_queue where state='follows' or id in (select id from (select id, row_number() over (partition by owner, repo order by state in ('merges','deploys') desc, id) n from merge_queue q
+            where state not in ('stopped','hold','follows') and (agent='' or state in ('merges','deploys') or exists(select 1 from settings where key='queue_on:'||q.owner||'/'||q.repo and value<>''))) where n=1)")?;
         q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)?, agent: r.get(6)?, url: r.get(7)?, task: r.get(8)?, proof: r.get(9)? }))?.collect::<Result<_, _>>()?
     };
     for e in firsts {
-        let done = if e.state == "deploys" { deploy(db, &e) } else { advance(db, &e) };
+        let merged = matches!(e.state.as_str(), "deploys" | "follows");
+        let done = if merged { deploy(db, &e) } else { advance(db, &e) };
         match done {
             Ok(()) => {}
             // The merge is done already: GitHub being away for a while must not lose it.
-            Err(_) if e.state == "deploys" && hub::now() - e.at < DEPLOY_PATIENCE => {}
+            Err(_) if merged && hub::now() - e.at < DEPLOY_PATIENCE => {}
             Err(why) => stop(db, &e, &why.to_string())?,
         }
     }
@@ -370,6 +371,16 @@ fn tell(db: &Connection, e: &Entry, text: &str) -> Res<()> {
 
 /// After the merge: the runs on the merge commit, then the site. The next one of this repository waits.
 fn deploy(db: &Connection, e: &Entry) -> Res<()> {
+    let site = hub::option(db, &on_key(&e.full))?;
+    // Without a site there is nothing to deploy: the seat hears "merged" at once, and again only when the run on main fails.
+    if e.state == "deploys" && !site.starts_with("http") {
+        hub::write(db, |db| {
+            db.execute("update merge_queue set state='follows', at=? where id=?", params![hub::now(), e.id])?;
+            tell(db, e, "is merged.")
+        })?;
+        board::forget_pulls();
+        return Ok(());
+    }
     let v = gh_json(&["pr", "view", &e.number.to_string(), "-R", &e.full, "--json", "mergeCommit"])?;
     let oid = v["mergeCommit"]["oid"].as_str().unwrap_or("");
     let waited = hub::now() - e.at;
@@ -388,7 +399,6 @@ fn deploy(db: &Connection, e: &Entry) -> Res<()> {
         if !bad.is_empty() { return failed(db, e, &format!("the run failed: {}", hub::short(&hub::clean(&bad.join(", ")), 120))) }
         if !runs.is_empty() { said = "deploy green".into() }
     }
-    let site = hub::option(db, &on_key(&e.full))?;
     if site.starts_with("http") {
         let r = board::run(Command::new("curl").args(["-s", "-o", "/dev/null", "-m", "20", "-w", "%{http_code}", "--", &site]), LIMIT)?;
         if r.is_none_or(|r| r.out != b"200") {
@@ -400,6 +410,7 @@ fn deploy(db: &Connection, e: &Entry) -> Res<()> {
     hub::write(db, |db| {
         db.execute("update merged_by set deploy=? where url=?", params![said, e.url])?;
         db.execute("delete from merge_queue where id=?", [e.id])?;
+        if e.state == "follows" { return Ok(()) }
         tell(db, e, &format!("is merged; {said}."))
     })?;
     board::forget_pulls();

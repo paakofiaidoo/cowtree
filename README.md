@@ -134,7 +134,7 @@ cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at 
 cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
-The queue merges one pull request per repository at a time, waits for the run on the merge and for a 200 of the site, and stops the repository when one fails. A change about money, sign-in, security or data that is dropped or rewritten, or marked `--hold`, waits for the yes of the person on the page. `cowtree chat queue never owner/repo main` keeps a branch out of the queue.
+The queue merges one pull request per repository at a time, waits (with `--site`) for the run on the merge and for a 200 of the site, and stops the repository when one fails. A change about money, sign-in, security or data that is dropped or rewritten, or marked `--hold`, waits for the yes of the person on the page. `cowtree chat queue never owner/repo main` keeps a branch out of the queue.
 
 
 | Who | May do |

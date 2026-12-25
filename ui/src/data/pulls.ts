@@ -20,6 +20,7 @@ export const PULL_STATE: Record<PullTab, { name: string; tone: "ok" | "destructi
 export const QUEUE_STATE: Record<QueueState, string> = {
   waits: "Waits its turn",
   deploys: "Merged, waits for the deploy",
+  follows: "Merged, its run on main goes",
   hold: "Waits for your yes",
   updates: "Gets the newest main",
   checks: "Waits for green checks",
