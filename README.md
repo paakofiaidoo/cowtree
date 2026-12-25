@@ -139,7 +139,7 @@ The queue merges one pull request per repository at a time, waits for the run on
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`; `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`, `queue` (master also `queue on|off|never`); `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `page [--port <n>] [--stop]` |
