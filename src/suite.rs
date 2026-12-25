@@ -30,6 +30,10 @@ pub struct Test {
     one: String,
     needs: String,
     report: String,
+    /// The command that runs only the failed tests; {failed} stands for their places.
+    failed: String,
+    /// The command that runs only what the change on the branch touches.
+    changed: String,
 }
 
 /// Each `## title` with a command block under it is a test.
@@ -72,6 +76,8 @@ pub fn read(text: &str) -> Vec<Test> {
             "one part" => t.one = value,
             "needs" => t.needs = value.to_lowercase(),
             "report" => t.report = value,
+            "failed only" => t.failed = value,
+            "changed only" => t.changed = value,
             _ => {}
         }
     }
@@ -142,7 +148,11 @@ fn find(root: &str) -> Found {
 }
 
 fn digest(dir: &Path, t: &Test) -> String {
-    hub::digest(&format!("{}\n{}\n{}", dir.display(), t.run, t.one))
+    let mut text = format!("{}\n{}\n{}", dir.display(), t.run, t.one);
+    for extra in [&t.failed, &t.changed] {
+        if !extra.is_empty() { text = format!("{text}\n{extra}") }
+    }
+    hub::digest(&text)
 }
 
 fn has_tables(db: &Connection) -> Res<bool> {
@@ -220,11 +230,12 @@ impl Run {
             let state = match self.code(i) { Some(0) => "passed", Some(_) => "failed", None if started && self.state == "runs" => "runs", None if started => "stopped", None => "waits" };
             json!({"name": p, "state": state})
         }).collect();
-        let result = if self.state == "runs" { counts(&self.logs()) } else { self.result.clone() };
+        let result = if self.state == "runs" && !self.commands.is_empty() { counts(&self.logs()) } else { self.result.clone() };
         json!({"id": self.id, "project": self.project, "name": self.name, "parts": steps, "who": self.who, "state": self.state, "at": self.at, "started": self.started, "ended": self.ended, "result": result})
     }
     fn logs(&self) -> Vec<String> {
-        (0..self.commands.len()).map_while(|i| tail(&self.folder().join(format!("{i}.log")))).collect()
+        // A run from outside has no command, only the log that came with its end.
+        (0..self.commands.len().max(1)).map_while(|i| tail(&self.folder().join(format!("{i}.log")))).collect()
     }
 }
 
@@ -303,10 +314,43 @@ pub fn start(db: &Connection, who: &str, project: &str, name: &str, parts: &[Str
     let Some(t) = p.tests.iter().find(|t| t.name == name) else { return refused(format!("no test \"{name}\" in {project}")) };
     if let Some(bad) = parts.iter().find(|x| !t.parts.contains(x)) { return refused(format!("no part \"{bad}\" in {name}")) }
     if !parts.is_empty() && !t.one.contains("{part}") { return refused("TEST.md has no line \"One part\" with {part} for this test") }
+    let commands: Vec<String> = if parts.is_empty() { vec![t.run.clone()] } else { parts.iter().map(|x| t.one.replace("{part}", &quote(x))).collect() };
+    queue(db, who, p, t, parts, &commands, seen)
+}
+
+/// `only` is "failed" (what failed in the last run) or "changed" (what the branch touches).
+pub fn start_only(db: &Connection, who: &str, project: &str, name: &str, only: &str) -> Res<String> {
+    let found = find(&hub::option(db, "projects_dir")?);
+    let Some(p) = found.projects.iter().find(|p| p.name == project) else { return refused(format!("no project {project} with a TEST.md")) };
+    let Some(t) = p.tests.iter().find(|t| t.name == name) else { return refused(format!("no test \"{name}\" in {project}")) };
+    if only == "changed" {
+        if t.changed.is_empty() { return refused("TEST.md has no line \"Changed only\" for this test") }
+        return queue(db, who, p, t, &[], std::slice::from_ref(&t.changed), "");
+    }
+    let dir = p.dir.to_string_lossy();
+    let Some(last) = runs(db, "where state in ('passed','failed') order by id desc limit 200")?.into_iter().find(|r| r.dir == dir && r.name == t.name) else { return refused("it has no run to take the failures from") };
+    if last.state == "passed" { return refused("nothing failed in the last run") }
+    let bad: Vec<String> = last.parts.iter().enumerate().filter(|(i, x)| last.code(*i) != Some(0) && t.parts.contains(x)).map(|(_, x)| x.clone()).collect();
+    if !bad.is_empty() && t.one.contains("{part}") {
+        let commands: Vec<String> = bad.iter().map(|x| t.one.replace("{part}", &quote(x))).collect();
+        return queue(db, who, p, t, &bad, &commands, "");
+    }
+    if t.failed.is_empty() { return refused("TEST.md has no line \"Failed only\" for this test") }
+    let mut places: Vec<String> = vec![];
+    for c in last.result["cases"].as_array().into_iter().flatten() {
+        let at = c["at"].as_str().filter(|a| !a.is_empty()).or_else(|| c["name"].as_str()).unwrap_or("");
+        let at = quote(at);
+        if !places.contains(&at) { places.push(at) }
+    }
+    if places.is_empty() { return refused("the last run names no failed test. Run it whole") }
+    queue(db, who, p, t, &[], &[t.failed.replace("{failed}", &places.join(" "))], "")
+}
+
+fn queue(db: &Connection, who: &str, p: &Project, t: &Test, parts: &[String], commands: &[String], seen: &str) -> Res<String> {
     let phone = missing(&t.needs);
     if !phone.is_empty() { return refused(format!("no {phone} is connected")) }
     let key = digest(&p.dir, t);
-    let commands: Vec<String> = if parts.is_empty() { vec![t.run.clone()] } else { parts.iter().map(|x| t.one.replace("{part}", &quote(x))).collect() };
+    let (project, name) = (p.name.as_str(), t.name.as_str());
     let dir = p.dir.to_string_lossy().into_owned();
     hub::write(db, |db| {
         db.execute_batch(TABLES)?;
@@ -343,6 +387,57 @@ pub fn stop(db: &Connection, who: &str, id: i64) -> Res<String> {
     Ok(format!("{} is stopped", r.name))
 }
 
+/// A run that something else drives (a phone script, a job elsewhere) tells the page that it started.
+pub fn outside_start(db: &Connection, who: &str, project: &str, name: &str) -> Res<i64> {
+    let found = find(&hub::option(db, "projects_dir")?);
+    let Some(p) = found.projects.iter().find(|p| p.name == project) else { return refused(format!("no project {project} with a TEST.md")) };
+    let name = short(&hub::clean(name.trim()), 60);
+    if name.is_empty() { return refused("give the name of the run") }
+    let report = p.tests.iter().find(|t| t.name == name).map_or("", |t| t.report.as_str());
+    let dir = p.dir.to_string_lossy().into_owned();
+    hub::write(db, |db| {
+        db.execute_batch(TABLES)?;
+        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,state,at,started) values(?1,?2,'[]',?3,'[]',?4,?5,?6,'runs',?7,?7)",
+            params![project, name, dir, report, hub::token_urlsafe(24), who, now()])?;
+        let id = db.last_insert_rowid();
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(hub::hub_dir().join("tests").join(id.to_string()))?;
+        event(db, who, "test", &format!("run {id}: {project}, {name}"))?;
+        Ok(id)
+    })
+}
+
+fn outside(db: &Connection, who: &str, id: i64) -> Res<Run> {
+    let Some(r) = runs(db, &format!("where id={id}"))?.into_iter().next() else { return refused(format!("no test run {id}")) };
+    if !r.commands.is_empty() || r.ended.is_some() { return refused(format!("run {id} is not an open run from outside")) }
+    if who != "user" && who != r.who { return refused("only the person, or the agent that started it, reports it") }
+    Ok(r)
+}
+
+/// `of` is the number of tests in all.
+pub fn outside_step(db: &Connection, who: &str, id: i64, passed: i64, failed: i64, of: i64) -> Res<String> {
+    outside(db, who, id)?;
+    db.execute("update test_runs set result=? where id=?", params![json!({"passed": passed, "failed": failed, "skipped": 0, "of": of}).to_string(), id])?;
+    Ok(format!("run {id}: {passed} passed, {failed} failed of {of}"))
+}
+
+pub fn outside_end(db: &Connection, who: &str, id: i64, state: &str, log: Option<&Path>) -> Res<String> {
+    let r = outside(db, who, id)?;
+    if !["passed", "failed"].contains(&state) { return refused("the end is passed or failed") }
+    if let Some(log) = log {
+        let Some(text) = tail(log) else { return refused(format!("cannot read {}", log.display())) };
+        fs::write(r.folder().join("0.log"), text)?;
+    }
+    let mut result = outcome(db, &r)?;
+    // The counts that were told on the way stand when the log gives none.
+    if result["passed"].is_null() {
+        for key in ["passed", "failed", "skipped"] {
+            if !r.result[key].is_null() { result[key] = r.result[key].clone() }
+        }
+    }
+    hub::write(db, |db| Ok(db.execute("update test_runs set state=?, ended=?, result=? where id=? and ended is null", params![state, now(), result.to_string(), id])?))?;
+    Ok(format!("run {id} is {state}{}", said(&result)))
+}
+
 fn begin(r: &Run) -> Res<i64> {
     let folder = r.folder();
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
@@ -365,16 +460,17 @@ fn begin(r: &Run) -> Res<i64> {
 /// One look: ends what is over, then starts the next one. The files tell the result, so a restart of the page loses no run.
 pub fn step(db: &Connection) -> Res<()> {
     for r in runs(db, "where state='runs'")? {
+        if r.commands.is_empty() { continue }
         let codes: Vec<_> = (0..r.commands.len()).map(|i| r.code(i)).collect();
         let state = if codes.iter().all(Option::is_some) {
             if codes.iter().all(|c| *c == Some(0)) { "passed" } else { "failed" }
         } else if alive(r.pid) { return Ok(()) } else { "lost" };
         // The last file may have come between the two looks.
         if state == "lost" && (0..r.commands.len()).all(|i| r.code(i).is_some()) { return step(db) }
-        let result = counts(&r.logs());
+        let result = outcome(db, &r)?;
         hub::write(db, |db| {
             let n = db.execute("update test_runs set state=?, ended=?, result=? where id=? and state='runs'", params![state, now(), result.to_string(), r.id])?;
-            if n > 0 && r.who != "user" { hub::tell(db, "system", &r.who, &format!("TEST RUN {} {}: {}, {}{}\\nRead it: cowtree chat test report {}", r.id, state.to_uppercase(), r.project, r.name, said(&result), r.id).replace("\\n", "\n"))?; }
+            if n > 0 && r.who != "user" { hub::tell(db, "system", &r.who, &format!("TEST RUN {} {}: {}, {}{}{}\nRead it: cowtree chat test report {}", r.id, state.to_uppercase(), r.project, r.name, said(&result), told(&result, 5), r.id))?; }
             Ok(())
         })?;
     }
@@ -401,6 +497,85 @@ fn failures(logs: &[String]) -> Vec<String> {
         if !out.contains(&l) { out.push(l) }
         if out.len() == 40 { break }
     }
+    out
+}
+
+#[derive(Debug, Default, PartialEq)]
+struct Case {
+    name: String,
+    at: String,
+    error: String,
+}
+
+/// The failed tests of a log, each with its first error and the file and line.
+fn cases(logs: &[String]) -> Vec<Case> {
+    static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:FAIL(?:ED)?\s+|--- FAIL:\s*|not ok\b[\s\d-]*|[✘✗✖×]\s*(?:\d+\s+)?|\d+\)\s+)(\S.*)$|^\s*test (\S.*?) \.\.\. FAILED").expect("regex"));
+    static TAIL_WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:\s*\([\d.]+\s*m?s\)|\s*\(retry #\d+\)|[\s─═]+|\s*\[E\])$").expect("regex"));
+    static PLACE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w./\\-]+\.(?:tsx?|jsx?|mjs|php|go|rs|py|dart|kt|java|rb|sh):\d+").expect("regex"));
+    static WHY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)error|exception|expected|failed asserting|panicked|assert|:\d+: ").expect("regex"));
+    let mut out: Vec<Case> = vec![];
+    for log in logs {
+        let lines: Vec<&str> = log.lines().collect();
+        for (i, line) in lines.iter().enumerate() {
+            let Some(c) = NAMED.captures(line) else { continue };
+            let mut name = c.get(1).or_else(|| c.get(2)).map_or("", |m| m.as_str()).to_string();
+            let mut error = String::new();
+            if line.trim_start().starts_with("FAILED ") && let Some((test, why)) = name.split_once(" - ") { (name, error) = (test.to_string(), why.to_string()) }
+            loop {
+                let cut = TAIL_WORDS.replace(&name, "").into_owned();
+                if cut == name { break }
+                name = cut;
+            }
+            let name = short(name.trim(), 200);
+            if name.is_empty() { continue }
+            let after = || lines[i + 1..].iter().take(14).take_while(|l| !NAMED.is_match(l));
+            if error.is_empty() { error = after().map(|l| l.trim()).find(|l| WHY.is_match(l)).unwrap_or("").to_string() }
+            let at = std::iter::once(line).chain(after()).find_map(|l| PLACE.find(l)).map_or(String::new(), |m| m.as_str().to_string());
+            let error = short(error.trim(), 220);
+            let room = out.len() < 60;
+            match out.iter_mut().find(|x| x.name == name) {
+                Some(x) => {
+                    if x.at.is_empty() { x.at = at }
+                    if x.error.is_empty() { x.error = error }
+                }
+                None if room => out.push(Case { name, at, error }),
+                None => {}
+            }
+        }
+    }
+    out
+}
+
+/// What the run leaves behind: the counts, the failed tests and, for the same command as before, what changed.
+fn outcome(db: &Connection, r: &Run) -> Res<Value> {
+    let logs = r.logs();
+    let found = cases(&logs);
+    let mut result = counts(&logs);
+    let before = runs(db, &format!("where state in ('passed','failed') and id<{} order by id desc limit 200", r.id))?.into_iter().find(|p| p.dir == r.dir && p.name == r.name && p.commands == r.commands);
+    if result.is_null() && found.is_empty() && before.is_none() { return Ok(result) }
+    if result.is_null() { result = json!({}) }
+    if let Some(p) = before {
+        let old: Vec<String> = p.result["cases"].as_array().into_iter().flatten().filter_map(|c| c["name"].as_str().map(String::from)).collect();
+        result["since"] = json!({"run": p.id, "new": found.iter().filter(|c| !old.contains(&c.name)).map(|c| c.name.clone()).collect::<Vec<_>>(),
+            "fixed": old.iter().filter(|n| !found.iter().any(|c| &c.name == *n)).count()});
+    }
+    result["cases"] = found.into_iter().map(|c| json!({"name": c.name, "at": c.at, "error": c.error})).collect::<Vec<_>>().into();
+    Ok(result)
+}
+
+/// The change since the last run and the first `most` failed tests, in as few lines as say it.
+fn told(result: &Value, most: usize) -> String {
+    let mut out = String::new();
+    let new: Vec<&str> = result["since"]["new"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    if !result["since"].is_null() { out = format!("\nsince run {}: {} new, {} fixed", result["since"]["run"], new.len(), result["since"]["fixed"]) }
+    let all: Vec<&Value> = result["cases"].as_array().into_iter().flatten().collect();
+    for c in all.iter().take(most) {
+        let (name, at, error) = (c["name"].as_str().unwrap_or(""), c["at"].as_str().unwrap_or(""), c["error"].as_str().unwrap_or(""));
+        out.push_str(&format!("\n  {}{name}", if new.contains(&name) { "NEW " } else { "" }));
+        if !at.is_empty() && !name.contains(at) { out.push_str(&format!("\n    at {at}")) }
+        if !error.is_empty() { out.push_str(&format!("\n    {error}")) }
+    }
+    if all.len() > most { out.push_str(&format!("\n  and {} more", all.len() - most)) }
     out
 }
 
@@ -440,13 +615,25 @@ pub fn report(db: &Connection, id: i64) -> Res<Value> {
     Ok(v)
 }
 
-pub fn report_text(db: &Connection, id: i64) -> Res<String> {
+/// Short by default: the counts, the failed tests and where the log is. `full` adds the end of the log.
+pub fn report_text(db: &Connection, id: i64, full: bool) -> Res<String> {
     let v = report(db, id)?;
     let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
-    let bad: Vec<String> = v["failures"].as_array().into_iter().flatten().filter_map(|f| Some(format!("  {}", f.as_str()?))).collect();
     let folder = runs(db, &format!("where id={id}"))?.first().map(|r| r.folder().display().to_string()).unwrap_or_default();
-    Ok(format!("run {id} · {} · {} · {}{}\nlogs: {folder}{}\nfailures:\n{}\nend of the log:\n{}", s("project"), s("name"), s("state"), said(&v["result"]),
-        if s("folder").is_empty() { String::new() } else { format!("\nreport folder in the project: {}", s("folder")) }, if bad.is_empty() { "  none found in the log".into() } else { bad.join("\n") }, s("end")))
+    let mut out = format!("run {id} · {} · {} · {}{}", s("project"), s("name"), s("state"), said(&v["result"]));
+    out.push_str(&told(&v["result"], if full { 60 } else { 15 }));
+    let bad = v["result"]["cases"].as_array().is_none_or(Vec::is_empty);
+    if bad && s("state") != "passed" {
+        // A crash names no test, so its error lines are the report.
+        let lines: Vec<String> = v["failures"].as_array().into_iter().flatten().filter_map(|f| Some(format!("  {}", f.as_str()?))).take(8).collect();
+        let end = s("end");
+        let last: Vec<&str> = end.lines().rev().take(8).collect();
+        out.push_str(&format!("\n{}", if lines.is_empty() { last.into_iter().rev().collect::<Vec<_>>().join("\n") } else { lines.join("\n") }));
+    }
+    out.push_str(&format!("\nlogs: {folder}"));
+    if !s("folder").is_empty() { out.push_str(&format!("\nreport folder in the project: {}", s("folder"))) }
+    if full { out.push_str(&format!("\nend of the log:\n{}", s("end"))) }
+    Ok(out)
 }
 
 /// A picture of a report. The token opens only the report folder of its run.
@@ -538,6 +725,19 @@ mod tests {
         assert_eq!(counts(&["1 passed; 0 failed; 3 ignored".into(), "4 passed".into()]), json!({"passed": 5, "failed": 0, "skipped": 3}));
         assert_eq!(counts(&log("ok")), Value::Null);
         assert_eq!(failures(&log("ok a\nFAIL b\n--- FAIL: TestX\nfailing is fine\nFAIL b")), ["FAIL b", "--- FAIL: TestX"]);
+    }
+
+    #[test]
+    fn failed_tests_with_place_and_error() {
+        let one = |s: &str| cases(&[s.to_string()]);
+        let play = "  ✘  5 [guest] › tests/e2e/a.spec.ts:27:9 › opens (7.9s)\n  ok 6 b\n  1) [guest] › tests/e2e/a.spec.ts:27:9 › opens ─────\n\n    Error: expect(received).toBe(expected)\n";
+        assert_eq!(one(play), [Case { name: "[guest] › tests/e2e/a.spec.ts:27:9 › opens".into(), at: "tests/e2e/a.spec.ts:27".into(), error: "Error: expect(received).toBe(expected)".into() }]);
+        let go = one("--- FAIL: TestX (0.10s)\n    x_test.go:12: got 1, want 2\nFAIL\n");
+        assert_eq!((go[0].name.as_str(), go[0].at.as_str(), go[0].error.as_str()), ("TestX", "x_test.go:12", "x_test.go:12: got 1, want 2"));
+        let py = one("FAILED tests/a.py::test_b - AssertionError: no\n");
+        assert_eq!((py[0].name.as_str(), py[0].error.as_str()), ("tests/a.py::test_b", "AssertionError: no"));
+        assert_eq!(one("test suite::reads ... FAILED\n")[0].name, "suite::reads");
+        assert!(one("FAILURES!\nall good\n").is_empty());
     }
 
     #[test]

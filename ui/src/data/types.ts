@@ -128,7 +128,7 @@ export type ScriptRun = {
   at: number
   started: number | null
   ended: number | null
-  result: { passed: number; failed: number; skipped: number } | null
+  result: { passed: number; failed: number; skipped: number ; of?: number } | null
 }
 export type Script = {
   name: string

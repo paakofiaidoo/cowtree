@@ -507,7 +507,7 @@ fn commands() -> Vec<Cmd> {
     c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
         Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
     ]);
-    c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>]; stop <run>; report <run>; guide; example <phone|two-apps|web|code> <folder>", &[
+    c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>] [failed|changed]; stop <run>; report <run> [full]; guide; example <phone|two-apps|web|code> <folder>", &[
         Arg { nargs: '*', ..arg("what") }, Arg { many: true, help: "only this part; give it again for more", ..arg("--part") },
     ]);
     c("claim", claim, "take a free task; only one agent gets it", &[ID]);
@@ -1347,9 +1347,18 @@ fn test(a: &Args) -> Res<()> {
             let said = crate::suite::start(&db, &who.name, project, name, a.list("part"), "")?;
             out(&format!("{said}\nA message comes to you when it ends. Do other work now."))
         }
+        ["run", project, name, only @ ("failed" | "changed")] => {
+            let said = crate::suite::start_only(&db, &who.name, project, name, only)?;
+            out(&format!("{said}\nA message comes to you when it ends. Do other work now."))
+        }
+        ["outside", "start", project, name] => out(&crate::suite::outside_start(&db, &who.name, project, name)?.to_string()),
+        ["outside", "step", id, passed, failed, of] => out(&crate::suite::outside_step(&db, &who.name, number(id)?, number(passed)?, number(failed)?, number(of)?)?),
+        ["outside", "end", id, state] => out(&crate::suite::outside_end(&db, &who.name, number(id)?, state, None)?),
+        ["outside", "end", id, state, log] => out(&crate::suite::outside_end(&db, &who.name, number(id)?, state, Some(Path::new(&realpath(log))))?),
         ["stop", id] => out(&crate::suite::stop(&db, &who.name, number(id)?)?),
-        ["report", id] => out(&crate::suite::report_text(&db, number(id)?)?),
-        _ => refused("cowtree chat test [run <project> \"<test>\" | stop <run> | report <run> | guide | example <phone|two-apps|web|code> <folder>]"),
+        ["report", id] => out(&crate::suite::report_text(&db, number(id)?, false)?),
+        ["report", id, "full"] => out(&crate::suite::report_text(&db, number(id)?, true)?),
+        _ => refused("cowtree chat test [run <project> \"<test>\" [failed|changed] | stop <run> | report <run> [full] | guide | example <phone|two-apps|web|code> <folder>]"),
     }
 }
 
