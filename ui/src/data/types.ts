@@ -90,14 +90,16 @@ export type HubState = {
   runs: Command[]
   /** Pull requests that merge by themselves, first to last. */
   queue?: Queued[]
+  merged_by?: Record<string, MergedBy>
   watches?: Watch[]
   version?: string
 }
 
 export type PullState = "ready" | "bad" | "conflict" | "runs" | "draft" | "open" | "merged"
-export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string; base?: string }
-export type QueueState = "waits" | "updates" | "checks" | "merges" | "stopped"
-export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number }
+export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string; base?: string; deploy?: string }
+export type QueueState = "waits" | "updates" | "checks" | "merges" | "deploys" | "hold" | "stopped"
+export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number; agent?: string; task?: number; proof?: string; hold?: string; head?: string }
+export type MergedBy = { agent: string; deploy: string }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
 
 export type Watch = {
@@ -166,7 +168,7 @@ export type Actions = {
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove"; text: string }
   remove: { name: string }
   alias: { name: string; alias: string }
-  pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix"; head: string }
+  pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix" | "yes"; head: string }
   test:
     | { what: "run"; project: string; name: string; parts: string[]; seen: string }
     | { what: "stop" | "repair"; id: number }

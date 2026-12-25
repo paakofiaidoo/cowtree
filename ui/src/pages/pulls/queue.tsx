@@ -2,6 +2,7 @@ import { cn } from "cn"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
+import { nameOf } from "@/data/agents"
 import { useHub } from "@/data/hub"
 import { actPull, pullName, QUEUE_STATE } from "@/data/pulls"
 import type { Queued } from "@/data/types"
@@ -16,7 +17,7 @@ export function Queue() {
       <h2 id="queue" className="text-lg font-bold">
         Merge queue
       </h2>
-      <p className="text-sm text-muted-foreground">{list.length ? "They merge one after the other, first to last." : "Empty. Add a pull request: it gets the newest main, waits for green, and merges by itself."}</p>
+      <p className="text-sm text-muted-foreground">{list.length ? "They merge one after the other, first to last." : "Empty. Add a pull request: agents add theirs, and they merge by themselves."}</p>
       {list.length > 0 && (
         <ol className="flex flex-col">
           {list.map((q, i) => (
@@ -30,8 +31,9 @@ export function Queue() {
 
 function Entry({ q, place }: { q: Queued; place: number }) {
   const { note, sending, send } = useSend("unqueue:" + pullName(q))
-  const works = ["updates", "checks", "merges"].includes(q.state)
+  const works = ["updates", "checks", "merges", "deploys"].includes(q.state)
   const stopped = q.state === "stopped"
+  const agents = useHub((s) => (q.agent ? nameOf(s, q.agent) : ""))
   return (
     <li data-queue={pullName(q)} className="flex gap-3 border-b py-3.5 last:border-0">
       <span className="w-5 shrink-0 text-lg leading-6 font-bold text-muted-foreground">{place}</span>
@@ -39,15 +41,26 @@ function Entry({ q, place }: { q: Queued; place: number }) {
         <a href={q.url} target="_blank" rel="noopener noreferrer" className="line-clamp-2 font-semibold underline-offset-3 hover:underline">
           {q.title}
         </a>
-        <p className="text-sm text-muted-foreground">{pullName(q)}</p>
+        <p className="text-sm text-muted-foreground">
+          {pullName(q)}
+          {agents && ` · added by ${agents}`}
+          {!!q.task && ` · task ${q.task}`}
+        </p>
+        {q.proof && <p className="text-sm wrap-anywhere text-muted-foreground">Proof: {q.proof}</p>}
         <p className={cn("flex items-center gap-2 text-sm font-medium", stopped && "text-destructive")}>
           {works && <Spinner className="size-3.5" />}
           {QUEUE_STATE[q.state]}
           {q.why && `: ${q.why}`}
+          {q.state === "hold" && q.hold && `: ${q.hold}`}
         </p>
         <SendNote note={note} />
+        {q.state === "hold" && (
+          <Button size="sm" className="mt-1 self-start" disabled={sending} aria-label={`Yes, merge ${pullName(q)}`} onClick={() => void send(() => actPull(q, "yes"))}>
+            Yes, merge it
+          </Button>
+        )}
       </div>
-      <Button variant="ghost" size="sm" disabled={sending || q.state === "merges"} aria-label={`Remove ${pullName(q)} from the queue`} onClick={() => void send(() => actPull(q, "unqueue"))}>
+      <Button variant="ghost" size="sm" disabled={sending || q.state === "merges" || q.state === "deploys"} aria-label={`Remove ${pullName(q)} from the queue`} onClick={() => void send(() => actPull(q, "unqueue"))}>
         Remove
       </Button>
     </li>

@@ -3,7 +3,9 @@ use crate::board::{self, Ran};
 use crate::hub::{self, Res, refused};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
+use regex::Regex;
 use std::process::Command;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -12,6 +14,143 @@ const PATIENCE: f64 = 3600.0;
 
 const TABLE: &str = "create table if not exists merge_queue(id integer primary key autoincrement, owner text not null, repo text not null, number integer not null,
   title text not null, url text not null, head text not null, state text not null default 'waits', why text not null default '', at real not null, unique(owner, repo, number))";
+
+/// Columns that came later, and who merged what through this hub.
+const LATER: [(&str, &str); 5] = [("agent", "text not null default ''"), ("task", "integer not null default 0"), ("proof", "text not null default ''"), ("hold", "text not null default ''"), ("ok_at", "real not null default 0")];
+const DONE: &str = "create table if not exists merged_by(url text primary key, agent text not null, task integer not null default 0, proof text not null default '', deploy text not null default '', at real not null)";
+/// A deploy that did not end after this time counts as failed.
+const DEPLOY_PATIENCE: f64 = 7200.0;
+
+fn ensure(db: &Connection) -> Res<()> {
+    db.execute(TABLE, [])?;
+    db.execute(DONE, [])?;
+    for (name, kind) in LATER {
+        if db.query_row("select 1 from pragma_table_info('merge_queue') where name=?1", [name], |_| Ok(())).optional()?.is_none() {
+            db.execute(&format!("alter table merge_queue add column {name} {kind}"), [])?;
+        }
+    }
+    Ok(())
+}
+
+/// Why a pull request needs the yes of the person; None when it does not.
+pub fn guard(title: &str, files: &[String], diff: &str) -> Option<&'static str> {
+    static RISK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)pay($|[^l])|momo|money|wallet|billing|invoice|refund|price|checkout").expect("regex"));
+    static SIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)auth($|[^o]|oris|oriz)|log.?in|sign.?(in|up)|password|passkey|\botp\b|token|oauth|keycloak|secur|permission|secret|crypt").expect("regex"));
+    static DROP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)dropColumn|renameColumn|Schema::drop\(|->change\(\)|\bdrop\s+(table|column|database)\b|\btruncate\b|\bdelete\s+from\b|->delete\(\)|\bupdate\s+\w+\s+set\b|->update\(").expect("regex"));
+    let any = |r: &Regex| r.is_match(title) || files.iter().any(|f| r.is_match(f));
+    if any(&RISK) { return Some("money") }
+    if any(&SIGN) { return Some("sign-in or security") }
+    let mut data = false;
+    for line in diff.lines() {
+        if let Some(file) = line.strip_prefix("+++ ") {
+            data = file.to_lowercase().contains("migrat") || file.ends_with(".sql");
+        } else if data && line.starts_with('+') && DROP.is_match(line) {
+            return Some("it deletes or rewrites data");
+        }
+    }
+    None
+}
+
+fn guard_of(full: &str, number: i64) -> Res<(Option<&'static str>, String, String, String)> {
+    let v = gh_json(&["pr", "view", &number.to_string(), "-R", full, "--json", "title,url,files,baseRefName"])?;
+    let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let files: Vec<String> = v["files"].as_array().into_iter().flatten().filter_map(|f| f["path"].as_str().map(Into::into)).collect();
+    let diff = gh(&["pr", "diff", &number.to_string(), "-R", full])?;
+    let held = if !diff.ok || files.len() >= 100 { Some("too big to check") } else { guard(&text("title"), &files, &String::from_utf8_lossy(&diff.out)) };
+    Ok((held, hub::short(&hub::clean(&text("title")), 120), text("url"), text("baseRefName")))
+}
+
+fn never(db: &Connection, full: &str, branch: &str) -> Res<bool> {
+    let want = format!("{full}:{branch}");
+    Ok(hub::option(db, "queue_never")?.lines().any(|l| l == want))
+}
+
+fn on_key(full: &str) -> String { format!("queue_on:{full}") }
+
+/// What a seat says about its pull request.
+pub struct Ready<'a> {
+    pub head: &'a str,
+    pub task: i64,
+    pub proof: &'a str,
+    pub hold: bool,
+}
+
+/// An agent puts a ready pull request in the queue. The network is used outside every write to the hub.
+pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Ready) -> Res<String> {
+    let &Ready { head, task, proof, hold } = ready;
+    let proof = hub::short(&hub::clean(proof), 200);
+    if proof.trim().is_empty() { return refused("say one line of proof: --proof \"what you ran and what it showed\"") }
+    if head.len() < 7 { return refused("give the head you tested: --head <the commit, 7 letters or more>") }
+    let seen = look(full, number)?;
+    if !seen.open { return refused("it is not open") }
+    if !seen.head.starts_with(head) { return refused("the head on GitHub is another one. Look again.") }
+    if seen.draft { return refused("it is a draft") }
+    if seen.conflict { return refused("it clashes with its base branch. Fix that first.") }
+    let (found, title, url, base) = guard_of(full, number)?;
+    if never(db, full, &base)? { return refused(format!("the queue never merges into {base} of {full}. The person does that.")) }
+    let held = if hold { "marked hold" } else { found.unwrap_or("") };
+    let (owner, repo) = full.split_once('/').unwrap_or(("", full));
+    hub::write(db, |db| {
+        ensure(db)?;
+        db.execute("delete from merge_queue where owner=?1 and repo=?2 and number=?3 and state='stopped'", params![owner, repo, number])?;
+        let n = db.execute("insert or ignore into merge_queue(owner, repo, number, title, url, head, state, at, agent, task, proof, hold) values(?,?,?,?,?,?,?,?,?,?,?,?)",
+            params![owner, repo, number, title, url, seen.head, if held.is_empty() { "waits" } else { "hold" }, hub::now(), agent, task, proof, held])?;
+        if n == 0 { return refused("it is in the queue already") }
+        hub::event(db, agent, "pull queue", &format!("{full}#{number}"))?;
+        let next = if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
+            else if hub::option(db, &on_key(full))?.is_empty() { "The master has not turned the queue on for this repository yet: cowtree chat queue on <owner/repo>.".into() }
+            else { "It merges by itself.".into() };
+        Ok(format!("{full}#{number} is in the queue. {next}\nOne message comes to you at the end. Do not ask GitHub yourself."))
+    })
+}
+
+/// `queue on|off <owner/repo>` and `queue never <owner/repo> <branch>`: the master or a stand-in only.
+pub fn switch_repo(db: &Connection, full: &str, on: bool, site: &str) -> Res<String> {
+    if !site.is_empty() && !(site.starts_with("https://") || site.starts_with("http://")) { return refused("the site is a link: https://...") }
+    hub::set_option(db, &on_key(full), if !on { "" } else if site.is_empty() { "-" } else { site })?;
+    Ok(format!("the queue is {} for {full}", if on { "on" } else { "off" }))
+}
+
+pub fn add_never(db: &Connection, full: &str, branch: &str) -> Res<String> {
+    let mut all = hub::option(db, "queue_never")?;
+    if !never(db, full, branch)? {
+        all.push_str(&format!("{full}:{branch}\n"));
+        hub::set_option(db, "queue_never", &all)?;
+    }
+    Ok(format!("the queue never merges into {branch} of {full}"))
+}
+
+pub fn drop_entry(db: &Connection, who: &str, leads: bool, full: &str, number: i64) -> Res<String> {
+    if !has_table(db)? { return refused("the queue is empty") }
+    ensure(db)?;
+    let n = db.execute("delete from merge_queue where owner||'/'||repo=?1 and number=?2 and state not in ('merges','deploys') and (agent=?3 or ?4)", params![full, number, who, leads])?;
+    if n == 0 { return refused("it is not in the queue, it is not yours, or it merges now") }
+    hub::event(db, who, "pull unqueue", &format!("{full}#{number}"))?;
+    Ok(format!("{full}#{number} is out of the queue"))
+}
+
+pub fn lines(db: &Connection) -> Res<String> {
+    let mut out: Vec<String> = list(db)?.iter().map(|q| {
+        let s = |k: &str| q[k].as_str().unwrap_or("");
+        format!("{} · {} · {} · {}\n  {}", [s("full"), "#", &q["number"].to_string()].concat(), s("state"), if s("agent").is_empty() { "the person" } else { s("agent") }, [s("why"), s("hold")].join(" ").trim(), s("title"))
+    }).collect();
+    if out.is_empty() { out.push("the queue is empty. Add: cowtree chat queue <link> --head <sha> --task <id> --proof \"...\"".into()) }
+    Ok(out.join("\n"))
+}
+
+/// Who merged what through this hub, by the link of the pull request.
+pub fn merged_by(db: &Connection) -> Res<Value> {
+    let mut out = serde_json::Map::new();
+    if db.query_row("select 1 from sqlite_master where type='table' and name='merged_by'", [], |_| Ok(())).optional()?.is_some() {
+        let mut q = db.prepare("select url, agent, deploy from merged_by order by at desc limit 200")?;
+        let found = q.query_map([], |r| Ok((r.get::<_, String>(0)?, json!({"agent": r.get::<_, String>(1)?, "deploy": r.get::<_, String>(2)?}))))?;
+        for row in found {
+            let (url, v) = row?;
+            out.insert(url, v);
+        }
+    }
+    Ok(out.into())
+}
 
 fn gh(args: &[&str]) -> Res<Ran> {
     let Some(tool) = board::gh() else { return refused("The gh tool of GitHub is not installed. Install it, then run: gh auth login") };
@@ -93,9 +232,11 @@ fn has_table(db: &Connection) -> Res<bool> {
 /// The queue, first to last; empty while nothing was ever put into it.
 pub fn list(db: &Connection) -> Res<Vec<Value>> {
     if !has_table(db)? { return Ok(vec![]) }
-    let mut q = db.prepare("select repo, number, title, url, state, why, at from merge_queue order by id")?;
+    ensure(db)?;
+    let mut q = db.prepare("select repo, number, title, url, state, why, at, agent, task, proof, hold, head, owner||'/'||repo from merge_queue order by id")?;
     let rows = q.query_map([], |r| Ok(json!({"repo": r.get::<_, String>(0)?, "number": r.get::<_, i64>(1)?, "title": r.get::<_, String>(2)?, "url": r.get::<_, String>(3)?,
-        "state": r.get::<_, String>(4)?, "why": r.get::<_, String>(5)?, "at": r.get::<_, f64>(6)?})))?.collect::<Result<_, _>>()?;
+        "state": r.get::<_, String>(4)?, "why": r.get::<_, String>(5)?, "at": r.get::<_, f64>(6)?, "agent": r.get::<_, String>(7)?, "task": r.get::<_, i64>(8)?,
+        "proof": r.get::<_, String>(9)?, "hold": r.get::<_, String>(10)?, "head": r.get::<_, String>(11)?, "full": r.get::<_, String>(12)?})))?.collect::<Result<_, _>>()?;
     Ok(rows)
 }
 
@@ -125,6 +266,16 @@ pub fn act(db: &Connection, repo: &str, number: i64, what: &str, head: &str) -> 
             Ok(format!("{repo} {number} is out of the queue"))
         });
     }
+    if what == "yes" {
+        return hub::write(db, |db| {
+            if !has_table(db)? { return refused("it is not in the queue") }
+            ensure(db)?;
+            let n = db.execute("update merge_queue set state='waits', ok_at=?1, at=?1 where repo=?2 and number=?3 and state='hold' and head=?4", params![hub::now(), repo, number, head])?;
+            if n == 0 { return refused("it does not wait for a yes, or the code changed. Look again.") }
+            hub::event(db, "user", "pull yes", &format!("{repo}#{number}"))?;
+            Ok(format!("yes: {repo} {number} goes on in the queue"))
+        });
+    }
     // Only what GitHub itself listed for the person; the owner never comes from the page.
     let Some(known) = board::listed(repo, number) else { return refused("this pull request is not in the open list. Look again") };
     let (full, title, url) = (known.full, known.title, known.url);
@@ -151,6 +302,10 @@ pub fn act(db: &Connection, repo: &str, number: i64, what: &str, head: &str) -> 
             if what == "merge" {
                 if seen.draft || !seen.clean || seen.checks != Checks::Green { return refused("GitHub cannot merge it yet, or a check is not green") }
                 merge(&full, number, head)?;
+                hub::write(db, |db| {
+                    db.execute(DONE, [])?;
+                    Ok(db.execute("insert or replace into merged_by(url, agent, at) values(?,?,?)", params![url, "user", hub::now()])?)
+                })?;
                 format!("{repo} {number} is merged")
             } else {
                 String::new()
@@ -164,7 +319,7 @@ pub fn act(db: &Connection, repo: &str, number: i64, what: &str, head: &str) -> 
             unqueue(db, &full, number)?;
             return Ok(said);
         }
-        db.execute(TABLE, [])?;
+        ensure(db)?;
         let owner = full.split('/').next().unwrap_or("");
         let n = db.execute("insert or ignore into merge_queue(owner, repo, number, title, url, head, at) values(?,?,?,?,?,?,?)", params![owner, repo, number, title, url, head, hub::now()])?;
         if n == 0 { return refused("It is in the queue already.") }
@@ -181,21 +336,88 @@ struct Entry {
     head: String,
     state: String,
     at: f64,
+    agent: String,
+    url: String,
+    task: i64,
+    proof: String,
 }
 
-/// One step for the first entry of each repository that is not stopped. Called again and again while the page runs.
+/// One step for the first entry of each repository that can move. Called again and again while the page runs.
 pub fn step(db: &Connection) -> Res<()> {
     if !has_table(db)? { return Ok(()) }
+    ensure(db)?;
     let firsts: Vec<Entry> = {
-        let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at from merge_queue where id in (select min(id) from merge_queue where state<>'stopped' group by owner, repo)")?;
-        q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)? }))?.collect::<Result<_, _>>()?
+        let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at, agent, url, task, proof from merge_queue where id in (select id from (select id, row_number() over (partition by owner, repo order by state in ('merges','deploys') desc, id) n from merge_queue q
+            where state not in ('stopped','hold') and (agent='' or state in ('merges','deploys') or exists(select 1 from settings where key='queue_on:'||q.owner||'/'||q.repo and value<>''))) where n=1)")?;
+        q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)?, agent: r.get(6)?, url: r.get(7)?, task: r.get(8)?, proof: r.get(9)? }))?.collect::<Result<_, _>>()?
     };
     for e in firsts {
-        if let Err(why) = advance(db, &e) {
-            stop(db, &e, &why.to_string())?;
+        let done = if e.state == "deploys" { deploy(db, &e) } else { advance(db, &e) };
+        match done {
+            Ok(()) => {}
+            // The merge is done already: GitHub being away for a while must not lose it.
+            Err(_) if e.state == "deploys" && hub::now() - e.at < DEPLOY_PATIENCE => {}
+            Err(why) => stop(db, &e, &why.to_string())?,
         }
     }
     Ok(())
+}
+
+fn tell(db: &Connection, e: &Entry, text: &str) -> Res<()> {
+    if !e.agent.is_empty() { hub::tell(db, "system", &e.agent, &format!("QUEUE: {}#{} {text}", e.full, e.number))?; }
+    Ok(())
+}
+
+/// After the merge: the runs on the merge commit, then the site. The next one of this repository waits.
+fn deploy(db: &Connection, e: &Entry) -> Res<()> {
+    let v = gh_json(&["pr", "view", &e.number.to_string(), "-R", &e.full, "--json", "mergeCommit"])?;
+    let oid = v["mergeCommit"]["oid"].as_str().unwrap_or("");
+    let waited = hub::now() - e.at;
+    let mut said = "no run on the merge".to_string();
+    let grace = std::env::var("COWTREE_DEPLOY_GRACE").ok().and_then(|s| s.parse().ok()).unwrap_or(90.0);
+    if oid.is_empty() && waited < grace { return Ok(()) }
+    if !oid.is_empty() {
+        let runs = gh_json(&["run", "list", "-R", &e.full, "--commit", oid, "--json", "status,conclusion,name"])?;
+        let runs = runs.as_array().cloned().unwrap_or_default();
+        if runs.is_empty() && waited < grace { return Ok(()) }
+        if runs.iter().any(|r| r["status"] != "completed") {
+            if waited > DEPLOY_PATIENCE { return failed(db, e, "the deploy did not end in 2 hours") }
+            return Ok(());
+        }
+        let bad: Vec<&str> = runs.iter().filter(|r| !matches!(r["conclusion"].as_str(), Some("success" | "skipped" | "neutral"))).filter_map(|r| r["name"].as_str()).collect();
+        if !bad.is_empty() { return failed(db, e, &format!("the run failed: {}", hub::short(&hub::clean(&bad.join(", ")), 120))) }
+        if !runs.is_empty() { said = "deploy green".into() }
+    }
+    let site = hub::option(db, &on_key(&e.full))?;
+    if site.starts_with("http") {
+        let r = board::run(Command::new("curl").args(["-s", "-o", "/dev/null", "-m", "20", "-w", "%{http_code}", "--", &site]), LIMIT)?;
+        if r.is_none_or(|r| r.out != b"200") {
+            if waited > 600.0 { return failed(db, e, "the site does not answer 200") }
+            return Ok(());
+        }
+        said.push_str(", site 200");
+    }
+    hub::write(db, |db| {
+        db.execute("update merged_by set deploy=? where url=?", params![said, e.url])?;
+        db.execute("delete from merge_queue where id=?", [e.id])?;
+        tell(db, e, &format!("is merged; {said}."))
+    })?;
+    board::forget_pulls();
+    Ok(())
+}
+
+/// A merge that did not come up well stops its repository until the master turns the queue on again.
+fn failed(db: &Connection, e: &Entry, why: &str) -> Res<()> {
+    hub::write(db, |db| {
+        db.execute("update merged_by set deploy=? where url=?", params![format!("FAILED: {why}"), e.url])?;
+        db.execute("delete from merge_queue where id=?", [e.id])?;
+        hub::set_option(db, &on_key(&e.full), "")?;
+        tell(db, e, &format!("is merged, but {why}. The queue of {} is off now.", e.full))?;
+        if let Some(m) = hub::master(db)? && m.name != e.agent {
+            hub::tell(db, "system", &m.name, &format!("QUEUE of {} is off: #{} is merged, but {why}.", e.full, e.number))?;
+        }
+        Ok(())
+    })
 }
 
 fn set(db: &Connection, e: &Entry, state: &str, head: &str) -> Res<()> {
@@ -207,7 +429,7 @@ fn set(db: &Connection, e: &Entry, state: &str, head: &str) -> Res<()> {
 
 fn stop(db: &Connection, e: &Entry, why: &str) -> Res<()> {
     db.execute("update merge_queue set state='stopped', why=?, at=? where id=?", params![why, hub::now(), e.id])?;
-    Ok(())
+    tell(db, e, &format!("did not merge: {why}. Fix it, then add it again."))
 }
 
 /// The update that GitHub made for us: a merge commit of the web with the old head as its first parent.
@@ -220,6 +442,7 @@ fn our_update(full: &str, old: &str, new: &str) -> Res<bool> {
 fn advance(db: &Connection, e: &Entry) -> Res<()> {
     let seen = look(&e.full, e.number)?;
     if !seen.open {
+        tell(db, e, "was merged or closed outside the queue.")?;
         db.execute("delete from merge_queue where id=?", [e.id])?;
         return Ok(());
     }
@@ -231,7 +454,7 @@ fn advance(db: &Connection, e: &Entry) -> Res<()> {
     }
     if seen.conflict { return stop(db, e, "conflict with the main branch") }
     if seen.draft { return stop(db, e, "it is a draft") }
-    let behind = gh_json(&["api", &format!("repos/{}/compare/{}...{}", e.full, seen.base, head)])?["behind_by"].as_i64().unwrap_or(0);
+    let behind = if e.agent.is_empty() { gh_json(&["api", &format!("repos/{}/compare/{}...{}", e.full, seen.base, head)])?["behind_by"].as_i64().unwrap_or(0) } else { 0 };
     if behind > 0 {
         if e.state != "updates" {
             let r = gh(&["pr", "update-branch", &e.number.to_string(), "-R", &e.full])?;
@@ -243,7 +466,9 @@ fn advance(db: &Connection, e: &Entry) -> Res<()> {
     } else if seen.checks == Checks::Green && seen.clean {
         set(db, e, "merges", &head)?;
         merge(&e.full, e.number, &head)?;
-        db.execute("delete from merge_queue where id=?", [e.id])?;
+        let who = if e.agent.is_empty() { "user" } else { &e.agent };
+        db.execute("insert or replace into merged_by(url, agent, task, proof, at) values(?,?,?,?,?)", params![e.url, who, e.task, e.proof, hub::now()])?;
+        db.execute("update merge_queue set state='deploys', why='', at=? where id=?", params![hub::now(), e.id])?;
         board::forget_pulls();
         return Ok(());
     } else {
@@ -251,4 +476,19 @@ fn advance(db: &Connection, e: &Entry) -> Res<()> {
     }
     if e.state != "waits" && hub::now() - e.at > PATIENCE { return stop(db, e, "not green after 60 minutes") }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::guard;
+
+    #[test]
+    fn what_needs_a_yes() {
+        let files = |f: &str| vec![f.to_string()];
+        assert_eq!(guard("Tidy the list", &files("app/List.php"), ""), None);
+        assert_eq!(guard("Fix a label", &files("app/PaymentController.php"), ""), Some("money"));
+        assert_eq!(guard("New sign-in screen", &files("a.ts"), ""), Some("sign-in or security"));
+        assert_eq!(guard("Cars", &files("database/migrations/1.php"), "+++ b/database/migrations/1.php\n+    $t->dropColumn('a');\n"), Some("it deletes or rewrites data"));
+        assert_eq!(guard("Cars", &files("database/migrations/1.php"), "+++ b/database/migrations/1.php\n+    Schema::create('a', fn () => 1);\n+    Schema::dropIfExists('a');\n"), None);
+    }
 }

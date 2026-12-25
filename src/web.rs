@@ -390,6 +390,7 @@ fn state(db: &Connection) -> Res<Value> {
     }
     let total: i64 = db.query_row("select count(*) from messages", [], |r| r.get(0))?;
     let queue = pulls::list(db)?;
+    let merged_by = pulls::merged_by(db)?;
     let mut out = json!({"now": now, "version": crate::care::VERSION, "asks": asks, "health": hub::option(db, "health_at")?.parse().unwrap_or(0.0), "idle": hub::idle_hours(db)?,
         "requests": rows(db, "select id, agent, what text, at from approvals where status='open' order by id", [])?,
         "answered": rows(db, "select id, agent, what text, status, at from approvals where status<>'open' order by id desc limit 30", [])?,
@@ -408,6 +409,7 @@ fn state(db: &Connection) -> Res<Value> {
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
     let ownerless = crate::care::ownerless(db)?;
     if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
+    out["merged_by"] = merged_by;
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let tokens = usage::today(&sessions);
@@ -786,6 +788,7 @@ impl Client<'_> {
             return self.json(&json!({"ok": true, "said": said}));
         }
         if r.path == "/api/pull" {
+            if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
             // It asks GitHub, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
             let said = pulls::act(db, &need("repo")?, whole(d.get("number"))?, &need("what")?, &d.get("head").map(words).unwrap_or_default())?;

@@ -124,6 +124,9 @@ cowtree chat test report 12 | stop 12       # what failed, with pictures; end a 
 cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a working script (phone, two-apps, web, code)
 cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
 cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
+cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
+cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
+cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository
 cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it
@@ -131,6 +134,8 @@ cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at 
 cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
+The queue merges one pull request per repository at a time, waits for the run on the merge and for a 200 of the site, and stops the repository when one fails. A change about money, sign-in, security or data that is dropped or rewritten, or marked `--hold`, waits for the yes of the person on the page. `cowtree chat queue never owner/repo main` keeps a branch out of the queue.
+
 
 | Who | May do |
 |---|---|

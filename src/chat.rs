@@ -504,6 +504,9 @@ fn commands() -> Vec<Cmd> {
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: the list. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
     ]);
+    c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
+        Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
+    ]);
     c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>]; stop <run>; report <run>; guide; example <phone|two-apps|web|code> <folder>", &[
         Arg { nargs: '*', ..arg("what") }, Arg { many: true, help: "only this part; give it again for more", ..arg("--part") },
     ]);
@@ -1309,6 +1312,29 @@ fn watch(a: &Args) -> Res<()> {
     }
 }
 
+fn queue(a: &Args) -> Res<()> {
+    let (db, what) = (connect(false)?, a.list("what"));
+    let who = me(&db, &[])?;
+    let link = |w: &str| crate::runs::pull_of(w).map_or_else(|| refused("give the link of the pull request, or owner/repo#12"), Ok);
+    let repo = |w: &str| if w.split('/').count() == 2 && !w.contains(['#', ' ', ':']) { Ok(w.to_string()) } else { refused("give the repository as owner/repo") };
+    let lead = |db: &Connection| if leading(db, &who)? { Ok(()) } else { refused("only the master or the stand-in") };
+    match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => out(&crate::pulls::lines(&db)?),
+        ["on", r] => out(&write(&db, |db| { lead(db)?; crate::pulls::switch_repo(db, &repo(r)?, true, a.text("site")) })?),
+        ["off", r] => out(&write(&db, |db| { lead(db)?; crate::pulls::switch_repo(db, &repo(r)?, false, "") })?),
+        ["never", r, branch] => out(&write(&db, |db| { lead(db)?; crate::pulls::add_never(db, &repo(r)?, branch) })?),
+        ["drop", l] => {
+            let (full, number) = link(l)?;
+            out(&write(&db, |db| crate::pulls::drop_entry(db, &who.name, leading(db, &who)?, &full, number))?)
+        }
+        [l] => {
+            let (full, number) = link(l)?;
+            out(&crate::pulls::submit(&db, &who.name, &full, number, &crate::pulls::Ready { head: a.text("head"), task: a.number("task").unwrap_or_default(), proof: a.text("proof"), hold: a.flag("hold") })?)
+        }
+        _ => refused("cowtree chat queue <link> --head <sha> --task <id> --proof \"...\""),
+    }
+}
+
 fn test(a: &Args) -> Res<()> {
     let (db, what) = (connect(false)?, a.list("what"));
     let who = me(&db, &[])?;
@@ -1388,6 +1414,7 @@ fn start(a: &Args) -> Res<()> {
             let all: Vec<_> = rules.iter().map(show_note).collect();
             o.push(format!("RULES AND DECISIONS{}: follow them\n{}", if a.flag("all") { "" } else { " NEW TO YOU" }, all.join("\n\n")));
         }
+        o.push("QUEUE AND WATCH: a ready pull request goes in the queue (cowtree chat queue <link> --head <sha> --task <id> --proof \"...\"), a run goes on the watch list (cowtree chat watch <link>). One message comes back. Nobody polls GitHub.".into());
         let state = rows(db, "select * from notes where kind='state' and replaced_by is null order by topic", [], Note::from_row)?;
         if !state.is_empty() && a.flag("all") {
             o.push(format!("STATE\n{}", list(state.iter().map(|n| format!("  {}: {} ({}, {})", n.topic, short(&n.text, 140), n.author, when(Some(n.at)))).collect())));

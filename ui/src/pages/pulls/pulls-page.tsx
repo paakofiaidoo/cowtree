@@ -23,6 +23,7 @@ import { live, useHub } from "@/data/hub"
 import { agentOfPull, inRepair, keyOfPull, PULL_STATE, projectsOf, pullName, pullsIn, queued, stateOfPull, type PullTab } from "@/data/pulls"
 import type { HubState, Pull } from "@/data/types"
 import { view, type PullAsk } from "@/state/view"
+import { MergedLately } from "./merged-lately"
 import { Queue } from "./queue"
 import { WatchList } from "./watch-list"
 
@@ -138,6 +139,7 @@ export function PullsPage() {
         <div className="flex flex-col gap-8 max-xl:order-first">
           <WatchList />
           <Queue />
+          <MergedLately list={pulls?.merged ?? []} />
         </div>
       </div>
     </Page>

@@ -19,6 +19,8 @@ export const PULL_STATE: Record<PullTab, { name: string; tone: "ok" | "destructi
 }
 export const QUEUE_STATE: Record<QueueState, string> = {
   waits: "Waits its turn",
+  deploys: "Merged, waits for the deploy",
+  hold: "Waits for your yes",
   updates: "Gets the newest main",
   checks: "Waits for green checks",
   merges: "Merges now",
@@ -69,7 +71,7 @@ type One = Pick<Pull, "repo" | "number">
 export const pullName = (p: One) => `${p.repo} ${p.number}`
 export const queued = (s: HubState, p: One): Queued | undefined => s.queue?.find((q) => q.repo === p.repo && q.number === p.number)
 
-export async function actPull(p: One & { head?: string }, what: "merge" | "close" | "queue" | "unqueue" | "fix") {
+export async function actPull(p: One & { head?: string }, what: "merge" | "close" | "queue" | "unqueue" | "fix" | "yes") {
   try {
     return await api.act("pull", { repo: p.repo, number: p.number, what, head: p.head ?? "" })
   } finally {

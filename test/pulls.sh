@@ -2,7 +2,7 @@
 # Merge, close and the merge queue on the page, against a stand-in for the gh tool.
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
-T=$(mktemp -d); export COWTREE_HUB="$T/hub" COWTREE_QUEUE_PAUSE=1
+T=$(mktemp -d); export COWTREE_HUB="$T/hub" COWTREE_QUEUE_PAUSE=1 COWTREE_DEPLOY_GRACE=0
 export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
@@ -29,8 +29,17 @@ if a[:2] == ["api", "graphql"]:
     print(json.dumps(dict(data=dict(open=dict(issueCount=len(nodes), nodes=nodes), merged=dict(issueCount=0, nodes=[])))))
 elif a[:2] == ["pr", "view"]:
     p = load(a[2])
+    if "files" in a[-1]:
+        print(json.dumps(dict(title=p.get("title", "T" + a[2]), url="https://github.com/x/y/pull/" + a[2], baseRefName=p.get("base", "main"), files=[dict(path=p.get("file", "a.txt"))])))
+        sys.exit()
+    if a[-1] == "mergeCommit":
+        print(json.dumps(dict(mergeCommit=dict(oid="m" + a[2]) if p["state"] == "MERGED" else None)))
+        sys.exit()
     print(json.dumps(dict(state=p["state"], headRefOid=p["head"], baseRefName="main", mergeable="CONFLICTING" if p["check"] == "CONFLICT" else "MERGEABLE", mergeStateStatus="CLEAN" if p["check"] == "SUCCESS" else "BLOCKED", isDraft=False,
                           statusCheckRollup=[dict(status="COMPLETED", conclusion=p["check"])])))
+elif a[:2] == ["pr", "diff"]: print("+++ b/a.txt\n+x")
+elif a[:2] == ["run", "list"]:
+    print(json.dumps([dict(status="completed", conclusion=load(a[a.index("--commit") + 1][1:]).get("deploy", "success"), name="deploy")]))
 elif a[:2] in (["pr", "merge"], ["pr", "close"], ["pr", "update-branch"]):
     p = load(a[2])
     if a[1] == "merge":
@@ -90,6 +99,36 @@ has "$(act 2 fix)" "sees no conflict" "fix without a conflict"
 pr 6 ggg CONFLICT 3; sleep 1; post /api/pull '{"repo":"y","number":2,"what":"close","head":""}' >/dev/null; get /api/pulls >/dev/null
 has "$(act 6 fix)" "is in To do" fix; has "$(act 6 fix)" "repairs it already" "fix twice"
 has "$(get /api/state)" "Repair the conflict of y 6: T6" "work item"
+
+# the queue of the agents
+pr 10 1111111 SUCCESS 0; pr 11 2222222 SUCCESS 0; pr 12 3333333 SUCCESS 0; pr 13 4444444 SUCCESS 0; pr 14 5555555 SUCCESS 0
+sed -i.b 's/}$/,"file":"app\/PaymentController.php"}/' "$T/gh/12"; sed -i.b 's/}$/,"base":"live"}/' "$T/gh/14"; sed -i.b 's/}$/,"deploy":"failure"}/' "$T/gh/11"
+as Sbob join "$(as M invite bob | grep -oE 'cti_[0-9a-f]+')" >/dev/null
+q() { as Sbob queue "$@" 2>&1 || true; }
+has "$(q x/y#10 --head 1111111)" "one line of proof" "no proof"
+has "$(q x/y#10 --head 999999999 --proof p)" "another one" "wrong head"
+has "$(as Sbob queue on x/y 2>&1 || true)" "only the master" "agent turns it on"
+as M queue never x/y live >/dev/null
+has "$(q x/y#14 --head 5555555 --proof p)" "never merges into live" never
+has "$(q x/y#10 --head 1111111 --task 7 --proof 'tests pass')" "has not turned the queue on" "off by default"
+has "$(q x/y#12 --head 3333333 --proof p)" "waits for the yes" guard
+has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
+sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
+as M queue on x/y >/dev/null
+for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
+has "$in" "x/y#10 is merged; deploy green" "message at the end"
+grep -q "pr merge 12\|pr merge 13" "$T/calls" && fail "merged without the yes"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$J" -H "Origin: $U" -H 'Authorization: Bearer x' -H 'Content-Type: application/json' -d '{"repo":"y","number":12,"what":"yes","head":"3333333"}' "$U/api/pull")" = 403 ] || fail "an agent key said yes"
+has "$(act 12 yes 000)" "does not wait" "yes for another head"
+has "$(act 12 yes 3333333)" "goes on in the queue" yes
+for _ in $(seq 30); do grep -q "pr merge 12" "$T/calls" && break; sleep 0.5; done; grep -q "pr merge 12" "$T/calls" || fail "not merged after the yes"
+sleep 2
+has "$(get /api/state)" '"agent": "bob"' "who merged"
+has "$(q x/y#11 --head 2222222 --proof p)" "merges by itself" "add to a queue that is on"
+for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "the run failed" <<<"$in" && break; sleep 0.5; done
+has "$in" "The queue of x/y is off now" "a failed deploy stops the repository"
+has "$(q x/y#14 --head 5555555 --proof p)" "never merges" "still never"
+has "$(as Sbob queue drop x/y#13 2>&1)" "out of the queue" drop
 
 # another first name for an agent, by the person
 as M invite alice >/dev/null
