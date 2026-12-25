@@ -277,7 +277,7 @@ pub fn act(db: &Connection, repo: &str, number: i64, what: &str, head: &str) -> 
         });
     }
     // Only what GitHub itself listed for the person; the owner never comes from the page.
-    let Some(known) = board::listed(repo, number) else { return refused("this pull request is not in the open list. Look again") };
+    let Some(known) = board::listed(db, repo, number) else { return refused("this pull request is not in the open list. Look again") };
     let (full, title, url) = (known.full, known.title, known.url);
     if what == "fix" {
         if !look(&full, number)?.conflict { return refused("GitHub sees no conflict any more. Look again.") }

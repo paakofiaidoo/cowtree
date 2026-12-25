@@ -132,6 +132,12 @@ has "$in" "The queue of x/y is off now" "a failed deploy stops the repository"
 has "$(q x/y#14 --head 5555555 --proof p)" "never merges" "still never"
 has "$(as Sbob queue drop x/y#13 2>&1)" "out of the queue" drop
 
+# the list stays when GitHub is away, also after a restart of the page
+get /api/pulls >/dev/null; as M page --stop >/dev/null; mv "$T/bin/gh" "$T/bin/gh.away"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
+as M page --port "$PORT" >/dev/null; : >"$J"; post /api/pin '{"pin":"4321"}' >/dev/null; sleep 2
+got=$(get /api/pulls); has "$got" '"title": "T' "the saved list without GitHub"; has "$got" 'GitHub gave no list' "says that GitHub is away"
+mv "$T/bin/gh.away" "$T/bin/gh"
+
 # another first name for an agent, by the person
 as M invite alice >/dev/null
 has "$(post /api/alias '{"name":"alice","alias":"Mara"}')" '"ok": true' alias

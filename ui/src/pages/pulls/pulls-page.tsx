@@ -68,7 +68,7 @@ export function PullsPage() {
             {!!pulls?.at && (
               <>
                 {" "}
-                Checked <Ago at={pulls.at} />.
+                Updated <Ago at={pulls.at} />.
               </>
             )}
           </>
@@ -76,7 +76,10 @@ export function PullsPage() {
       />
       {pulls?.error && (
         <Alert variant="destructive">
-          <AlertDescription>{pulls.error}</AlertDescription>
+          <AlertDescription>
+            {pulls.at ? `GitHub does not answer, list from ${new Date(pulls.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}. ` : ""}
+            {pulls.error}
+          </AlertDescription>
         </Alert>
       )}
       <div className="grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(0,1fr)_19rem]">

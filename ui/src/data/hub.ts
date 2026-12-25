@@ -81,7 +81,7 @@ whenSignedOut(() => {
 })
 
 // Pull requests and progress are asked only while a page shows them.
-const EVERY = { pulls: 60_000, progress: 10_000, tests: 2_500 }
+const EVERY = { pulls: 15_000, progress: 10_000, tests: 2_500 }
 const last = { pulls: 0, progress: 0, tests: 0 }
 
 export async function refresh(what: keyof typeof EVERY, now = false) {

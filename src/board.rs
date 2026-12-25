@@ -266,6 +266,8 @@ struct Pulls {
     data: Value,
     /// (owner/name, number) of the open ones, which the page does not get.
     full: Vec<(String, i64)>,
+    /// An action changed something, so the next reader waits for GitHub.
+    dirty: bool,
 }
 
 pub struct Listed {
@@ -275,8 +277,8 @@ pub struct Listed {
 }
 
 /// An open pull request as GitHub listed it.
-pub fn listed(repo: &str, number: i64) -> Option<Listed> {
-    pulls_json(GH_FALLBACK);
+pub fn listed(db: &Connection, repo: &str, number: i64) -> Option<Listed> {
+    pulls_page(db).ok()?;
     let p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
     let one = p.data["open"].as_array()?.iter().find(|x| x["repo"] == repo && x["number"] == number)?;
     let full = p.full.iter().find(|f| f.1 == number && f.0.rsplit('/').next() == Some(repo))?;
@@ -284,7 +286,7 @@ pub fn listed(repo: &str, number: i64) -> Option<Listed> {
 }
 
 pub fn forget_pulls() {
-    PULLS.lock().unwrap_or_else(PoisonError::into_inner).asked = None;
+    PULLS.lock().unwrap_or_else(PoisonError::into_inner).dirty = true;
 }
 
 pub fn gh() -> Option<PathBuf> {
@@ -297,29 +299,73 @@ fn owners(raw: &[u8]) -> Vec<(String, i64)> {
     nodes.iter().filter_map(|n| Some((n["repository"]["nameWithOwner"].as_str()?.into(), n["number"].as_i64()?))).collect()
 }
 
-static PULLS: LazyLock<Mutex<Pulls>> = LazyLock::new(|| Mutex::new(Pulls { asked: None, data: json!({"open": [], "merged": [], "total": 0, "error": "", "at": 0}), full: Vec::new() }));
+static PULLS: LazyLock<Mutex<Pulls>> = LazyLock::new(|| Mutex::new(Pulls { asked: None, data: json!({"open": [], "merged": [], "total": 0, "error": "", "at": 0}), full: Vec::new(), dirty: false }));
 
 /// Asks GitHub with the gh tool of the person, at most once a minute, and only while somebody looks at the page.
 /// gh is searched in PATH, then in the folders of `fallback`.
-pub fn pulls_json(fallback: &str) -> String {
-    let mut p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
-    if p.asked.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
+/// Asks GitHub and keeps the old list when there is no answer. The lock is not held while GitHub is asked.
+fn ask(fallback: &str) {
+    // One question at a time, so that a reader without a list waits for the one that runs.
+    static FETCH: Mutex<()> = Mutex::new(());
+    let _one = FETCH.lock().unwrap_or_else(PoisonError::into_inner);
+    {
+        let mut p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+        if !p.dirty && p.asked.is_some_and(|t| t.elapsed() < Duration::from_secs(60)) { return }
         p.asked = Some(Instant::now());
-        let gh = which("gh", &std::env::var("PATH").unwrap_or_default()).or_else(|| which("gh", fallback));
-        let error = match gh {
-            None => "The gh tool of GitHub is not installed. Install it, then run: gh auth login",
-            Some(gh) => match run(Command::new(gh).args(["api", "graphql", "-f", &format!("query={}", query())]).current_dir("/"), Duration::from_secs(30)) {
-                Ok(None) => "GitHub did not answer in 30 seconds",
-                Ok(Some(r)) => match pull_lists(&r.out) {
-                    Some(d) => { p.data = d; p.full = owners(&r.out); "" }
-                    None => "GitHub gave no list. Check with: gh auth status",
-                },
-                Err(_) => "GitHub gave no list. Check with: gh auth status",
-            },
-        };
-        p.data["error"] = error.into();
+        p.dirty = false;
     }
-    crate::web::dumps(&p.data)
+    let gh = which("gh", &std::env::var("PATH").unwrap_or_default()).or_else(|| which("gh", fallback));
+    let answer = match gh {
+        None => Err("The gh tool of GitHub is not installed. Install it, then run: gh auth login"),
+        Some(gh) => match run(Command::new(gh).args(["api", "graphql", "-f", &format!("query={}", query())]).current_dir("/"), Duration::from_secs(30)) {
+            Ok(None) => Err("GitHub did not answer in 30 seconds"),
+            Ok(Some(r)) => pull_lists(&r.out).map(|d| (d, owners(&r.out))).ok_or("GitHub gave no list. Check with: gh auth status"),
+            Err(_) => Err("GitHub gave no list. Check with: gh auth status"),
+        },
+    };
+    let mut p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+    match answer {
+        Ok((d, full)) => { p.data = d; p.full = full; p.data["error"] = "".into() }
+        Err(why) => p.data["error"] = why.into(),
+    }
+}
+
+pub fn pulls_json(fallback: &str) -> String {
+    ask(fallback);
+    crate::web::dumps(&PULLS.lock().unwrap_or_else(PoisonError::into_inner).data)
+}
+
+/// The last list the hub saved, so that the page has one after a restart and without the internet.
+fn load(db: &Connection) -> Res<()> {
+    let mut p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+    if p.data["at"].as_f64().unwrap_or(0.0) > 0.0 { return Ok(()) }
+    let Ok(copy) = serde_json::from_str::<Value>(&hub::option(db, "pulls_copy")?) else { return Ok(()) };
+    let error = p.data["error"].clone();
+    p.data = copy["data"].clone();
+    p.data["error"] = error;
+    p.full = serde_json::from_value(copy["full"].clone()).unwrap_or_default();
+    Ok(())
+}
+
+/// Asks GitHub when the list is old and saves what came.
+pub fn pulls_refresh(db: &Connection) -> Res<()> {
+    load(db)?;
+    ask(GH_FALLBACK);
+    let copy = {
+        let p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+        if p.data["at"].as_f64().unwrap_or(0.0) == 0.0 { return Ok(()) }
+        crate::web::dumps(&json!({"data": p.data, "full": p.full}))
+    };
+    if copy != hub::option(db, "pulls_copy")? { hub::set_option(db, "pulls_copy", &copy)? }
+    Ok(())
+}
+
+/// The list for the page: the copy at once; GitHub is waited for only when there is no list yet or an action changed one.
+pub fn pulls_page(db: &Connection) -> Res<String> {
+    load(db)?;
+    let wait = { let p = PULLS.lock().unwrap_or_else(PoisonError::into_inner); p.dirty || p.data["at"].as_f64().unwrap_or(0.0) == 0.0 };
+    if wait { pulls_refresh(db)? }
+    Ok(crate::web::dumps(&PULLS.lock().unwrap_or_else(PoisonError::into_inner).data))
 }
 
 // --- progress ---
