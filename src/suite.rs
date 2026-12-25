@@ -230,11 +230,12 @@ impl Run {
             let state = match self.code(i) { Some(0) => "passed", Some(_) => "failed", None if started && self.state == "runs" => "runs", None if started => "stopped", None => "waits" };
             json!({"name": p, "state": state})
         }).collect();
-        let result = if self.state == "runs" { counts(&self.logs()) } else { self.result.clone() };
+        let result = if self.state == "runs" && !self.commands.is_empty() { counts(&self.logs()) } else { self.result.clone() };
         json!({"id": self.id, "project": self.project, "name": self.name, "parts": steps, "who": self.who, "state": self.state, "at": self.at, "started": self.started, "ended": self.ended, "result": result})
     }
     fn logs(&self) -> Vec<String> {
-        (0..self.commands.len()).map_while(|i| tail(&self.folder().join(format!("{i}.log")))).collect()
+        // A run from outside has no command, only the log that came with its end.
+        (0..self.commands.len().max(1)).map_while(|i| tail(&self.folder().join(format!("{i}.log")))).collect()
     }
 }
 
@@ -386,6 +387,57 @@ pub fn stop(db: &Connection, who: &str, id: i64) -> Res<String> {
     Ok(format!("{} is stopped", r.name))
 }
 
+/// A run that something else drives (a phone script, a job elsewhere) tells the page that it started.
+pub fn outside_start(db: &Connection, who: &str, project: &str, name: &str) -> Res<i64> {
+    let found = find(&hub::option(db, "projects_dir")?);
+    let Some(p) = found.projects.iter().find(|p| p.name == project) else { return refused(format!("no project {project} with a TEST.md")) };
+    let name = short(&hub::clean(name.trim()), 60);
+    if name.is_empty() { return refused("give the name of the run") }
+    let report = p.tests.iter().find(|t| t.name == name).map_or("", |t| t.report.as_str());
+    let dir = p.dir.to_string_lossy().into_owned();
+    hub::write(db, |db| {
+        db.execute_batch(TABLES)?;
+        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,state,at,started) values(?1,?2,'[]',?3,'[]',?4,?5,?6,'runs',?7,?7)",
+            params![project, name, dir, report, hub::token_urlsafe(24), who, now()])?;
+        let id = db.last_insert_rowid();
+        fs::DirBuilder::new().recursive(true).mode(0o700).create(hub::hub_dir().join("tests").join(id.to_string()))?;
+        event(db, who, "test", &format!("run {id}: {project}, {name}"))?;
+        Ok(id)
+    })
+}
+
+fn outside(db: &Connection, who: &str, id: i64) -> Res<Run> {
+    let Some(r) = runs(db, &format!("where id={id}"))?.into_iter().next() else { return refused(format!("no test run {id}")) };
+    if !r.commands.is_empty() || r.ended.is_some() { return refused(format!("run {id} is not an open run from outside")) }
+    if who != "user" && who != r.who { return refused("only the person, or the agent that started it, reports it") }
+    Ok(r)
+}
+
+/// `of` is the number of tests in all.
+pub fn outside_step(db: &Connection, who: &str, id: i64, passed: i64, failed: i64, of: i64) -> Res<String> {
+    outside(db, who, id)?;
+    db.execute("update test_runs set result=? where id=?", params![json!({"passed": passed, "failed": failed, "skipped": 0, "of": of}).to_string(), id])?;
+    Ok(format!("run {id}: {passed} passed, {failed} failed of {of}"))
+}
+
+pub fn outside_end(db: &Connection, who: &str, id: i64, state: &str, log: Option<&Path>) -> Res<String> {
+    let r = outside(db, who, id)?;
+    if !["passed", "failed"].contains(&state) { return refused("the end is passed or failed") }
+    if let Some(log) = log {
+        let Some(text) = tail(log) else { return refused(format!("cannot read {}", log.display())) };
+        fs::write(r.folder().join("0.log"), text)?;
+    }
+    let mut result = outcome(db, &r)?;
+    // The counts that were told on the way stand when the log gives none.
+    if result["passed"].is_null() {
+        for key in ["passed", "failed", "skipped"] {
+            if !r.result[key].is_null() { result[key] = r.result[key].clone() }
+        }
+    }
+    hub::write(db, |db| Ok(db.execute("update test_runs set state=?, ended=?, result=? where id=? and ended is null", params![state, now(), result.to_string(), id])?))?;
+    Ok(format!("run {id} is {state}{}", said(&result)))
+}
+
 fn begin(r: &Run) -> Res<i64> {
     let folder = r.folder();
     fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder)?;
@@ -408,6 +460,7 @@ fn begin(r: &Run) -> Res<i64> {
 /// One look: ends what is over, then starts the next one. The files tell the result, so a restart of the page loses no run.
 pub fn step(db: &Connection) -> Res<()> {
     for r in runs(db, "where state='runs'")? {
+        if r.commands.is_empty() { continue }
         let codes: Vec<_> = (0..r.commands.len()).map(|i| r.code(i)).collect();
         let state = if codes.iter().all(Option::is_some) {
             if codes.iter().all(|c| *c == Some(0)) { "passed" } else { "failed" }

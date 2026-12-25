@@ -19,6 +19,14 @@ Opens every page and form.
 
 - Report: test-results
 
+## A run that something else drives
+
+A phone script or a job on another machine shows on the Tests page too. It tells it:
+
+    id=$(cowtree chat test outside start <project> "<name>")
+    cowtree chat test outside step $id <passed> <failed> <of>
+    cowtree chat test outside end $id passed|failed [<log file>]
+
 ## Short answers
 
 `cowtree chat test report <run>` gives the counts, what is new or fixed since the last run, and each failed test with its

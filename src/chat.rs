@@ -1351,6 +1351,10 @@ fn test(a: &Args) -> Res<()> {
             let said = crate::suite::start_only(&db, &who.name, project, name, only)?;
             out(&format!("{said}\nA message comes to you when it ends. Do other work now."))
         }
+        ["outside", "start", project, name] => out(&crate::suite::outside_start(&db, &who.name, project, name)?.to_string()),
+        ["outside", "step", id, passed, failed, of] => out(&crate::suite::outside_step(&db, &who.name, number(id)?, number(passed)?, number(failed)?, number(of)?)?),
+        ["outside", "end", id, state] => out(&crate::suite::outside_end(&db, &who.name, number(id)?, state, None)?),
+        ["outside", "end", id, state, log] => out(&crate::suite::outside_end(&db, &who.name, number(id)?, state, Some(Path::new(&realpath(log))))?),
         ["stop", id] => out(&crate::suite::stop(&db, &who.name, number(id)?)?),
         ["report", id] => out(&crate::suite::report_text(&db, number(id)?, false)?),
         ["report", id, "full"] => out(&crate::suite::report_text(&db, number(id)?, true)?),

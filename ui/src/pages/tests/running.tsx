@@ -58,7 +58,9 @@ function Now({ r, usual }: { r: ScriptRun; usual: number }) {
   useTick()
   const ran = Date.now() / 1000 - (r.started ?? r.at)
   const ended = r.parts.filter((p) => p.state === "passed" || p.state === "failed").length
-  const share = r.parts.length ? ended / r.parts.length : usual ? Math.min(0.95, ran / usual) : 0
+  const of = r.result?.of ?? 0
+  const through = of ? (r.result!.passed ?? 0) + (r.result!.failed ?? 0) + (r.result!.skipped ?? 0) : 0
+  const share = of ? Math.min(1, through / of) : r.parts.length ? ended / r.parts.length : usual ? Math.min(0.95, ran / usual) : 0
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-4">
@@ -76,6 +78,7 @@ function Now({ r, usual }: { r: ScriptRun; usual: number }) {
       {share > 0 && <Progress value={share * 100} aria-label={`${Math.round(share * 100)}% done`} />}
       {r.result && typeof r.result.passed === "number" && (
         <p className="flex gap-4 text-sm font-semibold">
+          {of > 0 && <span>{through} of {of}</span>}
           <span className="text-primary dark:text-done">{r.result.passed} passed</span>
           <span className={r.result.failed ? "text-destructive" : "font-normal text-muted-foreground"}>{r.result.failed} failed</span>
         </p>

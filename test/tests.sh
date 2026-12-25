@@ -129,8 +129,18 @@ hasnt "$(cat "$P/shop/apps/site/env.txt")" "COWTREE_SESSION" "the script gets th
 has "$(post /api/test '{"what":"repair","id":3}')" "is in" repair; has "$(post /api/test '{"what":"ask","project":"bare"}')" "is in" "ask for TEST.md"
 has "$(post /api/test '{"what":"repair","id":2}')" "no faults" "repair of a good run"
 has "$(get /api/state)" "Repair the faults of test run 3" "work item"
+
 has "$(as A test run shop Parts failed)" "run 6 starts" "only what failed"; wait_run 6
 [ "$(get "/api/test?id=6" | pick "[p['name'] for p in d['parts']]")" = "['two']" ] || fail "failed only: $(get '/api/test?id=6')"
+
+# a run from outside: it shows while it goes, and its end leaves a report
+O=$(as A test outside start shop "Phone rows"); [ -n "$O" ] || fail "outside start"
+as A test outside step "$O" 3 1 8 >/dev/null
+[ "$(get "/api/test?id=$O" | pick "d['state'],d['result']['of']")" = "('runs', 8)" ] || fail "outside step: $(get "/api/test?id=$O")"
+printf 'FAIL sign in\n7 passed, 1 failed\n' >"$T/o.log"
+has "$(as A test outside end "$O" failed "$T/o.log")" "7 passed, 1 failed" "outside end"
+has "$(as A test report "$O")" "sign in" "outside report"
+no "not an open run" as A test outside end "$O" passed
 
 # examples
 has "$(post /api/test '{"what":"copy","example":"web","project":"bare"}')" "TEST.md lists it" copy
