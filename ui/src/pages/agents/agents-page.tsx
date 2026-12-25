@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react"
-import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, AlarmClockIcon, PencilIcon, Trash2Icon, UserRoundPlusIcon } from "lucide-react"
-import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
+import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, AlarmClockIcon, PencilIcon, ShieldIcon, Trash2Icon, UserIcon, CrownIcon, UserRoundPlusIcon } from "lucide-react"
+import { AliasDialog, DeleteDialog, MasterDialog } from "@/components/agent-dialogs"
 import { AgentName, Face } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
 import { SendNote } from "@/components/send-note"
@@ -19,6 +19,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { toast } from "@/components/ui/toast"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { agentOf, nameOf, nowText, openWork, people, presence, worksOn } from "@/data/agents"
 import { act, useHub } from "@/data/hub"
@@ -43,7 +44,7 @@ const columnsOf = (s: HubState): SortColumn<Agent>[] => [
   { id: "false", name: "False proof", value: (a) => a.false, down: true, right: true, className: MID },
 ]
 
-type Ask = { what: "alias" | "delete" | "wake"; name: string }
+type Ask = { what: "alias" | "delete" | "wake" | "master"; name: string }
 
 export function AgentsPage() {
   useTick()
@@ -106,6 +107,7 @@ export function AgentsPage() {
         <>
           <AliasDialog agent={asked} open={ask.what === "alias"} onClose={() => setAsk(null)} />
           <DeleteDialog agent={asked} open={ask.what === "delete"} onClose={() => setAsk(null)} />
+          <MasterDialog agent={asked} open={ask.what === "master"} onClose={() => setAsk(null)} />
           <WakeDialog agent={asked} open={ask.what === "wake"} onClose={() => setAsk(null)} />
         </>
       )}
@@ -115,6 +117,10 @@ export function AgentsPage() {
 
 function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: Ask["what"]) => void }) {
   const joined = a.status !== "invited"
+  const role = useSend("role:" + a.name)
+  const give = async (to: "lead" | "agent") => {
+    if (await role.send(() => act("role", { name: a.name, role: to }))) toast.add({ title: `${nameOf(s, a.name)} is ${to} now.`, type: "success" })
+  }
   const answered = (a.seen ?? 0) >= s.health
   const now = (
     <>
@@ -178,6 +184,21 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
                 </DropdownMenuItem>
               )}
             </DropdownMenuGroup>
+            {a.role !== "master" && a.status === "active" && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuGroup>
+                  <DropdownMenuItem onClick={() => onAsk("master")}>
+                    <CrownIcon />
+                    Make master
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => void give(a.role === "lead" ? "agent" : "lead")}>
+                    {a.role === "lead" ? <UserIcon /> : <ShieldIcon />}
+                    {a.role === "lead" ? "Make agent" : "Make lead"}
+                  </DropdownMenuItem>
+                </DropdownMenuGroup>
+              </>
+            )}
             {a.role !== "master" && (
               <>
                 <DropdownMenuSeparator />

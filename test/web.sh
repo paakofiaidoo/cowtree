@@ -227,6 +227,21 @@ no "says the same" as Q9 reply "$(last)" "kiro is here"
 sqlite3 "$T/hub/hub.db" "insert into messages(sender,recipient,text,reply_to,at) select 'x','user','third',$(last),1"
 no "3 agents answered" as Q9 reply "$(last)" "me too"
 has "$(post /api/say '{"text":"still there","to":"all"}')" "agents are awake and may answer" "how many are awake"
+# the person gives the master role on the page; an agent key cannot, and there is always exactly one master
+masters() { python3 -c "import sqlite3,sys; print(*[r[0] for r in sqlite3.connect(sys.argv[1]).execute(\"select name from agents where role='master'\")])" "$T/hub/hub.db"; }
+[ "$(masters)" = boss ] || fail "master before: $(masters)"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -H "Authorization: Bearer whatever" -d '{"name":"alice","role":"master"}' "$U/api/role")" = 403 ] || fail "an agent key gives a role"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d '{"name":"alice","role":"master"}' "$U/api/role")" = 401 ] || fail "a role without a PIN"
+[ "$(masters)" = boss ] || fail "master moved: $(masters)"
+has "$(post /api/role '{"name":"alice","role":"master"}')" "alice is the master now, set by the person" "make master"
+[ "$(masters)" = alice ] || fail "one master: $(masters)"
+has "$(as M whoami)" "boss (agent)" "the old master works on as an agent"
+has "$(as A inbox)" "alice is the master now, set by the person" "all are told"
+has "$(post /api/role '{"name":"alice","role":"agent"}')" "give the master role to another" "never no master"
+has "$(post /api/role '{"name":"boss","role":"king"}')" "master, lead or agent" "unknown role"
+has "$(post /api/role '{"name":"nobody","role":"lead"}')" "no active agent nobody" "unknown agent"
+has "$(post /api/role '{"name":"boss","role":"lead"}')" "boss is lead now" "make lead"
+has "$(post /api/role '{"name":"boss","role":"master"}')" "boss is the master now" "and back"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

@@ -533,6 +533,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "remove" => hub::remove(db, "user", &need("name")?)?,
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
         "confirm" => hub::confirm(db, "user", &need("name")?)?,
+        "role" => hub::give_role(db, &need("name")?, &need("role")?)?,
         "selfjoin" => hub::set_self_join(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
         "idle" => hub::set_idle(db, "user", whole(d.get("hours"))?)?,
         "move" => {
@@ -763,6 +764,7 @@ impl Client<'_> {
             let cookie = format!("cowtree_{}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age={SESSION_SECONDS}", self.site.port);
             return Ok(self.send(200, br#"{"ok": true}"#, JSON, &[("Set-Cookie", &cookie)])?);
         }
+        if r.path == "/api/role" && !r.header("Authorization").is_empty() { return self.fail(403, "only the person gives a role") }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
         if r.path == "/api/out" {
             db.execute("delete from web_sessions where token_hash=?", [hub::digest(self.token(r))])?;

@@ -977,6 +977,24 @@ pub fn confirm(db: &Connection, by: &str, name: &str) -> Res<String> {
     Ok(format!("{name} is confirmed"))
 }
 
+/// The person gives a role on the page. There is exactly one master before and after.
+pub fn give_role(db: &Connection, name: &str, role: &str) -> Res<String> {
+    if !["master", "lead", "agent"].contains(&role) { return refused("the role is master, lead or agent") }
+    let Some(t) = agent(db, name)?.filter(|t| t.status == "active") else { return refused(format!("no active agent {name}")) };
+    if t.role == role { return refused(format!("{name} is {role} already")) }
+    if t.role == "master" { return refused("give the master role to another agent; this one then becomes an agent") }
+    if role == "master" {
+        db.execute("update agents set role='agent' where role='master'", [])?;
+        set_option(db, "switch", "")?;
+        set_option(db, "standin", "")?;
+    }
+    db.execute("update agents set role=?, own='' where name=?", [role, name])?;
+    event(db, "user", &format!("role {role}"), name)?;
+    let text = if role == "master" { format!("{name} is the master now, set by the person") } else { format!("{name} is {role} now, set by the person") };
+    tell(db, "system", "all", &text)?;
+    Ok(text)
+}
+
 /// A session comes back with its old key, when it was removed only for being silent.
 pub fn come_back(db: &Connection, key: &str) -> Res<Option<String>> {
     let Some(a) = one(db, "select * from agents where key_hash=? and status='removed'", [digest(key)], Agent::from_row)? else { return Ok(None) };
