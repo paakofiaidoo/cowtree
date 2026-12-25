@@ -201,6 +201,7 @@ fn serving() -> Res<()> {
     // The merge queue asks GitHub, which is slow, so it has a thread and a connection of its own.
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
+        if let Err(e) = hub::connect(false).and_then(|db| board::pulls_refresh(&db)) { println!("pull requests: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_QUEUE_PAUSE", 15)));
     });
     std::thread::spawn(|| loop {
@@ -737,7 +738,7 @@ impl Client<'_> {
         if let Some(rest) = path.strip_prefix("/shot/") { return self.shot(db, rest) }
         match path {
             "/api/state" => self.json(&state(db)?),
-            "/api/pulls" => Ok(self.send(200, board::pulls_json(board::GH_FALLBACK).as_bytes(), JSON, &[])?),
+            "/api/pulls" => Ok(self.send(200, board::pulls_page(db)?.as_bytes(), JSON, &[])?),
             "/api/progress" => self.json(&board::progress(&hub::option(db, "todo_dir")?, &hub::option(db, "tests_dir")?)),
             "/api/tests" => self.json(&crate::suite::list(db)?),
             "/api/test" => {
