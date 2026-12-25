@@ -18,6 +18,7 @@ import { TaskDialog } from "./pages/work/task-dialog"
 import { AppSidebar } from "./shell/app-sidebar"
 import { BottomBar } from "./shell/bottom-bar"
 import { Gate } from "./shell/gate"
+import { MasterBar } from "./shell/master-bar"
 import { useSidebarOpen } from "./shell/use-sidebar-open"
 import { markRead, view, type Page } from "./state/view"
 
@@ -50,6 +51,7 @@ function Shell() {
     <SidebarProvider open={open} onOpenChange={setOpen} className="h-dvh min-h-0">
       <AppSidebar />
       <SidebarInset className="min-h-0 min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
+        <MasterBar />
         <View key={page === "you" ? "chat" : page} />
       </SidebarInset>
       <BottomBar />
