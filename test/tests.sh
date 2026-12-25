@@ -87,13 +87,16 @@ has "$(run shop Quick '[]')" "run 1 starts" "first run"; wait_run 1
 
 # the report
 R=$(get "/api/test?id=1")
-[ "$(pick "d['state'],d['result'],d['failures'],d['pictures']" <<<"$R")" = "('failed', {'passed': 7, 'failed': 1, 'skipped': 2}, ['FAIL home: the page is empty'], ['failed-home.png'])" ] || fail "report: $R"
+[ "$(pick "d['state'],[d['result'][k] for k in ('passed','failed','skipped')],[c['name'] for c in d['result']['cases']],d['failures'],d['pictures']" <<<"$R")" = "('failed', [7, 1, 2], ['home: the page is empty'], ['FAIL home: the page is empty'], ['failed-home.png'])" ] || fail "report: $R"
 K=$(pick "d['token']" <<<"$R")
 [ "$(get "/shot/1/$K/failed-home.png")" = picture ] || fail "picture"
 [ "$(status -b "$J" "$U/shot/1/wrong/failed-home.png")" = 404 ] || fail "picture with a wrong key"
 [ "$(status -b "$J" "$U/shot/1/$K/note.txt")" = 404 ] || fail "a file that is no picture"
 [ "$(status -b "$J" "$U/shot/1/$K/..%2F..%2Fquick.sh")" = 404 ] || fail "a file outside the report"
-has "$(as A test report 1)" "FAIL home: the page is empty" "report for an agent"
+has "$(as A test report 1)" "home: the page is empty" "report for an agent"
+hasnt "$(as A test report 1)" "end of the log" "the short report holds no log"
+has "$(as A test report 1 full)" "end of the log" "the full report"
+no "no line \"Changed only\"" as A test run shop Quick changed
 
 # now an agent may run it too, and gets a message; parts keep their own result
 touch "$P/shop/good"
@@ -126,6 +129,8 @@ hasnt "$(cat "$P/shop/apps/site/env.txt")" "COWTREE_SESSION" "the script gets th
 has "$(post /api/test '{"what":"repair","id":3}')" "is in" repair; has "$(post /api/test '{"what":"ask","project":"bare"}')" "is in" "ask for TEST.md"
 has "$(post /api/test '{"what":"repair","id":2}')" "no faults" "repair of a good run"
 has "$(get /api/state)" "Repair the faults of test run 3" "work item"
+has "$(as A test run shop Parts failed)" "run 6 starts" "only what failed"; wait_run 6
+[ "$(get "/api/test?id=6" | pick "[p['name'] for p in d['parts']]")" = "['two']" ] || fail "failed only: $(get '/api/test?id=6')"
 
 # examples
 has "$(post /api/test '{"what":"copy","example":"web","project":"bare"}')" "TEST.md lists it" copy
