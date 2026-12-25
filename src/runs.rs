@@ -20,7 +20,12 @@ struct Target {
     number: i64,
 }
 
-/// A link to a run or a pull request, `owner/repo#12` for a pull request, or `owner/repo 123` for a run.
+/// `owner/repo#12` or the link of a pull request.
+pub fn pull_of(words: &str) -> Option<(String, i64)> {
+    target(&[words.to_string()]).filter(|t| t.kind == "pull").map(|t| (t.repo, t.number))
+}
+
+/// A link to a run or a pull request.
 fn target(words: &[String]) -> Option<Target> {
     let text = words.join(" ");
     let short = text.trim().trim_start_matches("https://github.com/").replace("/actions/runs/", " ").replace("/pull/", "#");

@@ -229,7 +229,7 @@ pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<Strin
 fn query() -> String {
     let part = |name: &str, filter: &str| format!("{name}: search(query:\"is:pr author:@me {filter}\", type:ISSUE, first:100) {{ issueCount nodes {{ ... on PullRequest {{
   number title url isDraft updatedAt mergedAt mergeable headRefName baseRefName headRefOid repository {{ name nameWithOwner }}
-  commits(last:1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} }} }} }}");
+  commits(last:1) {{ nodes {{ commit {{ statusCheckRollup {{ state }} }} }} }} mergeCommit {{ statusCheckRollup {{ state }} }} }} }} }}");
     format!("{{ {} {} }}", part("open", "is:open archived:false sort:updated-desc"), part("merged", "is:merged sort:updated-desc"))
 }
 
@@ -245,6 +245,7 @@ fn pull(n: &Value) -> Option<Value> {
         else { "open" };
     let mut out = json!({"repo": n.get("repository")?.get("name")?, "number": n.get("number")?, "title": n.get("title")?, "url": n.get("url")?,
         "branch": n.get("headRefName")?, "state": state, "at": if merged { n.get("mergedAt")? } else { n.get("updatedAt")? }});
+    if let Some(run) = n["mergeCommit"]["statusCheckRollup"]["state"].as_str().filter(|_| merged) { out["deploy"] = run.into() }
     if let Some(head) = n.get("headRefOid").filter(|h| h.is_string()) { out["head"] = head.clone() }
     if let Some(base) = n.get("baseRefName").filter(|b| b.is_string()) { out["base"] = base.clone() }
     Some(out)
