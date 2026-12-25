@@ -1,4 +1,4 @@
-import type { FormEvent, KeyboardEvent } from "react"
+import { useEffect, type FormEvent, type KeyboardEvent } from "react"
 import { SendHorizontalIcon } from "lucide-react"
 import { SendNote } from "@/components/send-note"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group"
@@ -8,6 +8,7 @@ import { Switch } from "@/components/ui/switch"
 import { act, useHub } from "@/data/hub"
 import { nameOf } from "@/data/agents"
 import { useDraft, useSend } from "@/state/forms"
+import { view } from "@/state/view"
 
 export const sendOnEnter = (go: () => void) => (e: KeyboardEvent) => {
   if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return
@@ -22,6 +23,13 @@ export function Compose({ room }: { room: string }) {
   const [text, setText] = useDraft(box, "")
   const [order, setOrder] = useDraft("order:" + room, !all)
   const { note, sending, say, send } = useSend("say")
+  const show = view.use((v) => v.show)
+
+  // Not on a touch screen, where the keyboard would cover the messages, and never away from a field in use.
+  useEffect(() => {
+    if (document.activeElement?.matches("input, textarea") || !matchMedia("(pointer: fine)").matches) return
+    document.getElementById(box)?.focus({ preventScroll: true })
+  }, [box, show])
 
   function go(e?: FormEvent) {
     e?.preventDefault()
