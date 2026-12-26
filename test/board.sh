@@ -34,7 +34,7 @@ has "$(post /api/move '{"id":'"$N"',"stage":"blocked"}')" "is in Blocked" move; 
 has "$(as A inbox)" "The person moved task $N to Blocked (before: Mocking)" "the agent hears of the move"
 has "$(post /api/move '{"id":'"$N"',"stage":"nowhere"}')" "no column" "unknown column"
 pts() { field "[a['points'] for a in d['agents'] if a['name']=='alice'][0]" <<<"$(get /api/state)"; }
-was=$(pts); as A done "$N" "proof: shot.png" >/dev/null; [ "$(stage "$N")" = needtest ] || fail "finished work needs a test: $(stage "$N")"; as M inbox >/dev/null
+was=$(pts); as A done "$N" "proof: shot.png" >/dev/null; [ "$(stage "$N")" = check ] || fail "finished work waits for a check: $(stage "$N")"; as M inbox >/dev/null
 no "is not yours" as K card "$N" --stage testing --title "Mine"; as K card "$N" --stage testing >/dev/null; [ "$(stage "$N")" = testing ] || fail "a tester takes it: $(stage "$N")"
 post /api/move '{"id":'"$N"',"stage":"needtest"}' >/dev/null; post /api/move '{"id":'"$N"',"stage":"testing"}' >/dev/null; [ "$(stage "$N")" = testing ] || fail "drag inside the test columns"
 post /api/move '{"id":'"$N"',"stage":"done"}' >/dev/null; [ "$(stage "$N") $(pts)" = "done $((was + 3))" ] || fail "the person accepts by a drag: $(stage "$N") $(pts)"
