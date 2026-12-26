@@ -42,7 +42,7 @@ has "$(as A watch)" "watch 1 · ann · runs · x/y · ci: Run 10" list
 # a message for each agent that watches, with the note of that agent; it ends the wait
 (sleep 2; run 10 completed failure) & t=$(date +%s); o=$(as A inbox --wait 25); wait
 [ $(( $(date +%s) - t )) -lt 20 ] || fail "the result does not end the wait"
-has "$o" "WATCH 1 ENDED: FAILED (not green: unit tests)" "failed run"; has "$o" "Your note: merge PR 3" note
+has "$o" "WATCH 1 ENDED: FAILED (not green: unit tests)" "failed run"; has "$o" "Run ended: failed" "the line for everyone"; has "$o" "Your note: merge PR 3" note
 o=$(as B inbox --wait 10); has "$o" "WATCH 2 ENDED: FAILED" "the other agent"; grep -q "Your note" <<<"$o" && fail "a note of another agent"
 [ "$(as A inbox)" = "no new messages" ] || fail "told twice"
 
