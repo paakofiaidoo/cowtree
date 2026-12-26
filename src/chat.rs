@@ -1631,16 +1631,16 @@ fn done(a: &Args) -> Res<()> {
     let (db, id) = (connect(false)?, a.id());
     let checker = write(&db, |db| {
         let (who, t) = (worker(db)?, get_task(db, id)?);
-        if t.agent.is_empty() {
+        if t.agent.is_empty() && t.giver != "user" {
             return refused(format!("nobody has task {id}; take it first: cowtree chat claim {id}"));
         }
-        if who.name != t.agent {
+        if !t.agent.is_empty() && who.name != t.agent {
             return refused(format!("only {} says that task {id} is done", t.agent));
         }
         if t.status != "open" && t.status != "back" {
             return refused(format!("task {id} is {} already", t.status));
         }
-        db.execute("update tasks set status='done', stage='' where id=?", [id])?;
+        db.execute("update tasks set agent=?, status='done', stage='' where id=?", params![who.name, id])?;
         log_task(db, id, &who.name, "done, proof", &proof)?;
         let sql = "select name from agents where status='active' and role<>'agent' and name<>? order by name<>?, role<>'master'";
         let checker = one(db, sql, [&who.name, &t.giver], |r| r.get::<_, String>(0))?;

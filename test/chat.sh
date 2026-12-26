@@ -145,6 +145,8 @@ no "says the same as" as B order "move all functions of the old app, then delete
 has "$(as M start)" "ORDER OF THE USER" order-start
 ( as A2 claim "$O" >"$T/c1" 2>&1 || true ) & ( as B claim "$O" >"$T/c2" 2>&1 || true ) & wait
 [ "$(cat "$T/c1" "$T/c2" | grep -c 'is yours')" = 1 ] || fail "claimed twice"
+U=$(as A2 order "write down the release steps" | grep -oE '[0-9]+' | head -1)
+has "$(as B done "$U" "written, read once")" "waits for a check" order-done-without-claim
 as M give "$O" alice >/dev/null; has "$(as A2 tasks --agent alice)" "old app" give
 no "only master or lead" as A2 give "$O" bob
 # locks
