@@ -5,6 +5,7 @@ mod chat;
 mod dedupe;
 mod files;
 mod hub;
+mod keep;
 mod mcp;
 mod mocks;
 mod owned;

@@ -139,7 +139,7 @@ pub fn tasks(db: &Connection) -> Res<Vec<Value>> {
         }
     }
     let mut out = Vec::new();
-    for mut t in rows(db, "select id, agent, giver, text, status, at, stage, pos, title, product, link, percent, urgent from tasks", [])? {
+    for mut t in rows(db, "select id, agent, giver, text, status, at, stage, pos, title, product, link, percent, urgent, source from tasks", [])? {
         let id = t["id"].as_i64().unwrap_or(0);
         let log = logs.remove(&id).unwrap_or_default();
         let stage = stage_of(&t, &log);
@@ -167,6 +167,7 @@ pub fn move_task(db: &Connection, id: i64, stage: &str, before: Option<i64>) -> 
             } else {
                 db.execute("update tasks set status='accepted' where id=?", [id])?;
                 hub::log_task(db, id, "user", "accepted", "The person moved it to Done")?;
+                hub::close_order(db, id)?;
                 if !t.agent.is_empty() {
                     hub::post(db, "user", &t.agent, &format!("Task {id} is accepted: the person moved it to Done"), false, None, &[])?;
                 }

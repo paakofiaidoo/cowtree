@@ -215,7 +215,7 @@ create table if not exists mocks(id integer primary key autoincrement, agent tex
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 ";
-const LATER_COLUMNS: [(&str, &str); 12] = [
+const LATER_COLUMNS: [(&str, &str); 13] = [
     ("messages", "options"),
     ("agents", "alias"),
     ("agents", "session"),
@@ -228,6 +228,7 @@ const LATER_COLUMNS: [(&str, &str); 12] = [
     ("tasks", "link"),
     ("tasks", "percent"),
     ("tasks", "urgent"),
+    ("tasks", "source"),
 ];
 
 /// A pattern that is part of the program, so it always compiles.
@@ -899,9 +900,17 @@ pub fn accept(db: &Connection, t: &Task, by: &str, text: &str) -> Res<i64> {
     let (n, why) = if t.backs != 0 { (LATER, "later") } else { (FIRST, "first") };
     db.execute("update tasks set status='accepted' where id=?", [t.id])?;
     log_task(db, t.id, by, "accepted, checked", text)?;
+    close_order(db, t.id)?;
     award(db, &t.agent, n, why, text, by, Some(t.id))?;
     tell(db, by, &t.agent, &format!("Task {} is accepted, +{n} points. Checked: {text}", t.id))?;
     Ok(n)
+}
+/// An order of the person is closed when every task made from it is accepted.
+pub fn close_order(db: &Connection, task: i64) -> Res<()> {
+    let Some(order) = one(db, "select o.id from tasks t join tasks o on o.id=cast(t.source as integer) where t.id=? and o.status<>'accepted'
+        and not exists(select 1 from tasks x where x.source=t.source and x.status<>'accepted')", [task], |r| r.get::<_, i64>(0))? else { return Ok(()) };
+    db.execute("update tasks set status='accepted' where id=?", [order])?;
+    log_task(db, order, "system", "accepted", "every task made from this order is accepted")
 }
 /// Points of an earlier accept go, or the same work could pay twice.
 pub fn undo_points(db: &Connection, t: &Task, text: &str, by: &str) -> Res<()> {

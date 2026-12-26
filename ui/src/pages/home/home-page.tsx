@@ -1,3 +1,4 @@
+import { ActiveCount } from "@/components/active-count"
 import { HeldMerges } from "@/components/held-merges"
 import { BackupLine } from "./backup-line"
 import { Fragment, useMemo, type ReactNode } from "react"
@@ -59,6 +60,7 @@ export function HomePage() {
   return (
     <Page>
       <PageHead title={waits ? plural(waits, "thing waits", "things wait") + " for you" : "Nothing waits for you"} text={plural(on, "agent works", "agents work") + " now."}>
+        <ActiveCount />
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button variant="ghost" className="text-muted-foreground" />}>
             <SlidersHorizontalIcon data-icon="inline-start" />

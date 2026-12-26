@@ -3,7 +3,7 @@
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
-export COWTREE_WAKE=0
+export COWTREE_WAKE=0 COWTREE_WAKE_PAUSE=1
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
 trap 'as M page --stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
@@ -71,5 +71,24 @@ ends() { local e; e=$("$CT" chat _limit "$1" "$at"); if [ "$e" = None ]; then ec
 [ "$(ends 'your weekly limit · resets Mar 7, 3pm (X)')" = "2026-03-07 15:00:00" ] || fail "usage limit of a week"
 [ "$(ends 'limit · resets 2am')" = "2026-03-05 02:00:00" ] || fail "usage limit past midnight"
 [ "$(ends 'all is well')" = None ] || fail "a limit where none is"
+
+# orders are not tasks; a free task that fits goes to an awake seat by itself
+as M keep off >/dev/null
+db() { sqlite3 "$T/hub/hub.db" "$1"; }
+free() { db "insert into tasks(agent,giver,text,title,at,product) values('','boss','$1','$1',strftime('%s','now'),'$2'); select max(id) from tasks"; }
+order=$(db "insert into tasks(agent,giver,text,title,at) values('','user','Sell tyres','Sell tyres',strftime('%s','now')); select max(id) from tasks")
+made=$(as M task alice "Add the tyre page" --order "$order" | grep -oE '[0-9]+' | head -1)
+no "is not an order" as M task alice "Other" --order "$made"
+F1=$(free "Sort the shop list" ""); F2=$(free "Fix the pump" "Borehole")
+has "$(as M keep)" "no work by itself" "keep off"; no "only the master" as A keep 3
+db "delete from settings where key like 'short:%'"; has "$(as M keep 20)" "up to 20" "keep on"
+for _ in $(seq 1 20); do [ "$(db "select agent from tasks where id=$F1")" != "" ] && break; sleep 0.5; done
+[ -n "$(db "select agent from tasks where id=$F1")" ] || fail "a free task is not given"
+[ "$(db "select agent from tasks where id=$F2")" = "" ] || fail "a task of another product is given"
+[ "$(db "select agent from tasks where id=$order")" = "" ] || fail "an order is given as a task"
+sleep 2; has "$(as M inbox)" "no free task fits" "the master hears of a short seat"
+has "$(as A next)" "task " "next"
+as A done "$made" "proof: page.png" >/dev/null; post /api/move '{"id":'"$made"',"stage":"done"}' >/dev/null
+[ "$(db "select status from tasks where id=$order")" = accepted ] || fail "the order is not closed with its task"
 
 echo "PASS board: columns, moves by the person, cards of agents, new work, order, progress, pull requests, usage limit"

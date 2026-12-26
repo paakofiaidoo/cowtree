@@ -44,6 +44,8 @@ export type Task = {
   status: "open" | "done" | "back" | "accepted"
   at: number
   stage: Stage
+  /** The order this task was made from. */
+  source?: string
   pos: number
   title: string
   product: string
