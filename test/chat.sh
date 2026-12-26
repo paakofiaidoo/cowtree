@@ -38,6 +38,13 @@ has "$(as A inbox)" "to everyone" all-a; has "$(as B inbox)" "to everyone" all-b
 no "only the master writes to all" as A send all hi
 no "no agent carol" as A send carol hi
 printf 'line one\nline two\n' | as A send bob - >/dev/null; has "$(as B inbox)" "  | line two" stdin
+git init -q --bare -b main "$T/papers.git"; git clone -q "$T/papers.git" "$T/papers" 2>/dev/null; mkdir -p "$T/notes/secrets"
+git -C "$T/papers" config user.name t; git -C "$T/papers" config user.email t@t
+echo plan > "$T/notes/plan.md"; echo 'password = hunter2hunter2' > "$T/notes/old.md"; echo x > "$T/notes/secrets/a.txt"
+no "only master" as A backup set "$T/papers" "$T/notes"
+has "$(as M backup set "$T/papers" "$T/notes")" "1 folders" "backup set"
+has "$(as M backup now)" "saved 1 files, 2 left out" "backup run"
+[ "$(git -C "$T/papers.git" ls-tree -r --name-only main)" = notes/plan.md ] || fail "backup content: $(git -C "$T/papers.git" ls-tree -r --name-only main)"
 
 # questions
 Q=$(as A ask bob "which port?" | grep -oE '#[0-9]+' | tr -d '#')

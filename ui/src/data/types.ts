@@ -69,6 +69,7 @@ export type HubState = {
   tokens?: Record<string, number>
   wakes?: Wake[]
   wake_stopped?: boolean
+  backup?: { at?: number; files?: number; left?: string[]; error?: string | null }
   self_join_off?: boolean
   ownerless?: Ownerless[]
   now: number

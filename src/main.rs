@@ -1,3 +1,4 @@
+mod backup;
 mod board;
 mod care;
 mod chat;

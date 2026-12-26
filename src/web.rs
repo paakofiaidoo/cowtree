@@ -209,6 +209,10 @@ fn serving() -> Res<()> {
         std::thread::sleep(Duration::from_secs(pause("COWTREE_TEST_PAUSE", 2)));
     });
     std::thread::spawn(|| loop {
+        if let Err(e) = hub::connect(false).and_then(|db| crate::backup::step(&db)) { println!("papers backup: {e}") }
+        std::thread::sleep(Duration::from_secs(60));
+    });
+    std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| crate::runs::step(&db)) { println!("watch list: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_WATCH_PAUSE", 30)));
     });
@@ -407,6 +411,7 @@ fn state(db: &Connection) -> Res<Value> {
     let wakes = wake::list(db)?;
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
     if !hub::self_join(db)? { out["self_join_off"] = true.into() }
+    if let Some(last) = crate::backup::last(db)? { out["backup"] = last }
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
     let ownerless = crate::care::ownerless(db)?;
     if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
