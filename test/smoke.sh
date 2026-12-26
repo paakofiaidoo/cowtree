@@ -116,4 +116,17 @@ out=$(COWTREE_LS_SECONDS=0 "$CT" ls "$T/base" 2>&1); grep -q "real ?" <<<"$out" 
 out=$(COWTREE_LS_SECONDS=0 "$CT" ls "$T/base" --size 2>&1); grep -q "real ?" <<<"$out" && fail "ls --size: $out"
 out=$("$CT" ls "$T/base" 2>&1); grep -q "real ?" <<<"$out" && fail "ls: $out"
 L=$("$CT" add "$T/base" lightone --only a.txt 2>&1); grep -q "cowtree widen" <<<"$L" || fail "light folder says nothing of widen: $L"; "$CT" rm "$(tail -1 <<<"$L")" >/dev/null 2>&1 || true
+git init -q --bare -b main "$T/remote.git"; git clone -q "$T/remote.git" "$T/one" 2>/dev/null; cd "$T/one"
+g() { git -c user.name=t -c user.email=t@t "$@"; }
+printf 'a\n' > list.txt; echo x > code.txt; g add -A; g commit -qm one; g push -q origin HEAD:main; git remote set-head origin main
+git clone -q "$T/remote.git" "$T/two"; cd "$T/two"; printf 'a\ntheirs\n' > list.txt; g commit -qam two; g push -q
+C=$("$CT" add "$T/one" chores 2>/dev/null | tail -1); grep -q theirs "$C/list.txt" || fail "add does not start from the newest main"
+"$CT" clash "$C" | grep -q "no clash" || fail "clash on a clean branch"
+printf 'a\ntheirs\nmine\n' > "$C/list.txt"; g -C "$C" commit -qam mine
+printf 'a\ntheirs\nmore\n' > list.txt; g commit -qam three; g push -q
+out=$("$CT" clash "$C") && fail "no clash seen: $out"; grep -q list.txt <<<"$out" || fail "clash list: $out"
+out=$(GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$CT" merge-main "$C") || fail "merge-main: $out"
+grep -q mine "$C/list.txt" && grep -q more "$C/list.txt" || fail "added lines not joined"
+echo mine > "$C/code.txt"; g -C "$C" commit -qam c; echo theirs > code.txt; g commit -qam four; g push -q
+out=$(GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t "$CT" merge-main "$C" 2>&1) && fail "a real clash was joined: $out"; grep -q "clash    code.txt" <<<"$out" || fail "real clash: $out"
 echo "PASS clone cost ${delta}KB for $(du -sk . | cut -f1)KB checkout, dedupe freed $((q-p))KB"

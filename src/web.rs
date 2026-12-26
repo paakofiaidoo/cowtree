@@ -209,6 +209,10 @@ fn serving() -> Res<()> {
         std::thread::sleep(Duration::from_secs(pause("COWTREE_TEST_PAUSE", 2)));
     });
     std::thread::spawn(|| loop {
+        if let Err(e) = hub::connect(false).and_then(|db| crate::backup::step(&db)) { println!("papers backup: {e}") }
+        std::thread::sleep(Duration::from_secs(60));
+    });
+    std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| crate::runs::step(&db)) { println!("watch list: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_WATCH_PAUSE", 30)));
     });
@@ -407,14 +411,22 @@ fn state(db: &Connection) -> Res<Value> {
     let wakes = wake::list(db)?;
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
     if !hub::self_join(db)? { out["self_join_off"] = true.into() }
+    if let Some(last) = crate::backup::last(db)? { out["backup"] = last }
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
+    if let Some(at) = crate::care::stopped_at(db)? { out["stopped"] = json!(at) }
+    let picked = hub::option(db, "deputies")?;
+    if let Some(first) = picked.split(',').find(|n| !n.is_empty()) { out["standin"] = first.into() }
     let ownerless = crate::care::ownerless(db)?;
     if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
     out["merged_by"] = merged_by;
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-    let tokens = usage::today(&sessions);
-    if !tokens.is_empty() { out["tokens"] = tokens.into() }
+    let today = usage::today(&sessions);
+    if !today.tokens.is_empty() { out["tokens"] = today.tokens.into() }
+    if !today.models.is_empty() { out["models"] = json!(today.models) }
+    if !today.context.is_empty() { out["context"] = today.context.into() }
+    let quota = crate::care::quotas(db)?;
+    if !quota.is_empty() { out["quota"] = quota.into() }
     Ok(out)
 }
 
@@ -537,6 +549,8 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
         "confirm" => hub::confirm(db, "user", &need("name")?)?,
         "role" => hub::give_role(db, &need("name")?, &need("role")?)?,
+        "stop" => crate::care::set_stop(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
+        "standin" => crate::care::set_standin(db, &maybe("name"))?,
         "selfjoin" => hub::set_self_join(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
         "idle" => hub::set_idle(db, "user", whole(d.get("hours"))?)?,
         "move" => {
