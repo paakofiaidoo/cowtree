@@ -501,7 +501,7 @@ fn commands() -> Vec<Cmd> {
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
     c("task", task, "open a task for yourself, or (master, lead) give one", &[arg("agent"), TEXT]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
-    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: the list. watch off <id> ends one", &[
+    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
     ]);
     c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
@@ -1303,7 +1303,8 @@ fn watch(a: &Args) -> Res<()> {
     let (db, what) = (connect(false)?, a.list("what"));
     let who = me(&db, &[])?;
     match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => out(&crate::runs::lines(&db)?),
+        [] => out(&crate::runs::lines(&db, false)?),
+        ["done"] => out(&crate::runs::lines(&db, true)?),
         ["off", id] => {
             let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
             out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)

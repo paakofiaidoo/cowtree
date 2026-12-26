@@ -16,7 +16,7 @@ const TABLE: &str = "create table if not exists merge_queue(id integer primary k
   title text not null, url text not null, head text not null, state text not null default 'waits', why text not null default '', at real not null, unique(owner, repo, number))";
 
 /// Columns that came later, and who merged what through this hub.
-const LATER: [(&str, &str); 5] = [("agent", "text not null default ''"), ("task", "integer not null default 0"), ("proof", "text not null default ''"), ("hold", "text not null default ''"), ("ok_at", "real not null default 0")];
+const LATER: [(&str, &str); 6] = [("rerun", "integer not null default 0"), ("agent", "text not null default ''"), ("task", "integer not null default 0"), ("proof", "text not null default ''"), ("hold", "text not null default ''"), ("ok_at", "real not null default 0")];
 const DONE: &str = "create table if not exists merged_by(url text primary key, agent text not null, task integer not null default 0, proof text not null default '', deploy text not null default '', at real not null)";
 /// A deploy that did not end after this time counts as failed.
 const DEPLOY_PATIENCE: f64 = 7200.0;
@@ -95,7 +95,11 @@ pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Rea
         db.execute("delete from merge_queue where owner=?1 and repo=?2 and number=?3 and state='stopped'", params![owner, repo, number])?;
         let n = db.execute("insert or ignore into merge_queue(owner, repo, number, title, url, head, state, at, agent, task, proof, hold) values(?,?,?,?,?,?,?,?,?,?,?,?)",
             params![owner, repo, number, title, url, seen.head, if held.is_empty() { "waits" } else { "hold" }, hub::now(), agent, task, proof, held])?;
-        if n == 0 { return refused("it is in the queue already") }
+        if n == 0 {
+            let (id, old, by): (i64, String, String) = db.query_row("select id, head, agent from merge_queue where owner=?1 and repo=?2 and number=?3", params![owner, repo, number], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            if old == seen.head || by != agent { return refused(format!("it is in the queue already, with head {}", short_head(&old))) }
+            db.execute("update merge_queue set head=?, state=?, why='', at=?, task=?, proof=?, hold=?, ok_at=0, rerun=0 where id=?", params![seen.head, if held.is_empty() { "waits" } else { "hold" }, hub::now(), task, proof, held, id])?;
+        }
         hub::event(db, agent, "pull queue", &format!("{full}#{number}"))?;
         let next = if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
             else if hub::option(db, &on_key(full))?.is_empty() { "The master has not turned the queue on for this repository yet: cowtree chat queue on <owner/repo>.".into() }
@@ -132,7 +136,7 @@ pub fn drop_entry(db: &Connection, who: &str, leads: bool, full: &str, number: i
 pub fn lines(db: &Connection) -> Res<String> {
     let mut out: Vec<String> = list(db)?.iter().map(|q| {
         let s = |k: &str| q[k].as_str().unwrap_or("");
-        format!("{} · {} · {} · {}\n  {}", [s("full"), "#", &q["number"].to_string()].concat(), s("state"), if s("agent").is_empty() { "the person" } else { s("agent") }, [s("why"), s("hold")].join(" ").trim(), s("title"))
+        format!("{} · {} · head {} · {} · {}\n  {}", [s("full"), "#", &q["number"].to_string()].concat(), s("state"), short_head(s("head")), if s("agent").is_empty() { "the person" } else { s("agent") }, [s("why"), s("hold")].join(" ").trim(), s("title"))
     }).collect();
     if out.is_empty() { out.push("the queue is empty. Add: cowtree chat queue <link> --head <sha> --task <id> --proof \"...\"".into()) }
     Ok(out.join("\n"))
@@ -388,16 +392,23 @@ fn deploy(db: &Connection, e: &Entry) -> Res<()> {
     let grace = std::env::var("COWTREE_DEPLOY_GRACE").ok().and_then(|s| s.parse().ok()).unwrap_or(90.0);
     if oid.is_empty() && waited < grace { return Ok(()) }
     if !oid.is_empty() {
-        let runs = gh_json(&["run", "list", "-R", &e.full, "--commit", oid, "--json", "status,conclusion,name"])?;
+        let runs = gh_json(&["run", "list", "-R", &e.full, "--commit", oid, "--json", "status,conclusion,name,databaseId"])?;
         let runs = runs.as_array().cloned().unwrap_or_default();
         if runs.is_empty() && waited < grace { return Ok(()) }
         if runs.iter().any(|r| r["status"] != "completed") {
             if waited > DEPLOY_PATIENCE { return failed(db, e, "the deploy did not end in 2 hours") }
             return Ok(());
         }
-        let bad: Vec<&str> = runs.iter().filter(|r| !matches!(r["conclusion"].as_str(), Some("success" | "skipped" | "neutral"))).filter_map(|r| r["name"].as_str()).collect();
-        if !bad.is_empty() { return failed(db, e, &format!("the run failed: {}", hub::short(&hub::clean(&bad.join(", ")), 120))) }
-        if !runs.is_empty() { said = "deploy green".into() }
+        // A run that a newer merge cancelled says nothing about this one.
+        let red: Vec<&Value> = runs.iter().filter(|r| !matches!(r["conclusion"].as_str(), Some("success" | "skipped" | "neutral" | "cancelled"))).collect();
+        if !red.is_empty() {
+            let ids: Vec<String> = red.iter().filter_map(|r| r["databaseId"].as_i64()).map(|n| n.to_string()).collect();
+            if no_machine(db, e, &ids)? { return Ok(()) }
+            let names: Vec<&str> = red.iter().filter_map(|r| r["name"].as_str()).collect();
+            return failed(db, e, &format!("the run failed: {}", hub::short(&hub::clean(&names.join(", ")), 120)));
+        }
+        if runs.iter().any(|r| r["conclusion"] == "cancelled") { said = "the run on it was cancelled by a newer one".into() }
+        else if !runs.is_empty() { said = "deploy green".into() }
     }
     if site.starts_with("http") {
         let r = board::run(Command::new("curl").args(["-s", "-o", "/dev/null", "-m", "20", "-w", "%{http_code}", "--", &site]), LIMIT)?;
@@ -429,6 +440,39 @@ fn failed(db: &Connection, e: &Entry, why: &str) -> Res<()> {
         }
         Ok(())
     })
+}
+
+fn short_head(head: &str) -> &str {
+    head.get(..7).unwrap_or(head)
+}
+
+/// GitHub sometimes finds no machine: a job fails without one step. Such runs are started again, once.
+fn no_machine(db: &Connection, e: &Entry, ids: &[String]) -> Res<bool> {
+    if ids.is_empty() { return Ok(false) }
+    for id in ids {
+        let v = gh_json(&["run", "view", id, "-R", &e.full, "--json", "jobs"])?;
+        let jobs = v["jobs"].as_array().cloned().unwrap_or_default();
+        let mut bad = jobs.iter().filter(|j| !matches!(j["conclusion"].as_str(), Some("success" | "skipped" | "neutral"))).peekable();
+        if bad.peek().is_none() || bad.any(|j| j["steps"].as_array().is_none_or(|s| !s.is_empty())) { return Ok(false) }
+    }
+    if hub::write(db, |db| Ok(db.execute("update merge_queue set rerun=1 where id=? and rerun=0", [e.id])?))? == 0 { return Ok(false) }
+    for id in ids {
+        gh(&["run", "rerun", id, "--failed", "-R", &e.full])?;
+    }
+    Ok(true)
+}
+
+/// The runs of the checks that are not green; empty when one of them is not a run of GitHub.
+fn red_runs(e: &Entry) -> Res<Vec<String>> {
+    let v = gh_json(&["pr", "view", &e.number.to_string(), "-R", &e.full, "--json", "statusCheckRollup"])?;
+    let mut ids = vec![];
+    for c in v["statusCheckRollup"].as_array().cloned().unwrap_or_default() {
+        if matches!(c["conclusion"].as_str(), Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) { continue }
+        let Some(id) = c["detailsUrl"].as_str().and_then(|u| u.split("/actions/runs/").nth(1)).and_then(|u| u.split('/').next()) else { return Ok(vec![]) };
+        ids.push(id.to_string());
+    }
+    ids.dedup();
+    Ok(ids)
 }
 
 fn set(db: &Connection, e: &Entry, state: &str, head: &str) -> Res<()> {
@@ -473,6 +517,7 @@ fn advance(db: &Connection, e: &Entry) -> Res<()> {
             return set(db, e, "updates", &head);
         }
     } else if seen.checks == Checks::Failed {
+        if no_machine(db, e, &red_runs(e)?)? { return Ok(()) }
         return stop(db, e, "a check failed");
     } else if seen.checks == Checks::Green && seen.clean {
         set(db, e, "merges", &head)?;

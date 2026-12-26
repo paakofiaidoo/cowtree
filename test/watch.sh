@@ -60,5 +60,6 @@ pr 3 OPEN MERGEABLE '[{"status":"COMPLETED","conclusion":"SUCCESS","name":"test"
 pr 5 OPEN CONFLICTING "$wait_check"; has "$(as A inbox --wait 15)" "WATCH 6 ENDED: FAILED (conflict with the main branch)" conflict
 no "is not yours" as B watch off 5
 has "$(as A watch off 5)" "watch 5 is off" off; no "has ended" as A watch off 5
+has "$(as A watch done)" "watch 5" done; grep -q "watch 5 " <<<"$(as A watch)" && fail "an ended watch stays on the list"
 n=$(grep -c "pr view 4" "$T/calls"); sleep 3; [ "$(grep -c "pr view 4" "$T/calls")" = "$n" ] || fail "asks GitHub about a watch that is off"
 echo "PASS watch: links, one message per agent with its note, ends the wait, network away, pull requests, conflict, off"

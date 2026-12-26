@@ -125,6 +125,7 @@ cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a 
 cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
 cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
+cowtree chat watch done                     # runs that ended; `watch` alone shows only those that run
 cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
 cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository
 cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less

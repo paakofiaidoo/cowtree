@@ -126,8 +126,8 @@ pub fn list(db: &Connection) -> Res<Vec<Value>> {
     })
 }
 
-pub fn lines(db: &Connection) -> Res<String> {
-    let all = list(db)?;
+pub fn lines(db: &Connection, done: bool) -> Res<String> {
+    let all: Vec<Value> = list(db)?.into_iter().filter(|w| w["ended"].is_null() != done).collect();
     let line = |w: &Value| {
         let s = |k: &str| w[k].as_str().unwrap_or("");
         format!("watch {} · {} · {} · {} · {}\n  {}", w["id"], s("agent"), [s("state"), s("why")].join(" ").trim(), s("repo"), s("title"), s("url"))
