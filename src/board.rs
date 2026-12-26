@@ -203,6 +203,16 @@ pub fn comment(db: &Connection, id: i64, text: &str) -> Res<String> {
     Ok(if active { format!("{agent} gets it") } else { "saved on the card".into() })
 }
 
+/// The person gives a card to a seat from the page.
+pub fn give(db: &Connection, id: i64, to: &str) -> Res<String> {
+    let Some(old) = hub::one(db, "select agent from tasks where id=? and status<>'accepted'", [id], |r| r.get::<_, String>(0))? else { return refused(format!("no open task {id}")) };
+    if hub::one(db, "select 1 from agents where name=? and status='active'", [to], |_| Ok(()))?.is_none() { return refused(format!("no seat {to} here")) }
+    db.execute("update tasks set agent=? where id=?", [to, &id.to_string()])?;
+    hub::log_task(db, id, "user", &format!("given to {to}"), &format!("before: {}", if old.is_empty() { "nobody" } else { &old }))?;
+    hub::say(db, to, &format!("Task {id} is yours now."))?;
+    Ok(format!("{to} has T{id}"))
+}
+
 pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<String> {
     let to = match label(stage) {
         Some(l) if !["done", "approval", "questions"].contains(&stage) => l,
@@ -211,7 +221,7 @@ pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<Strin
     let id = if stage == "backlog" {
         let open = hub::rows(db, "select id, text from tasks where status<>'accepted'", [], hub::id_text)?;
         hub::not_again(&open, what, false)?;
-        db.execute("insert into tasks(agent,giver,text,at) values('','user',?,?)", params![what, hub::now()])?;
+        db.execute("insert into tasks(agent,giver,text,at,title) values('','user',?,?,?)", params![what, hub::now(), hub::title_of(what)])?;
         let id = db.last_insert_rowid();
         hub::log_task(db, id, "user", "typed on the page", "recorded")?;
         hub::event(db, "user", "order", &format!("task {id}"))?;

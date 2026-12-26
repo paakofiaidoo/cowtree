@@ -2,9 +2,39 @@ import { useMemo } from "react"
 import { AgentName, Face } from "@/components/face"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
-import { useHub } from "@/data/hub"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { toast } from "@/components/ui/toast"
+import { act, useHub } from "@/data/hub"
 import type { Ownerless } from "@/data/types"
 import { view } from "@/state/view"
+
+function Give({ tasks }: { tasks: Ownerless[] }) {
+  const agents = useHub((s) => s.agents)
+  const gone = tasks[0].agent
+  const seats = useMemo(() => agents.filter((a) => a.status === "active" && a.name !== gone).map((a) => ({ value: a.name, label: a.alias || a.name })), [agents, gone])
+  async function give(to: string | null) {
+    if (!to) return
+    try {
+      for (const t of tasks) await act("give", { id: t.id, to })
+    } catch (e) {
+      toast.add({ title: e instanceof Error ? e.message : "The hub does not answer.", type: "error" })
+    }
+  }
+  return (
+    <Select items={seats} value={null} onValueChange={give}>
+      <SelectTrigger size="sm" className="bg-card" aria-label={`Give the work of ${gone} to`}>
+        <SelectValue placeholder="Give to" />
+      </SelectTrigger>
+      <SelectContent>
+        {seats.map((s) => (
+          <SelectItem key={s.value} value={s.value}>
+            {s.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
 
 /** Open work of agents that hit their limit or went silent. Nothing moves by itself. */
 export function NeedsOwner() {
@@ -46,6 +76,7 @@ export function NeedsOwner() {
                 </Button>
               ))}
             </span>
+            <Give tasks={tasks} />
           </li>
         ))}
       </ul>

@@ -47,7 +47,12 @@ type View = {
   hidden: string[]
 }
 
-const pageOf = (hash: string): Page => (hash.slice(1) in PAGES ? (hash.slice(1) as Page) : "home")
+const pageOf = (hash: string): Page => {
+  const name = hash.slice(1).split("/")[0]
+  return name in PAGES ? (name as Page) : "home"
+}
+/** "#work/12" opens the card of task 12. */
+const cardOf = (hash: string) => Number(/^#work\/(\d+)$/.exec(hash)?.[1]) || null
 function readSaved(): ReadTo {
   try {
     return JSON.parse(saved.get("read") || "{}") || {}
@@ -64,7 +69,7 @@ export const view = createStore<View>({
   query: "",
   hits: null,
   mock: 0,
-  task: 0,
+  task: cardOf(location.hash) ?? 0,
   adding: "",
   byAgent: "",
   byProduct: "",
@@ -126,6 +131,8 @@ export function markRead() {
 addEventListener("hashchange", () => {
   const page = pageOf(location.hash)
   if (page !== view.get().page) openPage(page)
+  const card = cardOf(location.hash)
+  if (card) view.set({ task: card })
 })
 
 /** One project for chat, work, pull requests and tests. */
