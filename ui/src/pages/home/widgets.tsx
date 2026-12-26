@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button"
 import { useMemo } from "react"
 import { cn } from "cn"
 import { CountBar, KIND_COLOR } from "@/components/count-bar"
@@ -17,7 +18,7 @@ import { cap, cut, hour, plural } from "@/lib/text"
 import { openChat, openMock, openPage, openPulls } from "@/state/view"
 import { None, Widget } from "./widget"
 
-const press = "rounded-lg text-left outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+const press = "rounded-lg hover:bg-accent"
 
 export function NowWidget() {
   useTick()
@@ -36,13 +37,13 @@ export function NowWidget() {
       <ul className="-mx-2 flex flex-col gap-1">
         {on.slice(0, 7).map((a) => (
           <li key={a.name}>
-            <button type="button" className={`flex w-full items-center gap-3 px-2 py-2 ${press}`} onClick={() => openChat(a.name)}>
+            <Button variant="ghost" size="row" className={`flex w-full items-center gap-3 px-2 py-2 ${press}`} onClick={() => openChat(a.name)}>
               <Face name={a.name} dot />
               <span className="min-w-0 flex-1">
                 <AgentName name={a.name} className="block truncate font-semibold" />
                 <span className="block truncate text-sm text-muted-foreground">{worksOn(s, a)}</span>
               </span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -59,7 +60,7 @@ export function WorkWidget() {
       <ul className="-mx-2 grid grid-cols-2 gap-y-1 sm:grid-cols-5 xl:grid-cols-10">
         {list.map((c) => (
           <li key={c.id}>
-            <button type="button" className={`flex w-full items-center gap-2.5 px-2 py-2 sm:flex-col sm:items-start sm:gap-1.5 ${press}`} onClick={() => openPage("work")}>
+            <Button variant="ghost" size="row" className={`flex w-full items-center gap-2.5 px-2 py-2 sm:flex-col sm:items-start sm:gap-1.5 ${press}`} onClick={() => openPage("work")}>
               <span className="flex min-w-0 flex-1 items-center gap-2 text-sm text-muted-foreground sm:order-2">
                 <StageIcon stage={c.id} className="sm:hidden" />
                 {c.name}
@@ -68,7 +69,7 @@ export function WorkWidget() {
                 {c.count}
                 <StageIcon stage={c.id} className="max-sm:hidden" />
               </span>
-            </button>
+            </Button>
           </li>
         ))}
       </ul>
@@ -103,10 +104,10 @@ export function PullsWidget() {
           <ul className="-mx-2 flex flex-col">
             {rows.map((r) => (
               <li key={r.name}>
-                <button type="button" className={`flex w-full items-baseline justify-between gap-3 px-2 py-1.5 ${press}`} onClick={() => openPulls(r.tab)}>
+                <Button variant="ghost" size="row" className={`flex w-full items-baseline justify-between gap-3 px-2 py-1.5 ${press}`} onClick={() => openPulls(r.tab)}>
                   <span className="text-muted-foreground">{r.name}</span>
                   <b className="text-lg">{r.name === "In the merge queue" ? (s.queue?.length ?? 0) : count(r.tab)}</b>
-                </button>
+                </Button>
               </li>
             ))}
           </ul>
@@ -167,7 +168,7 @@ export function MessagesWidget() {
         <ul className="-mx-2 flex flex-col gap-1">
           {last.toReversed().map((m) => (
             <li key={m.id}>
-              <button type="button" className={`flex w-full gap-3 px-2 py-2 ${press}`} onClick={() => openChat(m.recipient === "user" ? m.sender : "all")}>
+              <Button variant="ghost" size="row" className={`flex w-full gap-3 px-2 py-2 ${press}`} onClick={() => openChat(m.recipient === "user" ? m.sender : "all")}>
                 <Face name={m.sender} />
                 <span className="min-w-0 flex-1">
                   <span className="flex items-baseline gap-1.5 text-sm">
@@ -177,7 +178,7 @@ export function MessagesWidget() {
                   </span>
                   <span className="line-clamp-2 text-sm wrap-anywhere">{firstLine(s, m, 160)}</span>
                 </span>
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
