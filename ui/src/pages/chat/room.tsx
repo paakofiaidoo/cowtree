@@ -38,7 +38,7 @@ export function Room({ room, onDetails }: { room: string; onDetails: () => void 
   const all = room === "all"
   const s = useHub((x) => x)
   const lines = useMemo(() => linesOf(s.messages, room), [s.messages, room])
-  const waits = useMemo(() => (all ? [] : needs(s, room)), [s, room, all])
+  const waits = useMemo(() => (all || room.startsWith("#") ? [] : needs(s, room)), [s, room, all])
   return (
     <section aria-label="Messages" className="flex min-h-0 min-w-0 flex-1 flex-col bg-room">
       <RoomHead room={room} onDetails={onDetails} />
@@ -85,6 +85,7 @@ function RoomHead({ room, onDetails }: { room: string; onDetails: () => void }) 
   useTick()
   const name = useHub((s) => (room === "all" ? "Everyone" : nameOf(s, room)))
   const now = useHub((s) => {
+    if (room.startsWith("#")) return "Project channel: seats write here directly"
     if (room === "all") return people(s).filter((a) => presence(a) === "on").length + " work now"
     const a = agentOf(s, room)
     return a ? nowText(a) : ""

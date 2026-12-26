@@ -1,3 +1,4 @@
+import { keyOf } from "@/data/agents"
 import { useEffect, useState } from "react"
 import { AgentName } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
@@ -61,7 +62,8 @@ function List({ all }: { all: Tests }) {
   const [report, setReport] = useState(0)
   const start = useSend("test")
   const names = [...all.projects.map((p) => p.name), ...all.without]
-  const shown = names.includes(tab) ? tab : ""
+  const one = view.use((v) => v.project)
+  const shown = names.includes(tab) ? tab : (names.find((n) => keyOf(n) === one) ?? "")
   const projects = all.projects.filter((p) => !shown || p.name === shown)
   const without = all.without.filter((n) => !shown || n === shown)
   const done = all.runs.filter((r) => r.ended && (!shown || r.project === shown))

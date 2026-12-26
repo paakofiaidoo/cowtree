@@ -13,6 +13,9 @@ struct Count {
     day: NaiveDate,
     read: u64,
     used: u64,
+    models: HashMap<String, u64>,
+    /// What the last answer read: the size of the session's context now.
+    context: u64,
     /// A log repeats the numbers of one answer on several lines.
     seen: HashSet<String>,
 }
@@ -20,7 +23,7 @@ struct Count {
 static COUNTS: LazyLock<Mutex<HashMap<PathBuf, Count>>> = LazyLock::new(Default::default);
 
 /// Reads only what is new. Input, output and cache writes count; cache reads do not.
-fn count(path: &Path, c: &mut Count) -> std::io::Result<u64> {
+fn count(path: &Path, c: &mut Count) -> std::io::Result<()> {
     let mut file = BufReader::new(File::open(path)?);
     file.seek(SeekFrom::Start(c.read))?;
     let mut line = Vec::new();
@@ -28,22 +31,34 @@ fn count(path: &Path, c: &mut Count) -> std::io::Result<u64> {
         line.clear();
         let n = file.read_until(b'\n', &mut line)?;
         // A line without its end is not written fully yet.
-        if line.last() != Some(&b'\n') { return Ok(c.used) }
+        if line.last() != Some(&b'\n') { return Ok(()) }
         c.read += n as u64;
         let Some(d) = hub::loads(&line) else { continue };
         let today = d["timestamp"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t.with_timezone(&Local).date_naive() == c.day);
         let usage = &d["message"]["usage"];
         if !today || !usage.is_object() || d["message"]["id"].as_str().is_some_and(|id| !c.seen.insert(id.into())) { continue }
-        c.used += ["input_tokens", "output_tokens", "cache_creation_input_tokens"].iter().filter_map(|k| usage[*k].as_u64()).sum::<u64>();
+        let add = |keys: &[&str]| keys.iter().filter_map(|k| usage[*k].as_u64()).sum::<u64>();
+        let n = add(&["input_tokens", "output_tokens", "cache_creation_input_tokens"]);
+        c.used += n;
+        let context = add(&["input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"]);
+        if context > 0 { c.context = context }
+        if let Some(model) = d["message"]["model"].as_str().filter(|m| n > 0 && !m.starts_with('<')) { *c.models.entry(model.into()).or_default() += n }
     }
 }
 
-/// Agent name and tokens of today, for the agents whose session has a log on this machine.
-pub fn today(agents: &[(String, String)]) -> Map<String, Value> {
+#[derive(Default)]
+pub struct Today {
+    pub tokens: Map<String, Value>,
+    pub models: std::collections::BTreeMap<String, u64>,
+    pub context: Map<String, Value>,
+}
+
+/// Tokens of today by agent and by model, for the agents whose session has a log on this machine.
+pub fn today(agents: &[(String, String)]) -> Today {
     let day = Local::now().date_naive();
     let roots = hub::claude_roots();
     let mut all = COUNTS.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut out = Map::new();
+    let mut out = Today::default();
     for (name, session) in agents {
         if session.len() < 8 || !session.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { continue }
         let file = format!("{session}.jsonl");
@@ -51,7 +66,10 @@ pub fn today(agents: &[(String, String)]) -> Map<String, Value> {
         let c = all.entry(path.clone()).or_default();
         let shorter = path.metadata().map_or(true, |m| m.len() < c.read);
         if c.day != day || shorter { *c = Count { day, ..Count::default() } }
-        if let Ok(used) = count(&path, c) && used > 0 { out.insert(name.clone(), used.into()); }
+        if count(&path, c).is_err() { continue }
+        if c.used > 0 { out.tokens.insert(name.clone(), c.used.into()); }
+        if c.context > 0 { out.context.insert(name.clone(), c.context.into()); }
+        for (model, n) in &c.models { *out.models.entry(model.clone()).or_default() += n }
     }
     out
 }

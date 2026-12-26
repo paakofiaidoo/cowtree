@@ -89,6 +89,8 @@ with `cowtree which`/`branches`, finish with `cowtree rm`, never plain `git work
 | `cowtree ls [<base>] \| --all` | Worktrees of one base, or every cowtree worktree under `wt_root`, with branch, `real` size (what deleting it would free; on APFS read from the filesystem) and `shown` size (what Finder and `du` report, which counts shared blocks in every copy). |
 | `cowtree status [<worktree>]` | Base, branch, ahead/behind the base, uncommitted changes, owned bytes. |
 | `cowtree diff [<worktree>] [git-diff args]` | Diff of the worktree (committed + uncommitted) against the base's HEAD. |
+cowtree clash [<worktree>]                    # files that would clash with the newest main
+cowtree merge-main [<worktree>]               # merge it; files where both sides only added lines are joined
 | `cowtree clear <worktree> [--dry-run] [--untracked]` | Reset a worktree's build files: every git-ignored path (`node_modules`, build dirs, caches, `.env` copies) is removed and re-cloned copy-on-write from the base, so it matches the base again and the blocks it owned are freed. Ignored paths the base does not have are removed; ignored paths only the base has are cloned in. Tracked files and their uncommitted edits are never touched. Untracked files that are not ignored may be new source, so they are listed and kept unless `--untracked` is given. Refuses to run on the base checkout. `--dry-run` prints the plan and the space it would free. Alias: `reset`. |
 | `cowtree dedupe <worktree> \| --all [--dry-run]` | Turn an existing plain worktree into a copy-on-write one: files byte-identical to the base become clones. Safe on dirty trees; modified files are left alone. |
 | `cowtree workspace <base> [--open]` | Write `<wt_root>/<repo>.code-workspace` listing the base and every worktree as VS Code folders. |
@@ -124,6 +126,10 @@ cowtree chat test report 12 | stop 12       # what failed, with pictures; end a 
 cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a working script (phone, two-apps, web, code)
 cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
 cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
+cowtree chat projects [name...]              # projects and their channels; master sets them
+cowtree chat send '#cowtree' "..."            # a project channel: no master passes it on
+cowtree chat backup set <checkout> <folder>...  # copy folders into a private repository every hour; secrets are left out
+cowtree chat backup [now|off]                   # the last run; run it now; switch it off
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
 cowtree chat watch done                     # runs that ended; `watch` alone shows only those that run
 cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
@@ -228,7 +234,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   and `HOW.md` there. A message in `out.md` starts with `@name`; `@user` asks the person. Whoever can write that folder
   speaks as that agent, so give the folder to one agent only.
 - **A stand-in for the master.** When the master has run no command for 10 minutes, the first lead that is there leads:
-  it also writes to all and reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
+  it also reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
+  Every agent can write to all. The same question or request from a second agent is not asked twice: it waits on the first one and gets the same answer.
   The stand-in cannot invite, remove, change roles, hand over or give terminal rights. All agents are told at `start`,
   the events keep what it did, and it ends when the master runs its next command.
 - **The master role moves by itself.** The master gave no sign for 5 minutes (15 while a tool of it runs) and somebody

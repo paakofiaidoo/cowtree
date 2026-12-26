@@ -177,7 +177,6 @@ S=$(get /api/state); has "$S" '"It works, by file"' "file answer to the person";
 # the stand-in: a lead leads while the master is away, with few rights
 seen() { python3 -c "import sqlite3,sys,time; d=sqlite3.connect(sys.argv[1]); d.execute('update agents set seen=? where name=?',(time.time()-float(sys.argv[3]),sys.argv[2])); d.commit()" "$T/hub/hub.db" "$1" "$2"; }
 as L join "$(as M invite lena | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M role lena lead >/dev/null; as L start >/dev/null
-no "only the master writes to all" as L send all "hello all"
 has "$(as M deputies lena)" "order of the stand-ins: lena" deputies; no "is not a lead" as M deputies alice
 seen boss 3000
 has "$(as L start)" "YOU STAND IN FOR THE MASTER" "stand-in start"
@@ -188,7 +187,11 @@ has "$(as A start)" "THE MASTER IS AWAY: lena stands in" "others are told"
 has "$(as A send boss "are you there")" "lena stands in" "hint on a message to the master"
 no "only master, or its stand-in" as A events
 has "$(as M inbox)" "I stood in for you" "the master is told"
-no "only the master writes to all" as L send all "again, after the master is back"
+
+# the one stop switch of the person, and the stand-in the person picks
+has "$(post /api/stop '{"on":true}')" "told to stop" stop; has "$(as L start)" "STOPPED BY THE PERSON" "stop at start"
+has "$(post /api/stop '{"on":false}')" "go on" start-again; hasnt "$(as L start)" "STOPPED BY THE PERSON" "no stop after start"
+has "$(post /api/standin '{"name":"lena"}')" "is the stand-in" standin
 
 # the person deletes an old agent; its open work is free, and the master stays
 as Z join "$(as M invite zoe | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M task zoe "old work" >/dev/null

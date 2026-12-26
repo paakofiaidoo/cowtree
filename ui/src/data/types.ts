@@ -67,8 +67,15 @@ export type Ownerless = { id: number; agent: string; why: "limit" | "silent"; un
 export type HubState = {
   /** Tokens of today, only for agents whose tool writes them down. */
   tokens?: Record<string, number>
+  models?: Record<string, number>
+  context?: Record<string, number>
+  quota?: { name: string; week: number | null; five: number | null; context: number | null; at: number }[]
   wakes?: Wake[]
   wake_stopped?: boolean
+  projects?: { key: string; name: string }[]
+  stopped?: number
+  standin?: string
+  backup?: { at?: number; files?: number; left?: string[]; error?: string | null }
   self_join_off?: boolean
   ownerless?: Ownerless[]
   now: number
@@ -180,6 +187,8 @@ export type Actions = {
   comment: { id: number; text: string }
   unwatch: { id: number }
   idle: { hours: number }
+  stop: { on: boolean }
+  standin: { name: string }
   selfjoin: { on: boolean }
   confirm: { name: string }
   role: { name: string; role: "master" | "lead" | "agent" }

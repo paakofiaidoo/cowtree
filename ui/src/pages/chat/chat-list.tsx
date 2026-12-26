@@ -4,11 +4,12 @@ import { SearchIcon } from "lucide-react"
 import { AgentName, Face } from "@/components/face"
 import { Ago, Hour } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
+import { ProjectSelect } from "@/components/project-select"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "@/data/api"
 import { useHub } from "@/data/hub"
-import { firstLine, fresh, nameOf, needs, people, presence, worksOn } from "@/data/agents"
+import { firstLine, fresh, inProject, nameOf, needs, people, presence, worksOn } from "@/data/agents"
 import type { HubState } from "@/data/types"
 import { cut } from "@/lib/text"
 import { openChat, view, type ListTab } from "@/state/view"
@@ -47,7 +48,9 @@ export function ChatList({ className, current }: { className?: string; current: 
   const forYou = view.use((v) => v.page === "you")
   const tab = view.use((v) => v.listTab)
   const readTo = view.use((v) => v.readTo)
-  const rows = useMemo(() => rowsOf(s, tab, forYou, readTo), [s, tab, forYou, readTo])
+  const project = view.use((v) => v.project)
+  const rows = useMemo(() => rowsOf(s, tab, forYou, readTo).filter((r) => forYou || inProject(s, r.name, project)), [s, tab, forYou, readTo, project])
+  const channels = (s.projects ?? []).filter((p) => !project || p.key === project)
   const everyone = s.messages.at(-1)
 
   return (
@@ -56,6 +59,7 @@ export function ChatList({ className, current }: { className?: string; current: 
         <h1 className="text-xl font-bold tracking-tight">{forYou ? "For you" : "Chat"}</h1>
         {!forYou && (
           <>
+            <ProjectSelect />
             <Search />
             <Tabs value={tab} onValueChange={(v) => view.set({ listTab: v as ListTab })}>
               <TabsList className="w-full">
@@ -71,6 +75,12 @@ export function ChatList({ className, current }: { className?: string; current: 
         {!forYou && tab === "all" && (
           <ChatRow name="all" at={everyone?.at ?? 0} wait="" fresh={0} current={current === "all"} line={everyone ? `${nameOf(s, everyone.sender)}: ${firstLine(s, everyone, 70)}` : "No messages yet"} />
         )}
+        {!forYou &&
+          tab === "all" &&
+          channels.map((p) => {
+            const last = s.messages.findLast((m) => m.recipient === "#" + p.key)
+            return <ChatRow key={p.key} name={"#" + p.key} at={last?.at ?? 0} wait="" fresh={0} current={current === "#" + p.key} line={last ? `${nameOf(s, last.sender)}: ${firstLine(s, last, 70)}` : "Project channel"} />
+          })}
         {rows.map((r) => (
           <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} current={current === r.name} />
         ))}
@@ -94,7 +104,7 @@ const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, curre
       <Face name={name} size="lg" dot />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
-          {name === "all" ? <b className="flex-1 truncate font-semibold">Everyone</b> : <AgentName name={name} className="flex-1 truncate font-semibold" />}
+          {name === "all" || name.startsWith("#") ? <b className="flex-1 truncate font-semibold">{name === "all" ? "Everyone" : <AgentName name={name} />}</b> : <AgentName name={name} className="flex-1 truncate font-semibold" />}
           {at > 0 && (old ? <Ago at={at} className="text-xs text-muted-foreground" /> : <Hour at={at} className="text-xs text-muted-foreground" />)}
         </span>
         <span className="flex items-center gap-2">

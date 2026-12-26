@@ -1,3 +1,4 @@
+mod backup;
 mod board;
 mod care;
 mod chat;
@@ -7,6 +8,7 @@ mod mcp;
 mod mocks;
 mod owned;
 mod pulls;
+mod rooms;
 mod runs;
 mod suite;
 mod term;
