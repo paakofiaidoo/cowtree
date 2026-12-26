@@ -127,6 +127,7 @@ cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a 
 cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
 cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
 cowtree chat projects [name...]              # projects and their channels; master sets them
+# every card move posts one line in Everyone by itself (#work/<id> opens the card); a send that only says done, started or blocked is refused
 cowtree chat send user "look" --file shot.png   # a picture or file, at most 5 MB; the person sends them from the page, with voice notes
 cowtree chat send '#cowtree' "..."            # a project channel: no master passes it on
 cowtree chat backup set <checkout> <folder>...  # copy folders into a private repository every hour; secrets are left out

@@ -559,6 +559,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
             let tool = hub::short(&hub::clean(&maybe("tool")), 20);
             hub::join_text(&name, &hub::invite(db, "user", &name, role, &tool)?.0, &tool)
         }
+        "give" => board::give(db, num()?, &need("to")?)?,
         "mock" => hub::mock_say(db, num()?, &need("what")?, &note()?)?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
@@ -920,8 +921,8 @@ impl Client<'_> {
     fn agent_live(&mut self, db: &Connection, r: &Request) -> Answer<()> {
         let Some((name, since, _)) = self.agent(db, r)? else { return Ok(()) };
         self.stream(|_| {
-            let n: i64 = db.query_row("select count(*) from messages m where sender<>?1 and (recipient=?1 or (recipient='all' and id>?2))
-              and not exists(select 1 from reads r where r.msg=m.id and r.agent=?1)", params![name, since], |r| r.get(0))?;
+            let n: i64 = db.query_row("select count(*) from messages m where sender<>?1 and (recipient=?1 or (recipient='all' and id>?2 and options<>?3))
+              and not exists(select 1 from reads r where r.msg=m.id and r.agent=?1)", params![name, since, hub::CARD], |r| r.get(0))?;
             Ok(dumps(&json!({"unread": n})))
         })
     }

@@ -170,7 +170,7 @@ pub fn merged_by(db: &Connection) -> Res<Value> {
     Ok(out.into())
 }
 
-fn gh(args: &[&str]) -> Res<Ran> {
+pub fn gh(args: &[&str]) -> Res<Ran> {
     let Some(tool) = board::gh() else { return refused("The gh tool of GitHub is not installed. Install it, then run: gh auth login") };
     match board::run(Command::new(tool).args(args).current_dir("/"), LIMIT)? {
         Some(r) => Ok(r),

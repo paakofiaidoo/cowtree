@@ -506,6 +506,7 @@ fn commands() -> Vec<Cmd> {
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
+        int("--task"),
     ]);
     c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. read <link> \"verdict\"; drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
         Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
@@ -953,6 +954,16 @@ fn grant(a: &Args) -> Res<()> {
 
 // --- messages ---
 
+/// A short line that only says how far a task or pull request is.
+fn only_state(text: &str) -> bool {
+    let t = text.to_lowercase();
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let numbered = words.windows(2).any(|w| matches!(w[0], "task" | "pr") && w[1].chars().all(|c| c.is_ascii_digit()))
+        || words.iter().any(|w| w.strip_prefix('t').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())));
+    let state = words.iter().take(6).any(|w| matches!(*w, "done" | "started" | "starting" | "blocked")) || t.contains("in progress");
+    t.len() <= 90 && words.len() <= 12 && state && numbered && !t.contains('?')
+}
+
 fn send(a: &Args, ask: bool) -> Res<()> {
     let mut text = body(&a.words("text"))?;
     if let Some(file) = a.maybe("file") {
@@ -961,6 +972,9 @@ fn send(a: &Args, ask: bool) -> Res<()> {
     let db = connect(false)?;
     let (id, to, joined, away) = write(&db, |db| {
         let who = worker(db)?;
+        if !ask && a.text("to") != "user" && only_state(&text) {
+            return refused("that is the state of your work. Move your card instead: cowtree chat done|progress|card <id>");
+        }
         let mut to = a.text("to").to_string();
         if to == "user" && !ask && a.number("order").is_some() {
             let id = a.number("order").unwrap_or_default();
@@ -1340,7 +1354,7 @@ fn task(a: &Args) -> Res<()> {
         if to != who.name && who.role == "agent" {
             return refused("the master or a lead gives work to others; you may open a task for yourself");
         }
-        db.execute("insert into tasks(agent,giver,text,at) values(?,?,?,?)", params![to, who.name, text, now()])?;
+        db.execute("insert into tasks(agent,giver,text,at,title) values(?,?,?,?,?)", params![to, who.name, text, now(), crate::hub::title_of(&text)])?;
         let id = db.last_insert_rowid();
         if to != who.name {
             tell(db, &who.name, &to, &format!("Task {id} for you: {text}"))?;
@@ -1370,7 +1384,7 @@ fn watch(a: &Args) -> Res<()> {
             let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
             out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)
         }
-        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"))?),
+        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"), a.number("task").unwrap_or_default())?),
     }
 }
 

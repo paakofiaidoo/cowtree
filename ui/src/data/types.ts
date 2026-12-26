@@ -110,6 +110,11 @@ export type MergedBy = { agent: string; deploy: string }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
 
 export type Watch = {
+  branch: string
+  flow: string
+  label: string
+  tally: string
+  task: number
   id: number
   agent: string
   repo: string
@@ -171,6 +176,7 @@ export type Done = { ok: true; said?: string }
 export type Actions = {
   answer: { id: number; text: string }
   decide: { id: number; yes: boolean; text: string }
+  give: { id: number; to: string }
   say: { text: string; to: string; everyone?: boolean; files?: Upload[] }
   order: { text: string; to: string }
   invite: { name: string; tool: string; lead: boolean }

@@ -859,8 +859,38 @@ pub fn get_task(db: &Connection, id: i64) -> Res<Task> {
 }
 pub fn log_task(db: &Connection, id: i64, actor: &str, what: &str, text: &str) -> Res<()> {
     db.execute("insert into task_log(task,actor,what,text,at) values(?,?,?,?,?)", params![id, actor, what, text, now()])?;
+    if moves(what) { post_card(db, id, actor, what, text)? }
     Ok(())
 }
+/// The mark of a line about a card: the person sees it in Everyone, no seat reads or wakes for it.
+pub const CARD: &str = "[\"card\"]";
+
+fn moves(what: &str) -> bool {
+    ["claimed", "progress", "done, proof", "accepted", "accepted, checked", "sent back", "sent back, false proof"].contains(&what) || what.starts_with("moved to ") || what.starts_with("given to ")
+}
+
+/// Work tells the chat by itself, so that no seat has to.
+fn post_card(db: &Connection, id: i64, actor: &str, what: &str, text: &str) -> Res<()> {
+    let Some((title, words)) = one(db, "select title, text from tasks where id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? else { return Ok(()) };
+    let title = if title.is_empty() { title_of(&words) } else { title };
+    let said = if ["progress", "done, proof", "sent back", "sent back, false proof"].contains(&what) { format!(": {}", short(&clean(text), 160)) } else { String::new() };
+    let what = if what == "done, proof" { "done" } else { what };
+    let line = format!("T{id} {title} · {what} by {actor}{said}\n#work/{id}");
+    db.execute("insert into messages(sender,recipient,text,at,options) values('system','all',?,?,?)", params![line, now(), CARD])?;
+    Ok(())
+}
+
+/// The first words of a long order; who it came from is not part of the title.
+pub fn title_of(text: &str) -> String {
+    let line = text.lines().next().unwrap_or("").trim();
+    let line = match line.split_once(": ") {
+        Some((from, rest)) if from.len() < 90 && (from.starts_with("Sage") || from.contains("user order")) => rest,
+        _ => line,
+    };
+    let words: Vec<&str> = line.split_whitespace().collect();
+    if words.len() <= 8 { words.join(" ") } else { words[..8].join(" ") + "…" }
+}
+
 pub fn award(db: &Connection, agent: &str, n: i64, why: &str, reason: &str, giver: &str, task: Option<i64>) -> Res<()> {
     db.execute("insert into points(agent,points,why,reason,task,giver,at) values(?,?,?,?,?,?,?)", params![agent, n, why, reason, task, giver, now()])?;
     Ok(())
@@ -882,7 +912,7 @@ pub fn undo_points(db: &Connection, t: &Task, text: &str, by: &str) -> Res<()> {
 pub fn order(db: &Connection, by: &str, text: &str, to: &str, again: bool) -> Res<String> {
     let to = if to.is_empty() { String::new() } else { known(db, to)?.name };
     not_again(&rows(db, "select id, text from tasks where giver='user' and status<>'accepted'", [], id_text)?, text, again)?;
-    db.execute("insert into tasks(agent,giver,text,at) values(?,'user',?,?)", params![to, text, now()])?;
+    db.execute("insert into tasks(agent,giver,text,at,title) values(?,'user',?,?,?)", params![to, text, now(), title_of(text)])?;
     let id = db.last_insert_rowid();
     log_task(db, id, by, if by == "user" { "typed on the page" } else { "heard it from the user" }, "recorded")?;
     let boss = master_name(db)?;
@@ -1406,7 +1436,7 @@ pub fn tick(db: &Connection) -> Res<bool> {
 
 // --- agents that can only read and write files ---
 
-pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s) or (recipient like '#%' and id>:s and recipient in (select '#'||lower(substr(product,1,instr(replace(replace(replace(product,'-',' '),'_',' '),'.',' ')||' ',' ')-1)) from tasks where agent=:n and product<>'' and status<>'accepted' union select recipient from messages where sender=:n and recipient like '#%'))) and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
+pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s) or (recipient like '#%' and id>:s and recipient in (select '#'||lower(substr(product,1,instr(replace(replace(replace(product,'-',' '),'_',' '),'.',' ')||' ',' ')-1)) from tasks where agent=:n and product<>'' and status<>'accepted' union select recipient from messages where sender=:n and recipient like '#%'))) and m.options<>'[\"card\"]' and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
 
 pub fn mark_read(db: &Connection, name: &str, msgs: &[Msg]) -> Res<()> {
     for m in msgs {

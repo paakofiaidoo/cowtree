@@ -17,12 +17,14 @@ cat >"$T/bin/gh" <<'G'
 import os, sys
 D = os.environ["HOME"]; a = sys.argv[1:]
 open(D + "/calls", "a").write(" ".join(a) + "\n")
+if a[1] == "list": print('[{"number":7,"title":"Seven"}]'); sys.exit()
+if "--log" in a: print("x PHPUNIT COUNTS tests=10 passed=8 failed=2 errors=0 skipped=0 crashed=0\ny PHPUNIT COUNTS tests=5 passed=4 failed=0 errors=1 skipped=0 crashed=0"); sys.exit()
 f = "%s/gh/%s-%s" % (D, a[0], a[2])
 if os.path.exists(D + "/away") or not os.path.exists(f): sys.exit("no answer from GitHub")
 print(open(f).read())
 G
 chmod +x "$T/bin/gh"; export HOME="$T" PATH="$T/bin:$PATH"
-run() { echo "{\"status\":\"$2\",\"conclusion\":\"$3\",\"workflowName\":\"ci\",\"displayTitle\":\"Run $1\",\"url\":\"https://github.com/x/y/actions/runs/$1\",\"jobs\":[{\"name\":\"build\",\"conclusion\":\"success\"},{\"name\":\"unit tests\",\"conclusion\":\"$3\"}]}" >"$T/gh/run-$1"; }
+run() { echo "{\"status\":\"$2\",\"conclusion\":\"$3\",\"workflowName\":\"ci\",\"displayTitle\":\"Run $1\",\"headBranch\":\"T$1-fix\",\"url\":\"https://github.com/x/y/actions/runs/$1\",\"jobs\":[{\"name\":\"build\",\"conclusion\":\"success\"},{\"name\":\"unit tests\",\"conclusion\":\"$3\"}]}" >"$T/gh/run-$1"; }
 pr() { echo "{\"title\":\"PR $1\",\"url\":\"https://github.com/x/y/pull/$1\",\"state\":\"$2\",\"mergeable\":\"$3\",\"statusCheckRollup\":$4}" >"$T/gh/pr-$1"; }
 
 as M init boss >/dev/null
@@ -61,5 +63,8 @@ pr 5 OPEN CONFLICTING "$wait_check"; has "$(as A inbox --wait 15)" "WATCH 6 ENDE
 no "is not yours" as B watch off 5
 has "$(as A watch off 5)" "watch 5 is off" off; no "has ended" as A watch off 5
 has "$(as A watch done)" "watch 5" done; grep -q "watch 5 " <<<"$(as A watch)" && fail "an ended watch stays on the list"
+sql() { sqlite3 "$T/hub/hub.db" "$1"; }
+[ "$(sql "select label||'|'||flow||'|'||tally from watches where id=1")" = "#7 Seven|tests|2 failed, 1 errors of 15" ] || fail "row: $(sql "select label,flow,tally from watches where id=1")"
+run 20 in_progress ""; has "$(as A watch x/y 20 --task 3)" "watch" card; [ "$(sql "select task from watches order by id desc limit 1")" = 3 ] || fail "the card of a watch"
 n=$(grep -c "pr view 4" "$T/calls"); sleep 3; [ "$(grep -c "pr view 4" "$T/calls")" = "$n" ] || fail "asks GitHub about a watch that is off"
 echo "PASS watch: links, one message per agent with its note, ends the wait, network away, pull requests, conflict, off"
