@@ -3,6 +3,7 @@ mod board;
 mod care;
 mod chat;
 mod dedupe;
+mod files;
 mod hub;
 mod mcp;
 mod mocks;

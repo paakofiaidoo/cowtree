@@ -245,6 +245,21 @@ has "$(post /api/role '{"name":"boss","role":"king"}')" "master, lead or agent" 
 has "$(post /api/role '{"name":"nobody","role":"lead"}')" "no active agent nobody" "unknown agent"
 has "$(post /api/role '{"name":"boss","role":"lead"}')" "boss is lead now" "make lead"
 has "$(post /api/role '{"name":"boss","role":"master"}')" "boss is the master now" "and back"
+# pictures and files in chat
+printf '\x89PNG\r\n\x1a\nfake' >"$T/p.png"; printf '<script>1</script>' >"$T/x.html"
+up() { curl -sS -m 10 -b "$J" -H "Origin: $U" -H 'Content-Type: application/octet-stream' --data-binary "@$1" "$U/api/file?name=$2"; }
+pic=$(up "$T/p.png" p.png | grep -oE '[0-9a-f]{32}\.png') || fail "no picture kept"
+page=$(up "$T/x.html" x.html | grep -oE '[0-9a-f]{32}\.[a-z0-9]+') || fail "no file kept"
+has "$(curl -sS -m 10 -D - -o /dev/null -b "$J" "$U/file/$pic")" "Content-Type: image/png" "picture kind"
+has "$(curl -sS -m 10 -D - -o /dev/null -b "$J" "$U/file/$page")" "attachment" "a page is never opened here"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' "$U/file/$pic")" = 401 ] || fail "a file without the PIN"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$J" "$U/file/../hub.db")" != 200 ] || fail "a file outside"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/octet-stream' --data-binary x "$U/api/file?name=a")" = 401 ] || fail "upload without the PIN"
+has "$(post /api/say '{"to":"alice","text":"see","files":[{"file":"'"$pic"'","name":"p.png"}]}')" '"ok": true' "say with a picture"
+has "$(as A inbox)" "[file] p.png · " "the seat gets the path"
+as A send boss "here it is" --file "$T/p.png" >/dev/null; has "$(get /api/state)" "[file] p.png" "a seat sends a picture"
+has "$(api "$KEY" '{"args":["send","boss","x","--file","/etc/hosts"]}')" "cannot be sent over the network" "no file over the network"
+has "$(api "$KEY" '{"args":["send","boss","y","--fil=/etc/hosts"]}')" '"ok": false' "nor with a short name"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

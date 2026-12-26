@@ -18,6 +18,7 @@ import type { Message } from "@/data/types"
 import { dayName } from "@/lib/text"
 import { view } from "@/state/view"
 import { ChatMessage } from "./chat-message"
+import { SeatList } from "./seat-list"
 import { Compose } from "./compose"
 import { NeedCard } from "./need-card"
 
@@ -76,6 +77,7 @@ export function Room({ room, onDetails }: { room: string; onDetails: () => void 
           <MessageScrollerButton />
         </MessageScroller>
       </MessageScrollerProvider>
+      <SeatList room={room} />
       <Compose room={room} />
     </section>
   )

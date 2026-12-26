@@ -1,3 +1,4 @@
+import type { Upload } from "./types"
 import type { Actions, Done, Example, Hit, HubState, Me, Progress, Pulls, Report, Tests } from "./types"
 
 export class SignedOut extends Error {}
@@ -28,4 +29,12 @@ export const api = {
   examples: () => ask<{ guide: string; examples: Example[] }>("/api/examples"),
   search: (q: string) => ask<Hit[]>("/api/search?q=" + encodeURIComponent(q)),
   act: <K extends keyof Actions>(what: K, data: Actions[K]) => ask<Done>("/api/" + what, data),
+}
+
+/** One file of a chat message: the bytes go up first, the message names them after. */
+export async function upload(data: Blob, name: string): Promise<Upload> {
+  const r = await fetch("/api/file?name=" + encodeURIComponent(name), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: data })
+  const said = (await r.json().catch(() => null)) as { file?: string; error?: string } | null
+  if (!r.ok || !said?.file) throw new Error(said?.error ?? "The file did not go up.")
+  return { file: said.file, name }
 }

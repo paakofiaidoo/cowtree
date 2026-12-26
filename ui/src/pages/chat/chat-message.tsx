@@ -1,6 +1,7 @@
 import { memo } from "react"
 import { cn } from "cn"
 import { AgentName, Face, useHue } from "@/components/face"
+import { ChatFiles } from "@/components/chat-files"
 import { RichText } from "@/components/rich-text"
 import { Hour } from "@/components/time"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
@@ -10,11 +11,13 @@ import { useHub } from "@/data/hub"
 import { agentOf } from "@/data/agents"
 import type { Message as Msg } from "@/data/types"
 import { cut, said } from "@/lib/text"
+import { splitFiles } from "@/lib/files"
 
 type Props = { m: Msg; room: string; more: boolean }
 
 export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
-  const text = useHub((s) => said(agentOf(s, m.sender), m.text))
+  const full = useHub((s) => said(agentOf(s, m.sender), m.text))
+  const { text, files } = splitFiles(full)
   const hue = useHue(m.sender)
   if (m.sender === "system") {
     return (
@@ -49,7 +52,8 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
                 to <AgentName name={m.recipient} />
               </p>
             )}
-            <RichText text={text} />
+            <ChatFiles files={files} />
+            {text && <RichText text={text} />}
             <p className={cn("flex justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
               {!!m.ask && <span>{m.closed ? "Question, answered" : "Question, open"}</span>}
               <Hour at={m.at} />

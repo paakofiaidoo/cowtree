@@ -1,3 +1,4 @@
+import { splitFiles } from "@/lib/files"
 import { projectOf } from "./pulls"
 import { ago, cut, hour, said, titleOf } from "@/lib/text"
 import type { Agent, HubState, Message, Mock, Task } from "./types"
@@ -54,7 +55,10 @@ export const inRoom = (m: Message, room: string) =>
   room === "all" ? m.sender !== "system" || m.recipient === "all" : m.sender !== "system" && (m.sender === room || m.recipient === room)
 
 export const holder = (s: HubState, t: Task) => (t.agent ? agentOf(s, t.agent) : undefined)
-export const firstLine = (s: HubState, m: Message, n: number) => cut(said(agentOf(s, m.sender), m.text), n)
+export const firstLine = (s: HubState, m: Message, n: number) => {
+  const { text, files } = splitFiles(said(agentOf(s, m.sender), m.text))
+  return cut(text || files[0]?.name || "", n)
+}
 
 export const keyOf = (name: string) => projectOf(name.trim().split(" ")[0])
 /** An agent belongs to a project while it has work there, or after it wrote in the channel. */
