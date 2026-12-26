@@ -885,7 +885,7 @@ fn post_card(db: &Connection, id: i64, actor: &str, what: &str, text: &str) -> R
 pub fn title_of(text: &str) -> String {
     let line = text.lines().next().unwrap_or("").trim();
     let line = match line.split_once(": ") {
-        Some((from, rest)) if from.len() < 90 && (from.starts_with("Sage") || from.contains("user order")) => rest,
+        Some((from, rest)) if from.len() < 90 && (["Sage", "typed", "Typed", "by voice", "By voice", "answered", "pasted"].iter().any(|p| from.starts_with(p)) || from.contains("user order")) => rest,
         _ => line,
     };
     let words: Vec<&str> = line.split_whitespace().collect();

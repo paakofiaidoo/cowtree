@@ -8,6 +8,23 @@ import { act, useHub } from "@/data/hub"
 import type { Ownerless } from "@/data/types"
 import { view } from "@/state/view"
 
+function Wake({ agent, tasks }: { agent: string; tasks: Ownerless[] }) {
+  async function wake() {
+    const list = tasks.map((t) => `T${t.id}`).join(", ")
+    try {
+      await act("say", { to: agent, text: `Wake up: ${list} waits for you. Run cowtree chat start.` })
+      toast.add({ title: "Message sent.", type: "success" })
+    } catch (e) {
+      toast.add({ title: e instanceof Error ? e.message : "The hub does not answer.", type: "error" })
+    }
+  }
+  return (
+    <Button variant="outline" size="sm" className="bg-card" aria-label={`Wake ${agent}`} onClick={wake}>
+      Wake
+    </Button>
+  )
+}
+
 function Give({ tasks }: { tasks: Ownerless[] }) {
   const agents = useHub((s) => s.agents)
   const gone = tasks[0].agent
@@ -76,6 +93,7 @@ export function NeedsOwner() {
                 </Button>
               ))}
             </span>
+            <Wake agent={agent} tasks={tasks} />
             <Give tasks={tasks} />
           </li>
         ))}
