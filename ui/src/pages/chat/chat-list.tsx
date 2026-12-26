@@ -103,8 +103,7 @@ export function ChatList({ className, current }: { className?: string; current: 
 const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, current }: Omit<Row, "on"> & { current: boolean }) {
   const old = Date.now() / 1000 - at > 86400
   return (
-    <button
-      type="button"
+    <Button variant="ghost" size="row"
       data-chat={name}
       aria-pressed={current}
       onClick={() => openChat(name, view.get().page === "you" ? "you" : "chat")}
@@ -121,7 +120,7 @@ const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, curre
           {wait ? <Badge variant="wait">{wait}</Badge> : news > 0 && <Badge variant="fresh" aria-label={news > 1 ? `${news} new answers` : "New answer"}>{news}</Badge>}
         </span>
       </span>
-    </button>
+    </Button>
   )
 })
 

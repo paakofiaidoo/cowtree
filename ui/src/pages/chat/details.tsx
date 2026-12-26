@@ -38,9 +38,8 @@ function WhoIsHere({ onLeave }: { onLeave?: () => void }) {
         return (
           <Part key={state} title={`${title} (${list.length})`}>
             {list.map((a) => (
-              <button
+              <Button variant="ghost" size="row"
                 key={a.name}
-                type="button"
                 className={rowClass}
                 onClick={() => {
                   openChat(a.name)
@@ -52,7 +51,7 @@ function WhoIsHere({ onLeave }: { onLeave?: () => void }) {
                   <AgentName name={a.name} className="block truncate text-sm font-semibold" />
                   <span className="block truncate text-xs text-muted-foreground">{state === "limit" ? "Until " + hour(a.limit!) : cut(worksOn(s, a), 60)}</span>
                 </span>
-              </button>
+              </Button>
             ))}
           </Part>
         )
@@ -85,10 +84,10 @@ function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
       </dl>
       <Part title={`Open work (${jobs.length})`}>
         {jobs.map((t) => (
-          <button key={t.id} type="button" className={cn(rowClass, "text-sm")} onClick={() => view.set({ task: t.id })}>
+          <Button variant="ghost" size="row" key={t.id} className={cn(rowClass, "text-sm")} onClick={() => view.set({ task: t.id })}>
             <span data-stage={t.stage} className="size-2.5 shrink-0 self-start rounded-full bg-stage mt-1.5" />
             <span className="wrap-anywhere">{titleOf(t)}</span>
-          </button>
+          </Button>
         ))}
         {!jobs.length && <p className="px-2 text-sm text-muted-foreground">None</p>}
       </Part>
