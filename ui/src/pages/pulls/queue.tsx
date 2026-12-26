@@ -53,6 +53,7 @@ function Entry({ q, place }: { q: Queued; place: number }) {
           {q.why && `: ${q.why}`}
           {q.state === "hold" && q.hold && `: ${q.hold}`}
         </p>
+        {q.state === "hold" && <p className="text-sm wrap-anywhere">{q.read ? `Read by ${q.read}` : "Not read by a seat."}</p>}
         <SendNote note={note} />
         {q.state === "hold" && (
           <Button size="sm" className="mt-1 self-start" disabled={sending} aria-label={`Yes, merge ${pullName(q)}`} onClick={() => void send(() => actPull(q, "yes"))}>

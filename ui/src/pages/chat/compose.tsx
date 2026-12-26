@@ -1,4 +1,4 @@
-import { useEffect, type FormEvent, type KeyboardEvent } from "react"
+import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
 import { SendHorizontalIcon } from "lucide-react"
 import { SendNote } from "@/components/send-note"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group"
@@ -25,6 +25,7 @@ export function Compose({ room }: { room: string }) {
   const [order, setOrder] = useDraft("order:" + room, !all)
   const { note, sending, say, send } = useSend("say")
   const show = view.use((v) => v.show)
+  const [everyone, setEveryone] = useState(false)
 
   // Not on a touch screen, where the keyboard would cover the messages, and never away from a field in use.
   useEffect(() => {
@@ -41,7 +42,7 @@ export function Compose({ room }: { room: string }) {
       return
     }
     if (order && !channel) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
-    else void send(() => act("say", { text: t, to: room }), all ? "" : `Sent to ${name}.`, [box]).then((done) => all && done?.said && say({ ok: true, text: done.said }))
+    else void send(() => act("say", { text: t, to: room, everyone }), all ? "" : `Sent to ${name}.`, [box]).then((done) => all && done?.said && say({ ok: true, text: done.said }))
   }
 
   return (
@@ -61,6 +62,12 @@ export function Compose({ room }: { room: string }) {
           className="max-h-44 min-h-12 px-4 pt-3.5 pb-1 text-base md:text-base"
         />
         <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5 pl-4">
+          {all && (
+            <Label className="flex items-center gap-2.5 font-normal text-foreground">
+              <Switch checked={everyone} onCheckedChange={setEveryone} />
+              Wake every seat
+            </Label>
+          )}
           {channel ? (
             <span />
           ) : (

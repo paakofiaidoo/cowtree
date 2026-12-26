@@ -477,7 +477,7 @@ fn commands() -> Vec<Cmd> {
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
     c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again, and the state of every topic")]);
-    c("send", |a| send(a, false), "send a message to one agent, to all, or to a project channel: '#name'", &[arg("to"), TEXT, AGAIN]);
+    c("send", |a| send(a, false), "send a message to one agent, to all, or to a project channel: '#name'", &[arg("to"), TEXT, AGAIN, int("--order")]);
     let answer = Arg { many: true, ..arg("--option").metavar("ANSWER").help("to the user only: a short answer to pick, up to 4") };
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
@@ -504,10 +504,10 @@ fn commands() -> Vec<Cmd> {
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
     c("task", task, "open a task for yourself, or (master, lead) give one", &[arg("agent"), TEXT]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
-    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: the list. watch off <id> ends one", &[
+    c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
     ]);
-    c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
+    c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. read <link> \"verdict\"; drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
         Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
     ]);
     c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>] [failed|changed]; stop <run>; report <run> [full]; guide; example <phone|two-apps|web|code> <folder>", &[
@@ -959,6 +959,17 @@ fn send(a: &Args, ask: bool) -> Res<()> {
     let (id, to, joined, away) = write(&db, |db| {
         let who = worker(db)?;
         let mut to = a.text("to").to_string();
+        if to == "user" && !ask && a.number("order").is_some() {
+            let id = a.number("order").unwrap_or_default();
+            if !leading(db, &who)? && who.role != "lead" {
+                return refused("only the master or a lead writes a note under an order");
+            }
+            if !exists(db, "select 1 from tasks where id=? and giver='user'", [id])? {
+                return refused(format!("no order of the person with number {id}"));
+            }
+            log_task(db, id, &who.name, "comment", &text)?;
+            return Ok((id, "the card of the order".into(), false, None));
+        }
         if to.starts_with('#') {
             to = crate::rooms::channel(db, &to)?;
         } else if to != "all" && to != "user" {
@@ -1118,7 +1129,8 @@ fn inbox(a: &Args) -> Res<()> {
         let unread = crate::hub::unread_rules(&db, &who.name)?.len();
         let more_rules = unread > *rules.get_or_insert(unread);
         let all = crate::care::listens_to_all(&db, &who.name)?;
-        if now() >= end || more_rules || msgs.iter().any(|m| all || !(m.recipient == "all" || m.recipient.starts_with('#')) || m.sender == "user") {
+        let loud = |m: &Msg| who.role == "master" || !exists(&db, "select 1 from messages where id=? and options=?", params![m.id, crate::hub::QUIET]).unwrap_or(false);
+        if now() >= end || more_rules || msgs.iter().any(|m| all || !(m.recipient == "all" || m.recipient.starts_with('#')) || m.sender == "user" && loud(m)) {
             if more_rules {
                 out("a rule or decision is new: cowtree chat start\n")?;
             }
@@ -1349,7 +1361,8 @@ fn watch(a: &Args) -> Res<()> {
     let (db, what) = (connect(false)?, a.list("what"));
     let who = me(&db, &[])?;
     match what.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        [] => out(&crate::runs::lines(&db)?),
+        [] => out(&crate::runs::lines(&db, false)?),
+        ["done"] => out(&crate::runs::lines(&db, true)?),
         ["off", id] => {
             let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
             out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)
@@ -1369,6 +1382,10 @@ fn queue(a: &Args) -> Res<()> {
         ["on", r] => out(&write(&db, |db| { lead(db)?; crate::pulls::switch_repo(db, &repo(r)?, true, a.text("site")) })?),
         ["off", r] => out(&write(&db, |db| { lead(db)?; crate::pulls::switch_repo(db, &repo(r)?, false, "") })?),
         ["never", r, branch] => out(&write(&db, |db| { lead(db)?; crate::pulls::add_never(db, &repo(r)?, branch) })?),
+        ["read", l, ref verdict @ ..] => {
+            let (full, number) = link(l)?;
+            out(&write(&db, |db| crate::pulls::read(db, &who.name, &full, number, &verdict.join(" ")))?)
+        }
         ["drop", l] => {
             let (full, number) = link(l)?;
             out(&write(&db, |db| crate::pulls::drop_entry(db, &who.name, leading(db, &who)?, &full, number))?)

@@ -1,3 +1,4 @@
+import { HeldMerges } from "@/components/held-merges"
 import { BackupLine } from "./backup-line"
 import { Fragment, useMemo, type ReactNode } from "react"
 import { SlidersHorizontalIcon } from "lucide-react"
@@ -82,6 +83,7 @@ export function HomePage() {
       <SwitchNotice />
       <div className="grid grid-cols-1 gap-x-12 gap-y-12 lg:grid-cols-12" data-widgets>
         {!hidden.includes("you") && <Waits />}
+        <HeldMerges />
         <BackupLine />
         <div className="flex flex-col gap-10 empty:hidden lg:col-span-4">{shown(SIDE)}</div>
         {shown(BELOW)}

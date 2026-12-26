@@ -113,6 +113,7 @@ has "$(q x/y#14 --head 5555555 --proof p)" "never merges into live" never
 has "$(q x/y#10 --head 1111111 --task 7 --proof 'tests pass')" "has not turned the queue on" "off by default"
 has "$(q x/y#12 --head 3333333 --proof p)" "waits for the yes" guard
 has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
+has "$(as Sbob queue read x/y#13 looks safe)" "beside the button" read; has "$(get /api/state)" "bob: looks safe" "verdict on the page"
 sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
 as M queue on x/y >/dev/null
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
@@ -131,6 +132,16 @@ for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "the run failed" <<<"$i
 has "$in" "The queue of x/y is off now" "a failed deploy stops the repository"
 has "$(q x/y#14 --head 5555555 --proof p)" "never merges" "still never"
 has "$(as Sbob queue drop x/y#13 2>&1)" "out of the queue" drop
+
+# a new head replaces the old one; a run that a newer merge cancelled is no failure
+q x/y#13 --head 4444444 --proof p >/dev/null; pr 13 6666666 SUCCESS 0
+has "$(q x/y#13 --head 6666666 --proof p)" "is in the queue" "a new head is taken"; has "$(as Sbob queue)" "head 6666666" "the list shows the head"
+as Sbob queue drop x/y#13 >/dev/null
+pr 15 7777777 SUCCESS 0; sed -i.b 's/}$/,"deploy":"cancelled"}/' "$T/gh/15"
+as M queue on x/y >/dev/null; q x/y#15 --head 7777777 --proof p >/dev/null
+for _ in $(seq 30); do s=$(get /api/state | state); grep -q "(15," <<<"$s" || break; sleep 0.5; done; sleep 2
+has "$(as Sbob queue on x/y 2>&1; as M queue x/y#14 --head 5555555 --proof p 2>&1 || true)" "never merges" "still set"
+hasnt_off=$(as Sbob inbox); grep -q "is off now" <<<"$hasnt_off" && fail "a cancelled run turned the queue off: $hasnt_off"
 
 # the list stays when GitHub is away, also after a restart of the page
 get /api/pulls >/dev/null; as M page --stop >/dev/null; mv "$T/bin/gh" "$T/bin/gh.away"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
