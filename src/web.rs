@@ -408,6 +408,9 @@ fn state(db: &Connection) -> Res<Value> {
     if !wakes.is_empty() { out["wakes"] = wakes.into() }
     if !hub::self_join(db)? { out["self_join_off"] = true.into() }
     if wake::stopped(db)? { out["wake_stopped"] = true.into() }
+    if let Some(at) = crate::care::stopped_at(db)? { out["stopped"] = json!(at) }
+    let picked = hub::option(db, "deputies")?;
+    if let Some(first) = picked.split(',').find(|n| !n.is_empty()) { out["standin"] = first.into() }
     let ownerless = crate::care::ownerless(db)?;
     if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
     out["merged_by"] = merged_by;
@@ -537,6 +540,8 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
         "confirm" => hub::confirm(db, "user", &need("name")?)?,
         "role" => hub::give_role(db, &need("name")?, &need("role")?)?,
+        "stop" => crate::care::set_stop(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
+        "standin" => crate::care::set_standin(db, &maybe("name"))?,
         "selfjoin" => hub::set_self_join(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,
         "idle" => hub::set_idle(db, "user", whole(d.get("hours"))?)?,
         "move" => {

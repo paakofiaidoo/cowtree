@@ -190,6 +190,11 @@ no "only master, or its stand-in" as A events
 has "$(as M inbox)" "I stood in for you" "the master is told"
 no "only the master writes to all" as L send all "again, after the master is back"
 
+# the one stop switch of the person, and the stand-in the person picks
+has "$(post /api/stop '{"on":true}')" "told to stop" stop; has "$(as L start)" "STOPPED BY THE PERSON" "stop at start"
+has "$(post /api/stop '{"on":false}')" "go on" start-again; hasnt "$(as L start)" "STOPPED BY THE PERSON" "no stop after start"
+has "$(post /api/standin '{"name":"lena"}')" "is the stand-in" standin
+
 # the person deletes an old agent; its open work is free, and the master stays
 as Z join "$(as M invite zoe | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as M task zoe "old work" >/dev/null
 has "$(post /api/remove '{"name":"boss"}')" "cannot be removed" "delete the master"
