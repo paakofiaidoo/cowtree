@@ -148,7 +148,7 @@ has "$(as M start)" "ORDER OF THE USER" order-start
 U=$(as A2 order "write down the release steps" | grep -oE '[0-9]+' | head -1)
 has "$(as B done "$U" "written, read once")" "waits for a check" order-done-without-claim
 R1=$(as A2 order "typed to Sage, 26 Dec: never stretch a page" --title "Keep page height" | grep -oE '[0-9]+' | head -1)
-no "only master or lead" as B rule "$R1"
+no "only master or lead" as A2 rule "$R1"
 has "$(as M rule "$R1")" "off the board" rule
 R2=$(as A2 order "add a map to the trip page" | grep -oE '[0-9]+' | head -1)
 has "$(as M double "$R2" "$U")" "off the board" double
