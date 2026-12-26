@@ -67,6 +67,9 @@ export type Ownerless = { id: number; agent: string; why: "limit" | "silent"; un
 export type HubState = {
   /** Tokens of today, only for agents whose tool writes them down. */
   tokens?: Record<string, number>
+  models?: Record<string, number>
+  context?: Record<string, number>
+  quota?: { name: string; week: number | null; five: number | null; context: number | null; at: number }[]
   wakes?: Wake[]
   wake_stopped?: boolean
   self_join_off?: boolean

@@ -237,4 +237,5 @@ for i in $(seq 8); do as "L$i" join --name "extra-$i" >/dev/null; done; no "in t
 sql "insert into settings values('self_join','off')" >/dev/null
 no "need a code" as L9 join --name extra-9; no "Ask the master for an invite" as L9 inbox
 as L9 join "$(code "$(as B invite extra-9)")" >/dev/null
+has "$(as M quota --week 73 --context 45)" "noted" quota; no "from 0 to 100" as M quota --five 140
 echo "PASS chat: joining without a code, keys, roles, delivery, questions, memory, rules first, orders, claims, locks, import, tasks and points, 50 writers at once, MCP, no repeated reply, free names, limit, old program, help, listen"

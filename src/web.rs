@@ -413,8 +413,12 @@ fn state(db: &Connection) -> Res<Value> {
     out["merged_by"] = merged_by;
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-    let tokens = usage::today(&sessions);
-    if !tokens.is_empty() { out["tokens"] = tokens.into() }
+    let today = usage::today(&sessions);
+    if !today.tokens.is_empty() { out["tokens"] = today.tokens.into() }
+    if !today.models.is_empty() { out["models"] = json!(today.models) }
+    if !today.context.is_empty() { out["context"] = today.context.into() }
+    let quota = crate::care::quotas(db)?;
+    if !quota.is_empty() { out["quota"] = quota.into() }
     Ok(out)
 }
 

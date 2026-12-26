@@ -1,10 +1,12 @@
 import { useMemo } from "react"
+import { cn } from "cn"
 import { CountBar, KIND_COLOR } from "@/components/count-bar"
 import { AgentName, Face } from "@/components/face"
 import { MockPreview } from "@/components/mock-preview"
 import { StageIcon } from "@/components/stage-icon"
 import { Ago, Hour, useTick } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
+import { Progress } from "@/components/ui/progress"
 import { Skeleton } from "@/components/ui/skeleton"
 import { firstLine, people, presence, worksOn } from "@/data/agents"
 import { columns } from "@/data/board"
@@ -262,13 +264,44 @@ export function TokensLeftWidget() {
       ) : (
         <None>No agent names its tool.</None>
       )}
-      <None>No tool tells how much is left before its limit.</None>
+      <Quotas />
     </Widget>
+  )
+}
+
+const WARN = 60
+
+function Used({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="flex items-center gap-3 text-sm">
+      <span className="w-16 shrink-0 text-muted-foreground">{label}</span>
+      <Progress value={value} aria-label={label} className={cn("flex-1", value >= WARN && "[&_[data-slot=progress-indicator]]:bg-wait")} />
+      <b className="w-10 shrink-0 text-right">{value}%</b>
+    </div>
+  )
+}
+
+function Quotas() {
+  const list = useHub((s) => s.quota)
+  if (!list?.length) return <None>No seat said yet how much of its limit is used.</None>
+  return (
+    <ul className="flex flex-col gap-3">
+      {list.map((q) => (
+        <li key={q.name} className="flex flex-col gap-1">
+          <AgentName name={q.name} className="truncate font-semibold" />
+          {q.week !== null && <Used label="Week" value={q.week} />}
+          {q.five !== null && <Used label="5 hours" value={q.five} />}
+          {q.context !== null && <Used label="Context" value={q.context} />}
+        </li>
+      ))}
+    </ul>
   )
 }
 
 export function TokensWidget() {
   const used = useHub((s) => s.tokens)
+  const context = useHub((s) => s.context)
+  const models = Object.entries(useHub((s) => s.models) ?? {}).sort((a, b) => b[1] - a[1])
   const list = Object.entries(used ?? {}).sort((a, b) => b[1] - a[1])
   const all = list.reduce((n, [, v]) => n + v, 0)
   return (
@@ -283,9 +316,20 @@ export function TokensWidget() {
                 <Face name={name} />
                 <span className="min-w-0 flex-1">
                   <AgentName name={name} className="block truncate font-semibold" />
-                  <span className="block text-sm text-muted-foreground">{short(n)}</span>
+                  <span className="block text-sm text-muted-foreground">
+                    {short(n)}
+                    {context?.[name] ? ` · context ${short(context[name])}` : ""}
+                  </span>
                 </span>
                 <b>{Math.round((n / all) * 100)}%</b>
+              </li>
+            ))}
+          </ul>
+          <ul aria-label="By model" className="flex flex-col gap-1 text-sm">
+            {models.map(([model, n]) => (
+              <li key={model} className="flex justify-between gap-3">
+                <span className="truncate">{model}</span>
+                <b>{short(n)}</b>
               </li>
             ))}
           </ul>

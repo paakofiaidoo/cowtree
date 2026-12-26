@@ -85,3 +85,24 @@ pub fn set_listen(db: &Connection, name: &str, what: &str) -> Res<String> {
     }
     Ok(if what == "all" { "Your wait ends on every message to all now." } else { "Your wait ends on messages to you, words of the person and new rules. Plain messages to all stay in your inbox." }.into())
 }
+
+/// What a seat read from its own tool: percent used of the week, of the 5 hours, and of its context.
+pub fn set_quota(db: &Connection, name: &str, week: Option<i64>, five: Option<i64>, context: Option<i64>) -> Res<String> {
+    let all = [week, five, context];
+    if all.iter().all(Option::is_none) || all.iter().flatten().any(|n| !(0..=100).contains(n)) {
+        return refused("give at least one percent from 0 to 100: --week, --five, --context");
+    }
+    set_option(db, &format!("quota:{name}"), &json!({"week": week, "five": five, "context": context, "at": now()}).to_string())?;
+    Ok("noted; it shows on the Home page".into())
+}
+
+/// Reports of the last 6 hours; an older one says nothing about now.
+pub fn quotas(db: &Connection) -> Res<Vec<Value>> {
+    let all = rows(db, "select substr(key,7), value from settings where key like 'quota:%' order by key", [], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+    Ok(all.into_iter().filter_map(|(name, v)| {
+        let mut v: Value = serde_json::from_str(&v).ok()?;
+        if now() - v["at"].as_f64()? > 21600.0 { return None }
+        v["name"] = name.into();
+        Some(v)
+    }).collect())
+}

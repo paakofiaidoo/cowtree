@@ -482,6 +482,7 @@ fn commands() -> Vec<Cmd> {
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
     c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
+    c("quota", quota, "say how much of your limits is used, in percent, as your tool shows it; the person sees it on Home", &[int("--week"), int("--five"), int("--context")]);
     c("listen", listen, "what ends your wait: less (the usual: messages to you, words of the person, new rules) or all (also plain messages to all)", &[arg("what").metavar("less|all")]);
     c("close", close, "close your own question", &[ID]);
     let wait = Arg { kind: Kind::Float, ..arg("--wait").metavar("SECONDS").help("wait for a message") };
@@ -1007,6 +1008,11 @@ const REPEAT: f64 = 120.0;
 fn limit(a: &Args) -> Res<()> {
     let db = connect(false)?;
     out(&write(&db, |db| crate::care::set_limit(db, &me(db, &[])?.name, &a.words("text")))?)
+}
+
+fn quota(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    out(&write(&db, |db| crate::care::set_quota(db, &me(db, &[])?.name, a.number("week"), a.number("five"), a.number("context")))?)
 }
 
 fn listen(a: &Args) -> Res<()> {
