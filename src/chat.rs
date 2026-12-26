@@ -506,6 +506,7 @@ fn commands() -> Vec<Cmd> {
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
+        int("--task"),
     ]);
     c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. read <link> \"verdict\"; drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
         Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
@@ -1383,7 +1384,7 @@ fn watch(a: &Args) -> Res<()> {
             let Ok(id) = id.parse() else { return refused("give the number of the watch: cowtree chat watch off 3") };
             out(&write(&db, |db| crate::runs::off(db, &who.name, leading(db, &who)?, id))?)
         }
-        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"))?),
+        _ => out(&crate::runs::add(&db, &who.name, what, a.text("then"), a.number("task").unwrap_or_default())?),
     }
 }
 

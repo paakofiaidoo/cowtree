@@ -110,6 +110,11 @@ export type MergedBy = { agent: string; deploy: string }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
 
 export type Watch = {
+  branch: string
+  flow: string
+  label: string
+  tally: string
+  task: number
   id: number
   agent: string
   repo: string
