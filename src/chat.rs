@@ -1019,6 +1019,8 @@ fn limit(a: &Args) -> Res<()> {
 fn quota(a: &Args) -> Res<()> {
     let db = connect(false)?;
     out(&write(&db, |db| crate::care::set_quota(db, &me(db, &[])?.name, a.number("week"), a.number("five"), a.number("context")))?)
+}
+
 fn backup(a: &Args) -> Res<()> {
     let (db, words) = (connect(false)?, a.list("words"));
     let by = if std::io::stdin().is_terminal() { "user".to_string() } else { me(&db, &[])?.name };

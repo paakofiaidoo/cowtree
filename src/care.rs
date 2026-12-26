@@ -105,6 +105,8 @@ pub fn quotas(db: &Connection) -> Res<Vec<Value>> {
         v["name"] = name.into();
         Some(v)
     }).collect())
+}
+
 /// The person's one switch. Waking goes off with it and comes back as it was.
 pub fn set_stop(db: &Connection, on: bool) -> Res<String> {
     if on == !option(db, "stopped_at")?.is_empty() {
