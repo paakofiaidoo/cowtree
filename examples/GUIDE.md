@@ -19,6 +19,14 @@ Opens every page and form.
 
 - Report: test-results
 
+## Lines
+
+Tests on one line wait for each other. Lines run side by side. A test with `Needs: android phone` is on the line Phone, a
+test with `Needs: iphone` on the line iPhone, and every other test on the line This computer. A test that keeps something
+else busy names its own line, for example a script that only starts a job in the cloud:
+
+    - Line: AWS
+
 ## A run that something else drives
 
 A phone script or a job on another machine shows on the Tests page too. It tells it:

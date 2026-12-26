@@ -1,4 +1,4 @@
-//! The Tests page: every project lists its test scripts in TEST.md; the page program runs them one at a time, without an agent.
+//! The Tests page: every project lists its test scripts in TEST.md; the page program runs them without an agent, one at a time on each line.
 use crate::hub::{self, Res, event, now, one, refused, rows, short};
 use regex::Regex;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -19,6 +19,8 @@ create table if not exists test_ok(digest text primary key, at real not null)";
 const SKIP: [&str; 8] = ["node_modules", "target", "vendor", "build", "dist", "Pods", "archive", "venv"];
 const DEPTH: usize = 3;
 const TAIL: u64 = 200_000;
+/// The line of a test that names none and needs no phone.
+const HERE: &str = "This computer";
 
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Test {
@@ -29,11 +31,20 @@ pub struct Test {
     /// The command for one part; {part} stands for its name.
     one: String,
     needs: String,
+    /// What the test keeps busy, as TEST.md names it. Tests on one line wait for each other.
+    line: String,
     report: String,
     /// The command that runs only the failed tests; {failed} stands for their places.
     failed: String,
     /// The command that runs only what the change on the branch touches.
     changed: String,
+}
+
+impl Test {
+    fn line(&self) -> String {
+        if !self.line.is_empty() { return self.line.clone() }
+        match kind(&self.needs) { "android" => "Phone", "iphone" => "iPhone", _ => HERE }.into()
+    }
 }
 
 /// Each `## title` with a command block under it is a test.
@@ -75,6 +86,7 @@ pub fn read(text: &str) -> Vec<Test> {
             "parts" => t.parts = value.split(',').map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).take(60).collect(),
             "one part" => t.one = value,
             "needs" => t.needs = value.to_lowercase(),
+            "line" => t.line = short(&hub::clean(&value), 30),
             "report" => t.report = value,
             "failed only" => t.failed = value,
             "changed only" => t.changed = value,
@@ -174,9 +186,14 @@ fn tool(names: &[&str]) -> Option<PathBuf> {
         .flat_map(|d| names.iter().map(move |n| Path::new(&d).join(n))).find(|p| p.is_file())
 }
 
+fn kind(needs: &str) -> &'static str {
+    if needs.contains("iphone") { "iphone" } else if needs.contains("android") || needs.contains("phone") { "android" } else { "" }
+}
+
 /// The phone that a test needs and that is not there: "" when nothing is missing.
 fn missing(needs: &str) -> &'static str {
-    let kind = if needs.contains("iphone") { "iphone" } else if needs.contains("android") || needs.contains("phone") { "android" } else { return "" };
+    let kind = kind(needs);
+    if kind.is_empty() { return "" }
     let mut all = PHONES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let old = all.get(kind).copied().filter(|p| now() - p.0 < 20.0);
     let there = old.map_or_else(|| phone(kind), |p| p.1);
@@ -210,18 +227,33 @@ struct Run {
     started: Option<f64>,
     ended: Option<f64>,
     result: Value,
+    line: String,
+}
+
+/// The tables, with the column that runs from before the lines do not have.
+fn tables(db: &Connection) -> Res<()> {
+    db.execute_batch(TABLES)?;
+    if !has_lines(db)? { db.execute("alter table test_runs add column line text not null default ''", [])?; }
+    Ok(())
+}
+
+fn has_lines(db: &Connection) -> Res<bool> {
+    Ok(db.query_row("select 1 from pragma_table_info('test_runs') where name='line'", [], |_| Ok(())).optional()?.is_some())
 }
 
 fn runs(db: &Connection, clause: &str) -> Res<Vec<Run>> {
     if !has_tables(db)? { return Ok(vec![]) }
     let list = |s: String| serde_json::from_str::<Vec<String>>(&s).unwrap_or_default();
-    rows(db, &format!("select id, project, name, parts, dir, commands, report, token, who, state, pid, at, started, ended, result from test_runs {clause}"), [], |r| {
+    let line = if has_lines(db)? { "line" } else { "''" };
+    rows(db, &format!("select id, project, name, parts, dir, commands, report, token, who, state, pid, at, started, ended, result, {line} from test_runs {clause}"), [], |r| {
         Ok(Run { id: r.get(0)?, project: r.get(1)?, name: r.get(2)?, parts: list(r.get(3)?), dir: r.get(4)?, commands: list(r.get(5)?), report: r.get(6)?, token: r.get(7)?, who: r.get(8)?,
-            state: r.get(9)?, pid: r.get(10)?, at: r.get(11)?, started: r.get(12)?, ended: r.get(13)?, result: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or(Value::Null) })
+            state: r.get(9)?, pid: r.get(10)?, at: r.get(11)?, started: r.get(12)?, ended: r.get(13)?, result: serde_json::from_str(&r.get::<_, String>(14)?).unwrap_or(Value::Null),
+            line: Some(r.get::<_, String>(15)?).filter(|l| !l.is_empty()).unwrap_or_else(|| HERE.into()) })
     })
 }
 
 impl Run {
+    fn same_line(&self, line: &str) -> bool { self.line.to_lowercase() == line.to_lowercase() }
     fn folder(&self) -> PathBuf { hub::hub_dir().join("tests").join(self.id.to_string()) }
     fn code(&self, i: usize) -> Option<i32> { fs::read_to_string(self.folder().join(format!("{i}.rc"))).ok()?.trim().parse().ok() }
     fn json(&self) -> Value {
@@ -231,7 +263,7 @@ impl Run {
             json!({"name": p, "state": state})
         }).collect();
         let result = if self.state == "runs" && !self.commands.is_empty() { counts(&self.logs()) } else { self.result.clone() };
-        json!({"id": self.id, "project": self.project, "name": self.name, "parts": steps, "who": self.who, "state": self.state, "at": self.at, "started": self.started, "ended": self.ended, "result": result})
+        json!({"id": self.id, "project": self.project, "name": self.name, "parts": steps, "who": self.who, "state": self.state, "at": self.at, "started": self.started, "ended": self.ended, "result": result, "line": self.line})
     }
     fn logs(&self) -> Vec<String> {
         // A run from outside has no command, only the log that came with its end.
@@ -352,20 +384,21 @@ fn queue(db: &Connection, who: &str, p: &Project, t: &Test, parts: &[String], co
     let key = digest(&p.dir, t);
     let (project, name) = (p.name.as_str(), t.name.as_str());
     let dir = p.dir.to_string_lossy().into_owned();
+    let line = t.line();
     hub::write(db, |db| {
-        db.execute_batch(TABLES)?;
+        tables(db)?;
         if !allowed(db, &key)? {
             if who != "user" { return refused("this command is new or changed. The person runs it once on the Tests page first") }
             if seen != key { return refused("The command is new or changed. Look at it first.") }
             db.execute("insert or ignore into test_ok values(?,?)", params![key, now()])?;
         }
         if one(db, "select 1 from test_runs where dir=? and name=? and state in ('waits','runs')", params![dir, name], |_| Ok(()))?.is_some() { return refused(format!("{name} runs or waits already")) }
-        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,at) values(?,?,?,?,?,?,?,?,?)",
-            params![project, name, json!(parts).to_string(), dir, json!(commands).to_string(), t.report, hub::token_urlsafe(24), who, now()])?;
+        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,at,line) values(?,?,?,?,?,?,?,?,?,?)",
+            params![project, name, json!(parts).to_string(), dir, json!(commands).to_string(), t.report, hub::token_urlsafe(24), who, now(), line])?;
         let id = db.last_insert_rowid();
         event(db, who, "test", &format!("run {id}: {project}, {name}"))?;
-        let first = one(db, "select 1 from test_runs where state in ('waits','runs') and id<?", [id], |_| Ok(()))?.is_none();
-        Ok(if first { format!("run {id} starts: {name}") } else { format!("run {id} waits for its turn: {name}") })
+        let first = !runs(db, &format!("where state in ('waits','runs') and id<{id}"))?.iter().any(|r| !r.commands.is_empty() && r.same_line(&line));
+        Ok(if first { format!("run {id} starts: {name}") } else { format!("run {id} waits for its turn on the line {line}: {name}") })
     })
 }
 
@@ -393,12 +426,14 @@ pub fn outside_start(db: &Connection, who: &str, project: &str, name: &str) -> R
     let Some(p) = found.projects.iter().find(|p| p.name == project) else { return refused(format!("no project {project} with a TEST.md")) };
     let name = short(&hub::clean(name.trim()), 60);
     if name.is_empty() { return refused("give the name of the run") }
-    let report = p.tests.iter().find(|t| t.name == name).map_or("", |t| t.report.as_str());
+    let test = p.tests.iter().find(|t| t.name == name);
+    let report = test.map_or("", |t| t.report.as_str());
+    let line = test.map_or("Elsewhere".into(), Test::line);
     let dir = p.dir.to_string_lossy().into_owned();
     hub::write(db, |db| {
-        db.execute_batch(TABLES)?;
-        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,state,at,started) values(?1,?2,'[]',?3,'[]',?4,?5,?6,'runs',?7,?7)",
-            params![project, name, dir, report, hub::token_urlsafe(24), who, now()])?;
+        tables(db)?;
+        db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,state,at,started,line) values(?1,?2,'[]',?3,'[]',?4,?5,?6,'runs',?7,?7,?8)",
+            params![project, name, dir, report, hub::token_urlsafe(24), who, now(), line])?;
         let id = db.last_insert_rowid();
         fs::DirBuilder::new().recursive(true).mode(0o700).create(hub::hub_dir().join("tests").join(id.to_string()))?;
         event(db, who, "test", &format!("run {id}: {project}, {name}"))?;
@@ -457,14 +492,19 @@ fn begin(r: &Run) -> Res<i64> {
     Ok(pid)
 }
 
-/// One look: ends what is over, then starts the next one. The files tell the result, so a restart of the page loses no run.
+/// One look: ends what is over, then starts the next one of each free line. The files tell the result, so a restart of the page loses no run.
 pub fn step(db: &Connection) -> Res<()> {
+    let mut busy: Vec<String> = vec![];
     for r in runs(db, "where state='runs'")? {
+        // A run from outside holds no line: nothing here knows when its script dies.
         if r.commands.is_empty() { continue }
         let codes: Vec<_> = (0..r.commands.len()).map(|i| r.code(i)).collect();
         let state = if codes.iter().all(Option::is_some) {
             if codes.iter().all(|c| *c == Some(0)) { "passed" } else { "failed" }
-        } else if alive(r.pid) { return Ok(()) } else { "lost" };
+        } else if alive(r.pid) {
+            busy.push(r.line);
+            continue
+        } else { "lost" };
         // The last file may have come between the two looks.
         if state == "lost" && (0..r.commands.len()).all(|i| r.code(i).is_some()) { return step(db) }
         let result = outcome(db, &r)?;
@@ -474,10 +514,15 @@ pub fn step(db: &Connection) -> Res<()> {
             Ok(())
         })?;
     }
-    let Some(r) = runs(db, "where state='waits' order by id limit 1")?.into_iter().next() else { return Ok(()) };
-    match begin(&r) {
-        Ok(pid) => { db.execute("update test_runs set state='runs', pid=?, started=? where id=? and state='waits'", params![pid, now(), r.id])?; }
-        Err(e) => { db.execute("update test_runs set state='lost', started=?1, ended=?1, result=?2 where id=?3", params![now(), json!({"why": short(&e.to_string(), 200)}).to_string(), r.id])?; }
+    for r in runs(db, "where state='waits' order by id")? {
+        if busy.iter().any(|l| r.same_line(l)) { continue }
+        match begin(&r) {
+            Ok(pid) => {
+                db.execute("update test_runs set state='runs', pid=?, started=? where id=? and state='waits'", params![pid, now(), r.id])?;
+                busy.push(r.line);
+            }
+            Err(e) => { db.execute("update test_runs set state='lost', started=?1, ended=?1, result=?2 where id=?3", params![now(), json!({"why": short(&e.to_string(), 200)}).to_string(), r.id])?; }
+        }
     }
     Ok(())
 }
@@ -716,6 +761,13 @@ mod tests {
         assert_eq!((t[0].run.as_str(), t[0].about.as_str(), t[0].parts.len(), t[0].one.as_str(), t[0].needs.as_str(), t[0].report.as_str()), ("./a.sh\n./b.sh", "On a phone.", 2, "./a.sh --only {part}", "android phone", "r"));
         assert_eq!((t[1].name.as_str(), t[1].run.as_str()), ("Web", "npx playwright test"));
         for e in &EXAMPLES { assert_eq!(read(e.entry).len(), 1, "{}", e.id) }
+        assert_eq!((t[0].line(), t[1].line()), ("Phone".into(), HERE.into()));
+    }
+
+    #[test]
+    fn a_test_names_its_line() {
+        let line = |s: &str| read(&format!("## A\n\n    ./a.sh\n\n{s}\n"))[0].line();
+        assert_eq!((line("- Line: AWS"), line("- Line: Bench\n- Needs: android phone"), line("- Needs: iPhone")), ("AWS".into(), "Bench".into(), "iPhone".into()));
     }
 
     #[test]

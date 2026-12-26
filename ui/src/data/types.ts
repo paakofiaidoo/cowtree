@@ -129,6 +129,8 @@ export type ScriptRun = {
   started: number | null
   ended: number | null
   result: { passed: number; failed: number; skipped: number ; of?: number } | null
+  /** What the run keeps busy: the runs of one line wait for each other. */
+  line: string
 }
 export type Script = {
   name: string

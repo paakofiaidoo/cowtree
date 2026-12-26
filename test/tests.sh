@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Tests page: TEST.md is read, scripts run one at a time without an agent, and each run leaves a report.
+# The Tests page: TEST.md is read, scripts run without an agent, one at a time on each line, and each run leaves a report.
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); T=$(cd "$T" && pwd -P); export COWTREE_HUB="$T/hub" COWTREE_TEST_PAUSE=1 COWTREE_WAKE=0
@@ -49,6 +49,18 @@ sleep 60 & echo $! >slow.pid; wait
     ./phone.sh
 
 - Needs: android phone
+
+## Cloud
+
+    ./hold.sh cloud
+
+- Line: AWS
+
+## Cloud two
+
+    ./hold.sh cloud2
+
+- Line: aws
 M
 printf '## Hidden\n\n    true\n' >"$P/shop/node_modules/x/TEST.md"
 printf '# Tests\n\n## Site\n\n    env > env.txt; echo 3 passed\n' | tee "$P/shop/apps/site/TEST.md" >"$P/other/one/site/TEST.md"
@@ -60,6 +72,10 @@ S
 cat >"$P/shop/part.sh" <<'S'
 #!/bin/sh
 echo "part $1"; [ "$1" != two ]
+S
+cat >"$P/shop/hold.sh" <<'S'
+#!/bin/sh
+until [ -f "go-$1" ]; do sleep .2; done; echo 1 passed
 S
 chmod +x "$P/shop"/*.sh
 
@@ -73,7 +89,7 @@ as M page --port "$PORT" --projects "$P" >/dev/null
 L=$(get /api/tests)
 [ "$(pick "[p['name'] for p in d['projects']]" <<<"$L")" = "['one/site', 'shop', 'apps/site']" ] || fail "projects: $L"
 [ "$(pick "d['without']" <<<"$L")" = "['bare']" ] || fail "without: $L"
-[ "$(pick "[(t['name'],len(t['parts'])) for t in d['projects'][1]['tests']]" <<<"$L")" = "[('Quick', 0), ('Parts', 3), ('Slow', 0), ('Phone', 0)]" ] || fail "tests: $L"
+[ "$(pick "[(t['name'],len(t['parts'])) for t in d['projects'][1]['tests']]" <<<"$L")" = "[('Quick', 0), ('Parts', 3), ('Slow', 0), ('Phone', 0), ('Cloud', 0), ('Cloud two', 0)]" ] || fail "tests: $L"
 has "$(as A test)" "Parts · never run · parts: one, two, it's three" "list for an agent"
 has "$(as A test guide)" "One part: ./scripts/phone-test.sh --only {part}" guide
 
@@ -142,6 +158,29 @@ has "$(as A test outside end "$O" failed "$T/o.log")" "7 passed, 1 failed" "outs
 has "$(as A test report "$O")" "sign in" "outside report"
 no "not an open run" as A test outside end "$O" passed
 
+# lines run side by side, and one line runs one at a time
+state() { get "/api/test?id=$1" | pick "d['state'],d['line']"; }
+until_state() { for _ in $(seq 1 40); do [ "$(state "$1")" = "$2" ] && return 0; sleep .3; done; fail "run $1 is $(state "$1"), not $2"; }
+new() { grep -oE 'run [0-9]+' <<<"$1" | head -1 | cut -d' ' -f2; }
+S1=$(run shop Slow '[]'); has "$S1" starts "first on this computer"; C1=$(run shop Cloud '[]'); has "$C1" starts "another line starts at once"
+C2=$(run shop "Cloud two" '[]'); has "$C2" "waits for its turn on the line aws" "the second on a line"
+until_state "$(new "$S1")" "('runs', 'This computer')"; until_state "$(new "$C1")" "('runs', 'AWS')"; sleep 3
+until_state "$(new "$C2")" "('waits', 'aws')"
+touch "$P/shop/go-cloud"; until_state "$(new "$C1")" "('passed', 'AWS')"; until_state "$(new "$C2")" "('runs', 'aws')"
+until_state "$(new "$S1")" "('runs', 'This computer')"
+touch "$P/shop/go-cloud2"; until_state "$(new "$C2")" "('passed', 'aws')"; post /api/test "{\"what\":\"stop\",\"id\":$(new "$S1")}" >/dev/null
+
+# a hub from before the lines gets the column, and its waiting run still runs
+as M page --stop >/dev/null
+python3 - "$T/hub/hub.db" "$P/shop" <<'Y'
+import sqlite3, sys, time
+db = sqlite3.connect(sys.argv[1]); db.execute("alter table test_runs drop column line")
+db.execute("insert into test_runs(project,name,parts,dir,commands,report,token,who,at) values('shop','Old','[]',?,'[\"echo 2 passed\"]','','t','user',?)", (sys.argv[2], time.time())); db.commit()
+Y
+as M page --port "$PORT" >/dev/null
+OLD=$(get /api/tests | pick "[r['id'] for r in d['runs'] if r['name']=='Old'][0]"); until_state "$OLD" "('passed', 'This computer')"
+has "$(run apps/site Site '[]')" starts "a run after the change"
+
 # examples
 has "$(post /api/test '{"what":"copy","example":"web","project":"bare"}')" "TEST.md lists it" copy
 [ -x "$P/bare/tests/cowtree/web/walk.mjs" ] || fail "the example is not there"
@@ -154,4 +193,4 @@ has "$(post /api/comment '{"id":1,"text":"Look at the menu first"}')" "saved on 
 has "$(get /api/state)" "Look at the menu first" "comment on the card"
 has "$(get /api/state)" '"version"' version
 post /api/out '{}' >/dev/null; [ "$(status -b "$J" "$U/api/state")" = 401 ] || fail "still in after log out"
-echo "PASS tests: TEST.md, first look, runs, parts, queue, stop, restart, reports, pictures, agents, examples, comments, log out"
+echo "PASS tests: TEST.md, first look, runs, parts, queue, lines, stop, restart, reports, pictures, agents, examples, comments, log out"
