@@ -13,15 +13,31 @@ import { useSend } from "@/state/forms"
 const STEP: Record<StepState, string> = { waits: "", runs: "is running", passed: "passed", failed: "failed", stopped: "stopped" }
 
 export function Running({ all }: { all: Tests }) {
-  const now = all.runs.find((r) => r.state === "runs")
-  const next = all.runs.filter((r) => r.state === "waits").toReversed()
-  if (!now && !next.length) return null
+  const open = all.runs.filter((r) => r.state === "runs" || r.state === "waits").toReversed()
+  const lines = [...new Set(open.map((r) => r.line.toLowerCase()))]
+  if (!lines.length) return null
   return (
-    <section aria-label="Running now" className="flex flex-col gap-4 rounded-xl border bg-card p-5">
-      {now && <Now r={now} usual={all.projects.find((p) => p.name === now.project)?.tests.find((t) => t.name === now.name)?.usual ?? 0} />}
+    <section aria-label="Running now" className={cn("grid items-start gap-4", lines.length > 1 && "lg:grid-cols-2")}>
+      {lines.map((key) => (
+        <Line key={key} runs={open.filter((r) => r.line.toLowerCase() === key)} all={all} />
+      ))}
+    </section>
+  )
+}
+
+function Line({ runs, all }: { runs: ScriptRun[]; all: Tests }) {
+  const name = runs[0].line
+  const now = runs.filter((r) => r.state === "runs")
+  const next = runs.filter((r) => r.state === "waits")
+  return (
+    <section aria-label={`Line ${name}`} className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
+      <p className="text-sm font-semibold text-muted-foreground">{name}</p>
+      {now.map((r) => (
+        <Now key={r.id} r={r} usual={all.projects.find((p) => p.name === r.project)?.tests.find((t) => t.name === r.name)?.usual ?? 0} />
+      ))}
       {next.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-sm text-muted-foreground">Next. One test runs at a time, so the computer stays fast.</p>
+          <p className="text-sm text-muted-foreground">Next. One test at a time on this line.</p>
           <ul>
             {next.map((r) => (
               <Waiting key={r.id} r={r} />
