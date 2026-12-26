@@ -126,6 +126,8 @@ cowtree chat test report 12 | stop 12       # what failed, with pictures; end a 
 cowtree chat test guide | example phone ~/shop   # how to write TEST.md; copy a working script (phone, two-apps, web, code)
 cowtree chat page --projects ~/dev          # the folder that holds your projects, for the Tests page
 cowtree chat watch                          # the watch list; end one with: cowtree chat watch off 3
+cowtree chat projects [name...]              # projects and their channels; master sets them
+cowtree chat send '#cowtree' "..."            # a project channel: no master passes it on
 cowtree chat backup set <checkout> <folder>...  # copy folders into a private repository every hour; secrets are left out
 cowtree chat backup [now|off]                   # the last run; run it now; switch it off
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end

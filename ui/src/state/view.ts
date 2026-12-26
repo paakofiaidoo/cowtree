@@ -36,6 +36,7 @@ type View = {
   adding: Stage | ""
   byAgent: string
   byProduct: string
+  project: string
   words: string
   orders: boolean
   pullTab: PullTab
@@ -67,6 +68,7 @@ export const view = createStore<View>({
   adding: "",
   byAgent: "",
   byProduct: "",
+  project: saved.get("project") || "",
   words: "",
   orders: false,
   pullTab: "open",
@@ -125,3 +127,9 @@ addEventListener("hashchange", () => {
   const page = pageOf(location.hash)
   if (page !== view.get().page) openPage(page)
 })
+
+/** One project for chat, work, pull requests and tests. */
+export function setProject(project: string) {
+  saved.set("project", project)
+  view.set({ project, byProduct: "", pullProject: "", ...(view.get().room.startsWith("#") ? { room: "all" } : {}) })
+}

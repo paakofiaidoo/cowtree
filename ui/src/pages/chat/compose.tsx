@@ -18,6 +18,7 @@ export const sendOnEnter = (go: () => void) => (e: KeyboardEvent) => {
 
 export function Compose({ room }: { room: string }) {
   const all = room === "all"
+  const channel = room.startsWith("#")
   const box = "say:" + room
   const name = useHub((s) => nameOf(s, room))
   const [text, setText] = useDraft(box, "")
@@ -39,7 +40,7 @@ export function Compose({ room }: { room: string }) {
       document.getElementById(box)?.focus()
       return
     }
-    if (order) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
+    if (order && !channel) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
     else void send(() => act("say", { text: t, to: room }), all ? "" : `Sent to ${name}.`, [box]).then((done) => all && done?.said && say({ ok: true, text: done.said }))
   }
 
@@ -60,10 +61,14 @@ export function Compose({ room }: { room: string }) {
           className="max-h-44 min-h-12 px-4 pt-3.5 pb-1 text-base md:text-base"
         />
         <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5 pl-4">
-          <Label className="flex items-center gap-2.5 font-normal text-foreground">
-            <Switch checked={order} onCheckedChange={setOrder} />
-            Keep as an order
-          </Label>
+          {channel ? (
+            <span />
+          ) : (
+            <Label className="flex items-center gap-2.5 font-normal text-foreground">
+              <Switch checked={order} onCheckedChange={setOrder} />
+              Keep as an order
+            </Label>
+          )}
           <InputGroupButton type="submit" variant="default" size="sm" className="h-9 px-4" disabled={sending}>
             {sending ? <Spinner data-icon="inline-start" /> : <SendHorizontalIcon data-icon="inline-start" />}
             Send

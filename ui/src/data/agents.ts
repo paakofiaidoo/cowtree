@@ -1,3 +1,4 @@
+import { projectOf } from "./pulls"
 import { ago, cut, hour, said, titleOf } from "@/lib/text"
 import type { Agent, HubState, Message, Mock, Task } from "./types"
 
@@ -8,6 +9,7 @@ export const agentOf = (s: HubState, name: string) => s.agents.find((a) => a.nam
 export function nameOf(s: HubState, name: string) {
   if (name === "user") return "You"
   if (name === "all") return "everyone"
+  if (name.startsWith("#")) return s.projects?.find((p) => "#" + p.key === name)?.name ?? name
   if (name === "system") return "The chat itself"
   if (!name) return "Nobody yet"
   return agentOf(s, name)?.alias || name
@@ -53,3 +55,8 @@ export const inRoom = (m: Message, room: string) =>
 
 export const holder = (s: HubState, t: Task) => (t.agent ? agentOf(s, t.agent) : undefined)
 export const firstLine = (s: HubState, m: Message, n: number) => cut(said(agentOf(s, m.sender), m.text), n)
+
+export const keyOf = (name: string) => projectOf(name.trim().split(" ")[0])
+/** An agent belongs to a project while it has work there, or after it wrote in the channel. */
+export const inProject = (s: HubState, name: string, project: string) =>
+  !project || s.work.some((t) => t.agent === name && keyOf(t.product) === project) || s.messages.some((m) => m.sender === name && m.recipient === "#" + project)

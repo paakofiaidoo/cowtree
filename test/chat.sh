@@ -38,6 +38,9 @@ has "$(as A inbox)" "to everyone" all-a; has "$(as B inbox)" "to everyone" all-b
 as A send all "any seat writes to everyone" >/dev/null; has "$(as B inbox)" "any seat writes to everyone" "all from a seat"; as M inbox >/dev/null
 no "no agent carol" as A send carol hi
 printf 'line one\nline two\n' | as A send bob - >/dev/null; has "$(as B inbox)" "  | line two" stdin
+has "$(as M projects cowtree "Lykafrica gateway")" "#lykafrica" projects; no "no channel" as A send "#nope" hi
+as A send "#cowtree" "build is green" >/dev/null; has "$(as M inbox)" "no new" "channel only for its people"
+as B send "#cowtree" "seen" >/dev/null; has "$(as A inbox)" "seen" "channel to who wrote there"; as B inbox >/dev/null
 as A request "drop the old test table" >/dev/null; has "$(as B request "Drop the old  test table")" "request 1 waits" "one yes"
 as A ask user "may we use the new blue?" >/dev/null; has "$(as B ask user "May we use the new blue?")" "asked the same" "one question"
 as A close "$(as A open | grep -oE "^#[0-9]+" | head -1 | tr -d "#")" >/dev/null; as A inbox >/dev/null; as B inbox >/dev/null
