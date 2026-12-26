@@ -203,6 +203,7 @@ The queue merges one pull request per repository at a time, waits (with `--site`
 - **What the page shows.** A dashboard with widgets the person chooses; a chat where each agent has its own colour; "For you"
   with every open question, request and mock; a work board; pull requests; progress; mocks; agents; rules. Light and dark.
 - **Seats keep work.** Every awake agent holds up to five open tasks: the hub gives free ones that fit (same product first) and the
+- **A tidy board.** `order` and `task` take `--title` (8 words). `rule <id>` takes a rule order off the board, `double <id> <into>` a second card. An order with no owner needs no claim before `done`. "Needs an owner" has a Wake button.
   master hears once when nothing fits (`cowtree chat keep <n|off>`, `cowtree chat next`). Orders of the person are not tasks: they
   stand in their own list; `task <agent> "..." --order <id>` links a task, and the order closes when its tasks are accepted. The
   Work page shows "Working 14 / 19 awake".

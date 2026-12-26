@@ -502,10 +502,12 @@ fn commands() -> Vec<Cmd> {
     c("memory", memory, "rules and decisions that count now; or one kind", &[kind.nargs('?'), arg("--topic"), flag("--all", "also replaced ones")]);
     c("search", search, "find words in memory, messages and imported history", &[arg("words").nargs('+'), LIMIT]);
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
-    c("task", task, "open a task for yourself, or (master, lead) give one; --order <id> links it to the order it comes from", &[arg("agent"), TEXT, int("--order")]);
+    c("task", task, "open a task for yourself, or (master, lead) give one; --order <id> links it to the order it comes from", &[arg("agent"), TEXT, int("--order"), arg("--title")]);
     c("next", cmd_next, "your next task now: your own, else a free one that fits", &[]);
     c("keep", cmd_keep, "open tasks that each awake agent holds; the hub gives free ones by itself. master: a number or off", &[arg("number").nargs('?')]);
-    c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
+    c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost; --title: the work in 8 words at most", &[TEXT, AGAIN, arg("--title")]);
+    c("rule", rule, "master, lead: an order that is a rule, with no work; it leaves the board", &[ID]);
+    c("double", double, "master, lead: <id> <into>, a card that says the same as another; it leaves the board", &[ID, arg("into")]);
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
         int("--task"),
@@ -1358,6 +1360,7 @@ fn task(a: &Args) -> Res<()> {
         }
         db.execute("insert into tasks(agent,giver,text,at,title) values(?,?,?,?,?)", params![to, who.name, text, now(), crate::hub::title_of(&text)])?;
         let id = db.last_insert_rowid();
+        retitle(db, id, a.text("title"))?;
         if let Some(order) = a.number("order") {
             let t = get_task(db, order)?;
             if t.giver != "user" { return refused(format!("task {order} is not an order of the person")) }
@@ -1404,8 +1407,38 @@ fn cmd_order(a: &Args) -> Res<()> {
     out(&write(&db, |db| {
         let who = me(db, &[])?;
         if who.own { return refused("you joined without a code and are not confirmed yet, so you cannot save an order of the person. Write it to the master: cowtree chat send master \"...\"") }
-        order(db, &who.name, &text, "", a.flag("again"))
+        let said = order(db, &who.name, &text, "", a.flag("again"))?;
+        retitle(db, one(db, "select max(id) from tasks", [], |r| r.get::<_, i64>(0))?.unwrap_or(0), a.text("title"))?;
+        Ok(said)
     })?)
+}
+
+fn retitle(db: &Connection, id: i64, title: &str) -> Res<()> {
+    if !title.is_empty() { db.execute("update tasks set title=? where id=?", params![crate::hub::title_of(title), id])?; }
+    Ok(())
+}
+
+fn rule(a: &Args) -> Res<()> {
+    out(&close_without_work(a.id(), "rule", "a rule, no work")?)
+}
+
+fn double(a: &Args) -> Res<()> {
+    let (id, into) = (a.id(), a.text("into").parse::<i64>().unwrap_or(0));
+    if id == into || get_task(&connect(false)?, into).is_err() {
+        return refused("give the card that stays: cowtree chat double <id> <into>");
+    }
+    out(&close_without_work(id, "joined", &format!("the same as task {into}"))?)
+}
+
+fn close_without_work(id: i64, stage: &str, why: &str) -> Res<String> {
+    let db = connect(false)?;
+    write(&db, |db| {
+        let (who, t) = (me(db, &["master", "lead"])?, get_task(db, id)?);
+        if t.status == "accepted" { return refused(format!("task {id} is closed already")) }
+        db.execute("update tasks set agent='', status='accepted', stage=? where id=?", params![stage, id])?;
+        log_task(db, id, &who.name, "closed", why)?;
+        Ok(format!("task {id} is off the board: {why}"))
+    })
 }
 
 fn watch(a: &Args) -> Res<()> {
@@ -1631,16 +1664,16 @@ fn done(a: &Args) -> Res<()> {
     let (db, id) = (connect(false)?, a.id());
     let checker = write(&db, |db| {
         let (who, t) = (worker(db)?, get_task(db, id)?);
-        if t.agent.is_empty() {
+        if t.agent.is_empty() && t.giver != "user" {
             return refused(format!("nobody has task {id}; take it first: cowtree chat claim {id}"));
         }
-        if who.name != t.agent {
+        if !t.agent.is_empty() && who.name != t.agent {
             return refused(format!("only {} says that task {id} is done", t.agent));
         }
         if t.status != "open" && t.status != "back" {
             return refused(format!("task {id} is {} already", t.status));
         }
-        db.execute("update tasks set status='done', stage='' where id=?", [id])?;
+        db.execute("update tasks set agent=?, status='done', stage='' where id=?", params![who.name, id])?;
         log_task(db, id, &who.name, "done, proof", &proof)?;
         let sql = "select name from agents where status='active' and role<>'agent' and name<>? order by name<>?, role<>'master'";
         let checker = one(db, sql, [&who.name, &t.giver], |r| r.get::<_, String>(0))?;
