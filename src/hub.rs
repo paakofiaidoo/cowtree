@@ -197,6 +197,7 @@ create table if not exists notes(id integer primary key autoincrement, kind text
 create table if not exists acks(agent text not null, ref text not null, primary key(agent, ref));
 create table if not exists locks(path text primary key, agent text not null, until real not null);
 create table if not exists approvals(id integer primary key autoincrement, agent text not null, what text not null, status text not null default 'open', at real not null);
+create table if not exists waiters(kind text not null, item integer not null, agent text not null, primary key(kind,item,agent));
 create table if not exists usage(agent text primary key, wrote integer not null default 0, read integer not null default 0);
 create table if not exists term_log(id integer primary key autoincrement, term text not null, agent text not null, command text not null, rc text not null default 'running', at real not null);
 create table if not exists history(id integer primary key autoincrement, source text not null, line integer not null, text text not null);
@@ -670,6 +671,23 @@ fn matching(a: &[char], b: &[char]) -> usize {
     total
 }
 
+/// The open item of another agent with the same words: (id, its agent).
+pub fn same_open(db: &Connection, sql: &str, me: &str, text: &str) -> Res<Option<(i64, String)>> {
+    let flat = |s: &str| s.to_lowercase().split_whitespace().collect::<Vec<_>>().join(" ");
+    let open = rows(db, sql, [me], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    Ok(open.into_iter().find(|o| flat(&o.2) == flat(text)).map(|o| (o.0, o.1)))
+}
+
+/// One answer of the person reaches everybody who waits for it.
+pub fn wait_for(db: &Connection, kind: &str, item: i64, agent: &str) -> Res<()> {
+    db.execute("insert or ignore into waiters(kind,item,agent) values(?,?,?)", params![kind, item, agent])?;
+    Ok(())
+}
+
+fn waiting(db: &Connection, kind: &str, item: i64) -> Res<Vec<String>> {
+    rows(db, "select w.agent from waiters w join agents a on a.name=w.agent where w.kind=? and w.item=? and a.status='active' order by w.agent", params![kind, item], |r| r.get(0))
+}
+
 /// Repeats cost every reader tokens. (id, text) rows; refuses a text that says the same as one of them.
 pub fn not_again(rows: &[(i64, String)], text: &str, again: bool) -> Res<()> {
     if again {
@@ -778,6 +796,9 @@ pub fn answer_question(db: &Connection, id: i64, text: &str) -> Res<String> {
     };
     db.execute("update messages set closed=1 where id=?", [id])?;
     event(db, "user", "answered", &format!("#{id}"))?;
+    for w in waiting(db, "question", id)? {
+        post(db, "user", &w, &format!("Answer to #{id}, which you asked too: {text}"), false, Some(id), &[])?;
+    }
     Ok(format!("sent #{} to {}", post(db, "user", &m.sender, text, false, Some(id), &[])?, m.sender))
 }
 pub fn decide(db: &Connection, id: i64, status: &str, note: &str) -> Res<String> {
@@ -787,7 +808,11 @@ pub fn decide(db: &Connection, id: i64, status: &str, note: &str) -> Res<String>
     db.execute("update approvals set status=? where id=?", params![status, id])?;
     event(db, "user", status, &format!("request {id}"))?;
     let note = if note.is_empty() { String::new() } else { format!("\nThe person adds: {note}") };
-    tell(db, "user", &agent, &format!("Request {id} is {status}: {what}{note}"))?;
+    let told = format!("Request {id} is {status}: {what}{note}");
+    tell(db, "user", &agent, &told)?;
+    for w in waiting(db, "request", id)? {
+        tell(db, "user", &w, &told)?;
+    }
     Ok(format!("request {id} is {status}"))
 }
 pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String> {

@@ -35,9 +35,12 @@ has "$(as B inbox)" "hello bob" inbox
 has "$(as B inbox)" "no new messages" "shown twice"
 as M send all "to everyone" >/dev/null
 has "$(as A inbox)" "to everyone" all-a; has "$(as B inbox)" "to everyone" all-b; has "$(as M inbox)" "no new" all-self
-no "only the master writes to all" as A send all hi
+as A send all "any seat writes to everyone" >/dev/null; has "$(as B inbox)" "any seat writes to everyone" "all from a seat"; as M inbox >/dev/null
 no "no agent carol" as A send carol hi
 printf 'line one\nline two\n' | as A send bob - >/dev/null; has "$(as B inbox)" "  | line two" stdin
+as A request "drop the old test table" >/dev/null; has "$(as B request "Drop the old  test table")" "request 1 waits" "one yes"
+as A ask user "may we use the new blue?" >/dev/null; has "$(as B ask user "May we use the new blue?")" "asked the same" "one question"
+as A close "$(as A open | grep -oE "^#[0-9]+" | head -1 | tr -d "#")" >/dev/null; as A inbox >/dev/null; as B inbox >/dev/null
 
 # questions
 Q=$(as A ask bob "which port?" | grep -oE '#[0-9]+' | tr -d '#')
