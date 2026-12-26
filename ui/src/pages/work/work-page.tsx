@@ -16,11 +16,14 @@ import type { HubState } from "@/data/types"
 import { allWork } from "@/lib/text"
 import { useSend } from "@/state/forms"
 import { view } from "@/state/view"
+import { ActiveCount } from "@/components/active-count"
 import { Board } from "./board"
+import { Orders } from "./orders"
 import { NeedsOwner } from "./needs-owner"
 
 export function WorkPage() {
   const { note } = useSend("move")
+  const orders = view.use((v) => v.orders)
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-col gap-3 px-4 pt-5 pb-4 md:px-8 md:pt-7">
@@ -29,12 +32,15 @@ export function WorkPage() {
             <h1 className="text-2xl font-bold tracking-tight">Work</h1>
             <p className="pt-0.5 text-sm text-muted-foreground">Drag a card, or click it to see more. In Done means: you accept the work.</p>
           </div>
-          <Filters />
+          <div className="flex w-full min-w-0 flex-col gap-3 md:w-auto md:items-end">
+            <ActiveCount />
+            <Filters />
+          </div>
         </div>
         <SendNote note={note} />
       </header>
       <NeedsOwner />
-      <Board />
+      {orders ? <Orders /> : <Board />}
     </div>
   )
 }
@@ -122,7 +128,7 @@ function Filters() {
         </Select>
       )}
       <Toggle variant="outline" className="bg-card" pressed={orders} onPressedChange={(on) => view.set({ orders: on })}>
-        Your orders
+        Orders
       </Toggle>
       {some && (
         <Button variant="ghost" onClick={() => view.set({ byAgent: "", byProduct: "", words: "", orders: false })}>

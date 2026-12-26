@@ -3,6 +3,9 @@ import { needs, type Need } from "./agents"
 import { act, live, load } from "./hub"
 import type { HubState, Stage, Task } from "./types"
 
+/** An order of the person that no seat holds. It is not a task and stands in its own list. */
+export const isOrder = (t: Task) => t.giver === "user" && !t.agent && t.stage === "todo"
+
 export type Filter = { agent?: string; product?: string; words?: string; orders?: boolean }
 export type Column = { id: Stage; name: string; waits: Need[]; tasks: Task[] }
 
@@ -12,7 +15,7 @@ export const canAdd = (stage: Stage) => !["approval", "questions", "check", "don
 export function columns(s: HubState, { agent = "", product = "", words = "", orders = false }: Filter = {}): Column[] {
   const find = words.toLowerCase().split(/\s+/).filter(Boolean)
   const has = (text: string) => find.every((w) => text.toLowerCase().includes(w))
-  const tasks = allWork(s).filter((t) => (!agent || t.agent === agent) && (!product || t.product === product) && (!orders || t.giver === "user") && has(`${t.title} ${t.text} ${t.product} task ${t.id}`))
+  const tasks = allWork(s).filter((t) => !isOrder(t) && (!agent || t.agent === agent) && (!product || t.product === product) && (!orders || t.giver === "user") && has(`${t.title} ${t.text} ${t.product} task ${t.id}`))
   const waits = product || orders ? [] : needs(s, agent || undefined).filter((n) => has(n.text))
   return s.stages.map(([id, name]) => ({
     id,

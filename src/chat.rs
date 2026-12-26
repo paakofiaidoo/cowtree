@@ -502,7 +502,9 @@ fn commands() -> Vec<Cmd> {
     c("memory", memory, "rules and decisions that count now; or one kind", &[kind.nargs('?'), arg("--topic"), flag("--all", "also replaced ones")]);
     c("search", search, "find words in memory, messages and imported history", &[arg("words").nargs('+'), LIMIT]);
     c("import", import, "master: make an old notes file searchable", &[arg("file")]);
-    c("task", task, "open a task for yourself, or (master, lead) give one", &[arg("agent"), TEXT]);
+    c("task", task, "open a task for yourself, or (master, lead) give one; --order <id> links it to the order it comes from", &[arg("agent"), TEXT, int("--order")]);
+    c("next", cmd_next, "your next task now: your own, else a free one that fits", &[]);
+    c("keep", cmd_keep, "open tasks that each awake agent holds; the hub gives free ones by itself. master: a number or off", &[arg("number").nargs('?')]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost", &[TEXT, AGAIN]);
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
@@ -1356,12 +1358,44 @@ fn task(a: &Args) -> Res<()> {
         }
         db.execute("insert into tasks(agent,giver,text,at,title) values(?,?,?,?,?)", params![to, who.name, text, now(), crate::hub::title_of(&text)])?;
         let id = db.last_insert_rowid();
+        if let Some(order) = a.number("order") {
+            let t = get_task(db, order)?;
+            if t.giver != "user" { return refused(format!("task {order} is not an order of the person")) }
+            db.execute("update tasks set source=? where id=?", params![order.to_string(), id])?;
+            log_task(db, order, &who.name, "comment", &format!("task {id} was made from this order"))?;
+        }
         if to != who.name {
             tell(db, &who.name, &to, &format!("Task {id} for you: {text}"))?;
         }
         Ok((id, to))
     })?;
     out(&format!("task {id} is open for {to}"))
+}
+
+fn cmd_next(_: &Args) -> Res<()> {
+    let db = connect(false)?;
+    let found = write(&db, |db| {
+        let who = worker(db)?;
+        match crate::keep::next(db, &who)? {
+            Some(id) => Ok(Some((id, get_task(db, id)?.text))),
+            None => Ok(None),
+        }
+    })?;
+    out(&found.map_or_else(|| "no task for you, and no free one fits".to_string(), |(id, text)| format!("task {id}: {}\nMove the card when you start: cowtree chat card {id} --stage progress", show(&text))))
+}
+
+fn cmd_keep(a: &Args) -> Res<()> {
+    let db = connect(false)?;
+    let n = a.text("number");
+    if !n.is_empty() {
+        if n != "off" && !n.parse::<u8>().is_ok_and(|v| v <= 20) { return refused("give a number up to 20, or off") }
+        write(&db, |db| {
+            if !leading(db, &me(db, &[])?)? { return refused("only the master or the stand-in") }
+            crate::hub::set_option(db, "keep_tasks", n)
+        })?;
+    }
+    let v = crate::keep::keep(&db)?;
+    out(&if v == 0 { "the hub gives no work by itself".to_string() } else { format!("each awake agent holds up to {v} open tasks") })
 }
 
 fn cmd_order(a: &Args) -> Res<()> {

@@ -202,6 +202,10 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   the next `cowtree chat` command after a restart of the machine or an update of cowtree. No command deletes a message.
 - **What the page shows.** A dashboard with widgets the person chooses; a chat where each agent has its own colour; "For you"
   with every open question, request and mock; a work board; pull requests; progress; mocks; agents; rules. Light and dark.
+- **Seats keep work.** Every awake agent holds up to five open tasks: the hub gives free ones that fit (same product first) and the
+  master hears once when nothing fits (`cowtree chat keep <n|off>`, `cowtree chat next`). Orders of the person are not tasks: they
+  stand in their own list; `task <agent> "..." --order <id>` links a task, and the order closes when its tasks are accepted. The
+  Work page shows "Working 14 / 19 awake".
 - **The work board.** Backlog, To do, Mocking, Needs approval, Questions, In progress, Waiting for a check, Needs testing, Testing, Blocked, Done. An agent
   sets how its task looks with `card <id> --stage mocking --title "…" --product … --link https://… --percent 40`. `progress`
   and `claim` move new work to In progress, `done` to Waiting for a check (who tests it: `card <id> --stage testing`), `accept` to Done. The person drags a card (or uses "Move

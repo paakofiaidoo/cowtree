@@ -221,6 +221,7 @@ fn serving() -> Res<()> {
         let now = hub::now();
         let limited: HashSet<String> = held(&LIVE.seen).iter().filter(|(_, (_, end))| end.is_some_and(|e| e > now)).map(|(k, _)| k.clone()).collect();
         if let Err(e) = hub::connect(false).and_then(|db| wake::step(&db, &limited)) { println!("wake: {e}") }
+        if let Err(e) = hub::connect(false).and_then(|db| crate::keep::step(&db, &limited)) { println!("keep: {e}") }
     });
     // The watch runs here, so the program ends with it, also when it fails.
     if let Err(e) = watch(&db, &port, &exe, built) { println!("watch: {e}") }

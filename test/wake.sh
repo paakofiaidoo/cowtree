@@ -34,6 +34,7 @@ claude_agent() { # name session
   CLAUDE_CODE_SESSION_ID=$2 "$CT" chat start >/dev/null; log_for "$2"; }
 
 as M init boss >/dev/null
+sqlite3 "$COWTREE_HUB/hub.db" "insert or replace into settings values('keep_tasks','off')"
 as A join "$(as M invite alice --tool kiro | grep -oE 'cti_[0-9a-f]+')" >/dev/null
 has "$(as A start | tail -1)" "cowtree_chat" "the loop in the words of an MCP tool"
 claude_agent bob $S
