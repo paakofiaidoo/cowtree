@@ -483,6 +483,7 @@ fn commands() -> Vec<Cmd> {
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
     c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
     c("quota", quota, "say how much of your limits is used, in percent, as your tool shows it; the person sees it on Home", &[int("--week"), int("--five"), int("--context")]);
+    c("backup", backup, "papers backup to a private repository: without words the last run; set <checkout> <folder>...; now; off. set and off: master or the person", &[arg("words").nargs('*')]);
     c("listen", listen, "what ends your wait: less (the usual: messages to you, words of the person, new rules) or all (also plain messages to all)", &[arg("what").metavar("less|all")]);
     c("close", close, "close your own question", &[ID]);
     let wait = Arg { kind: Kind::Float, ..arg("--wait").metavar("SECONDS").help("wait for a message") };
@@ -1018,6 +1019,20 @@ fn limit(a: &Args) -> Res<()> {
 fn quota(a: &Args) -> Res<()> {
     let db = connect(false)?;
     out(&write(&db, |db| crate::care::set_quota(db, &me(db, &[])?.name, a.number("week"), a.number("five"), a.number("context")))?)
+fn backup(a: &Args) -> Res<()> {
+    let (db, words) = (connect(false)?, a.list("words"));
+    let by = if std::io::stdin().is_terminal() { "user".to_string() } else { me(&db, &[])?.name };
+    let what = words.first().map(String::as_str);
+    if matches!(what, Some("set" | "off")) && by != "user" {
+        me(&db, &["master"])?;
+    }
+    out(&match (what, words.get(1)) {
+        (Some("set"), Some(repo)) => crate::backup::set(&db, &by, repo, words.get(2..).unwrap_or_default())?,
+        (Some("off"), _) => crate::backup::off(&db, &by)?,
+        (Some("now"), _) => crate::backup::run(&db)?,
+        (None, _) => crate::backup::last(&db)?.map_or("the papers backup is not set".into(), |v| v.to_string()),
+        _ => return refused("backup [set <checkout> <folder>... | now | off]"),
+    })
 }
 
 fn listen(a: &Args) -> Res<()> {

@@ -74,6 +74,7 @@ export type HubState = {
   wake_stopped?: boolean
   stopped?: number
   standin?: string
+  backup?: { at?: number; files?: number; left?: string[]; error?: string | null }
   self_join_off?: boolean
   ownerless?: Ownerless[]
   now: number

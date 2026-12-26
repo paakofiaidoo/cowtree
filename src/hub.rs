@@ -239,6 +239,11 @@ static FOREIGN: LazyLock<Regex> = LazyLock::new(|| {
     )
 });
 
+/// A key or token of a known service is in the text.
+pub fn looks_secret(text: &str) -> bool {
+    SECRET.is_match(text) || FOREIGN.is_match(text)
+}
+
 // --- the machine: time, folders, random, output ---
 
 pub fn now() -> f64 {
