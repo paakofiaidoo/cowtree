@@ -51,7 +51,8 @@ export function PullsPage() {
   const pulls = live.use((l) => l.pulls)
   const tab = view.use((v) => v.pullTab)
   const projects = useMemo(() => projectsOf(pulls), [pulls])
-  const wanted = view.use((v) => v.pullProject)
+  const one = view.use((v) => v.project)
+  const wanted = view.use((v) => v.pullProject) || one
   const project = projects.some(([name]) => name === wanted) ? wanted : ""
   const columns = useMemo(() => columnsOf(s, tab), [s, tab])
   const rows = useMemo(() => pullsIn(s, pulls, tab, project), [s, pulls, tab, project])

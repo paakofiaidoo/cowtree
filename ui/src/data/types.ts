@@ -72,6 +72,7 @@ export type HubState = {
   quota?: { name: string; week: number | null; five: number | null; context: number | null; at: number }[]
   wakes?: Wake[]
   wake_stopped?: boolean
+  projects?: { key: string; name: string }[]
   stopped?: number
   standin?: string
   backup?: { at?: number; files?: number; left?: string[]; error?: string | null }

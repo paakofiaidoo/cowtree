@@ -740,7 +740,7 @@ pub fn message(db: &Connection, id: i64) -> Res<Option<Msg>> {
 }
 pub fn visible(db: &Connection, who: &Agent, id: i64) -> Res<Msg> {
     match message(db, id)? {
-        Some(m) if who.role == "master" || who.name == m.sender || who.name == m.recipient || m.recipient == "all" || m.recipient == "user" => Ok(m),
+        Some(m) if who.role == "master" && m.recipient != "user" && m.sender != "user" || who.name == m.sender || who.name == m.recipient || m.recipient == "all" || m.recipient.starts_with('#') => Ok(m),
         _ => refused(format!("no message #{id} for you")),
     }
 }
@@ -792,7 +792,7 @@ pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
             n => format!("Sent to everyone. {n} agents are awake and may answer."),
         });
     }
-    let to = known(db, to)?.name;
+    let to = if to.starts_with('#') { crate::rooms::channel(db, to)? } else { known(db, to)?.name };
     Ok(format!("sent #{} to {to}", tell(db, "user", &to, text)?))
 }
 pub fn answer_question(db: &Connection, id: i64, text: &str) -> Res<String> {
@@ -1403,7 +1403,7 @@ pub fn tick(db: &Connection) -> Res<bool> {
 
 // --- agents that can only read and write files ---
 
-pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s)) and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
+pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s) or (recipient like '#%' and id>:s and recipient in (select '#'||lower(substr(product,1,instr(replace(replace(replace(product,'-',' '),'_',' '),'.',' ')||' ',' ')-1)) from tasks where agent=:n and product<>'' and status<>'accepted' union select recipient from messages where sender=:n and recipient like '#%'))) and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
 
 pub fn mark_read(db: &Connection, name: &str, msgs: &[Msg]) -> Res<()> {
     for m in msgs {

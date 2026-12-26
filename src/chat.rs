@@ -477,13 +477,14 @@ fn commands() -> Vec<Cmd> {
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
     c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again, and the state of every topic")]);
-    c("send", |a| send(a, false), "send a message to one agent, or to all", &[arg("to"), TEXT, AGAIN]);
+    c("send", |a| send(a, false), "send a message to one agent, to all, or to a project channel: '#name'", &[arg("to"), TEXT, AGAIN]);
     let answer = Arg { many: true, ..arg("--option").metavar("ANSWER").help("to the user only: a short answer to pick, up to 4") };
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
     c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
     c("quota", quota, "say how much of your limits is used, in percent, as your tool shows it; the person sees it on Home", &[int("--week"), int("--five"), int("--context")]);
     c("backup", backup, "papers backup to a private repository: without words the last run; set <checkout> <folder>...; now; off. set and off: master or the person", &[arg("words").nargs('*')]);
+    c("projects", projects, "the projects and their channels; with names (master): set them", &[arg("names").nargs('*')]);
     c("listen", listen, "what ends your wait: less (the usual: messages to you, words of the person, new rules) or all (also plain messages to all)", &[arg("what").metavar("less|all")]);
     c("close", close, "close your own question", &[ID]);
     let wait = Arg { kind: Kind::Float, ..arg("--wait").metavar("SECONDS").help("wait for a message") };
@@ -958,7 +959,9 @@ fn send(a: &Args, ask: bool) -> Res<()> {
     let (id, to, joined, away) = write(&db, |db| {
         let who = worker(db)?;
         let mut to = a.text("to").to_string();
-        if to != "all" && to != "user" {
+        if to.starts_with('#') {
+            to = crate::rooms::channel(db, &to)?;
+        } else if to != "all" && to != "user" {
             let sql = "select name from agents where role='master' and ?1='master' or alias<>'' and lower(alias)=lower(?1) order by not (role='master' and ?1='master')";
             to = one(db, sql, [&to], |r| r.get(0))?.unwrap_or(to);
         }
@@ -981,9 +984,9 @@ fn send(a: &Args, ask: bool) -> Res<()> {
                 return Ok((id, by, true, None));
             }
             not_again(&rows(db, "select id, text from messages where recipient='user' and ask=1 and closed=0", [], id_text)?, &text, a.flag("again"))?;
-        } else if to == "all" {
+        } else if to == "all" || to.starts_with('#') {
             if ask {
-                return refused("ask one agent, not all");
+                return refused("ask one agent, not a room");
             }
         } else {
             if agent(db, &to)?.is_none_or(|t| t.status == "removed") {
@@ -1037,6 +1040,18 @@ fn backup(a: &Args) -> Res<()> {
     })
 }
 
+fn projects(a: &Args) -> Res<()> {
+    let (db, names) = (connect(false)?, a.list("names"));
+    let all = write(&db, |db| {
+        me(db, if names.is_empty() { &[] } else { &["master"] })?;
+        if !names.is_empty() {
+            crate::rooms::set(db, names)?;
+        }
+        crate::rooms::projects(db)
+    })?;
+    out(or(&all.iter().map(|(k, n)| format!("#{k}  {n}")).collect::<Vec<_>>().join("\n"), "no projects yet"))
+}
+
 fn listen(a: &Args) -> Res<()> {
     let db = connect(false)?;
     out(&write(&db, |db| crate::care::set_listen(db, &me(db, &[])?.name, a.text("what")))?)
@@ -1048,11 +1063,13 @@ fn reply(a: &Args) -> Res<()> {
     let (sent, to, done) = write(&db, |db| {
         let who = worker(db)?;
         let m = visible(db, &who, id)?;
-        let to = if m.sender == who.name { m.recipient.clone() } else { m.sender.clone() };
+        let to = if m.recipient.starts_with('#') || m.sender == who.name { m.recipient.clone() } else { m.sender.clone() };
         if to == "all" {
             return refused("write to all with: cowtree chat send all");
         }
-        let sent = if to == "user" {
+        let sent = if to.starts_with('#') {
+            post(db, &who.name, &to, &text, false, Some(id), &[])?
+        } else if to == "user" {
             answer_person(db, &who, &m, &text)?
         } else {
             if agent(db, &to)?.is_none_or(|t| t.status == "removed") {
@@ -1101,7 +1118,7 @@ fn inbox(a: &Args) -> Res<()> {
         let unread = crate::hub::unread_rules(&db, &who.name)?.len();
         let more_rules = unread > *rules.get_or_insert(unread);
         let all = crate::care::listens_to_all(&db, &who.name)?;
-        if now() >= end || more_rules || msgs.iter().any(|m| all || m.recipient != "all" || m.sender == "user") {
+        if now() >= end || more_rules || msgs.iter().any(|m| all || !(m.recipient == "all" || m.recipient.starts_with('#')) || m.sender == "user") {
             if more_rules {
                 out("a rule or decision is new: cowtree chat start\n")?;
             }
@@ -1141,7 +1158,8 @@ fn open(_: &Args) -> Res<()> {
 }
 
 fn mine(who: &Agent) -> String {
-    format!("({} or sender=:n or recipient=:n or recipient in ('all','user'))", i32::from(who.role == "master"))
+    // What is between a seat and the person stays between the two, also for the master.
+    format!("(({} and recipient<>'user' and (sender<>'user' or recipient='all')) or sender=:n or recipient=:n or recipient='all' or recipient like '#%')", i32::from(who.role == "master"))
 }
 
 fn log(a: &Args) -> Res<()> {

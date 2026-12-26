@@ -45,6 +45,9 @@ export const MockPreview = memo(function MockPreview({ mock, className }: { mock
           />
         )
       )}
+      {!mock.gone && (
+        <a href={`${mockAddress(mock)}?v=${mock.version}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${mock.title} big`} className="absolute inset-0 cursor-zoom-in outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" />
+      )}
     </div>
   )
 })

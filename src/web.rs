@@ -419,6 +419,8 @@ fn state(db: &Connection) -> Res<Value> {
     let ownerless = crate::care::ownerless(db)?;
     if !ownerless.is_empty() { out["ownerless"] = ownerless.into() }
     out["merged_by"] = merged_by;
+    let projects = crate::rooms::list(db)?;
+    if !projects.is_empty() { out["projects"] = projects.into() }
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let today = usage::today(&sessions);

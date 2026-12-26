@@ -17,7 +17,7 @@ type Props = { name: string; size?: keyof typeof SIZE; dot?: boolean; className?
 
 /** The face of an agent: two letters on its own colour. The name always stands beside it as text. */
 export const Face = memo(function Face({ name, size = "md", dot = false, className }: Props) {
-  const label = useHub((s) => (name === "all" ? "All" : name ? nameOf(s, name).slice(0, 2) : "?"))
+  const label = useHub((s) => (name === "all" ? "All" : name.startsWith("#") ? "#" : name ? nameOf(s, name).slice(0, 2) : "?"))
   const state = useHub((s) => {
     const a = agentOf(s, name)
     return a ? presence(a) : undefined
