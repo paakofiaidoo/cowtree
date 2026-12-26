@@ -73,6 +73,12 @@ export function Compose({ room }: { room: string }) {
           value={text}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={sendOnEnter(go)}
+          onPaste={(e) => {
+            const pasted = [...e.clipboardData.files]
+            if (!pasted.length) return
+            e.preventDefault()
+            for (const f of pasted) void files.add(f, f.name || "Picture")
+          }}
           className="max-h-44 min-h-12 px-4 pt-3.5 pb-1 text-base md:text-base"
         />
         <InputGroupAddon align="block-end" className="flex-wrap justify-between gap-y-2 px-3 pb-2.5">
