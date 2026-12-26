@@ -7,7 +7,7 @@ export type Filter = { agent?: string; product?: string; words?: string; orders?
 export type Column = { id: Stage; name: string; waits: Need[]; tasks: Task[] }
 
 /** The person cannot start work in these: they fill by themselves. */
-export const canAdd = (stage: Stage) => !["approval", "questions", "done"].includes(stage)
+export const canAdd = (stage: Stage) => !["approval", "questions", "check", "done"].includes(stage)
 
 export function columns(s: HubState, { agent = "", product = "", words = "", orders = false }: Filter = {}): Column[] {
   const find = words.toLowerCase().split(/\s+/).filter(Boolean)

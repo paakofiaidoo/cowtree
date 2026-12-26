@@ -531,7 +531,7 @@ fn commands() -> Vec<Cmd> {
     c("tasks", tasks, "work that is not accepted yet, with its log", &[arg("--agent"), flag("--all", "also accepted work")]);
     c("progress", progress, "note what is done and what is next, so that another can go on", &[ID, TEXT]);
     c("done", done, "say your task is done, with proof", &[ID, TEXT]);
-    const STAGES: &[&str] = &["backlog", "todo", "mocking", "approval", "questions", "progress", "needtest", "testing", "blocked"];
+    const STAGES: &[&str] = &["backlog", "todo", "mocking", "approval", "questions", "progress", "check", "needtest", "testing", "blocked"];
     let link = arg("--link").help("a pull request or a ticket, https://...");
     c(
         "card",

@@ -11,9 +11,9 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const STAGES: [(&str, &str); 10] = [("backlog", "Backlog"), ("todo", "To do"), ("mocking", "Mocking"), ("approval", "Needs approval"), ("questions", "Questions"),
-    ("progress", "In progress"), ("needtest", "Needs testing"), ("testing", "Testing"), ("blocked", "Blocked"), ("done", "Done")];
-pub const TEST: [&str; 2] = ["needtest", "testing"];
+pub const STAGES: [(&str, &str); 11] = [("backlog", "Backlog"), ("todo", "To do"), ("mocking", "Mocking"), ("approval", "Needs approval"), ("questions", "Questions"),
+    ("progress", "In progress"), ("check", "Waiting for a check"), ("needtest", "Needs testing"), ("testing", "Testing"), ("blocked", "Blocked"), ("done", "Done")];
+pub const TEST: [&str; 3] = ["check", "needtest", "testing"];
 /// Where gh may be when it is not in PATH.
 pub const GH_FALLBACK: &str = "/opt/homebrew/bin:/usr/local/bin";
 const KEEP: usize = 60;
@@ -124,7 +124,7 @@ fn label(stage: &str) -> Option<&'static str> {
 fn stage_of(t: &Map<String, Value>, log: &[Value]) -> &'static str {
     let (status, stage) = (text(t, "status"), text(t, "stage"));
     if status == "accepted" { return "done" }
-    if status == "done" { return if stage == "testing" { "testing" } else { "needtest" } }
+    if status == "done" { return match stage { "testing" => "testing", "needtest" => "needtest", _ => "check" } }
     if status == "back" && (stage.is_empty() || TEST.contains(&stage)) { return "progress" }
     if let Some(s) = STAGES.iter().find(|s| s.0 == stage) { return s.0 }
     let started = log.iter().any(|l| matches!(l["what"].as_str(), Some("progress" | "claimed")));
@@ -215,7 +215,7 @@ pub fn give(db: &Connection, id: i64, to: &str) -> Res<String> {
 
 pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<String> {
     let to = match label(stage) {
-        Some(l) if !["done", "approval", "questions"].contains(&stage) => l,
+        Some(l) if !["done", "approval", "questions", "check"].contains(&stage) => l,
         _ => return refused("new work does not start there"),
     };
     let id = if stage == "backlog" {
