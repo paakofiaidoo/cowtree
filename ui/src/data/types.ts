@@ -171,7 +171,7 @@ export type Done = { ok: true; said?: string }
 export type Actions = {
   answer: { id: number; text: string }
   decide: { id: number; yes: boolean; text: string }
-  say: { text: string; to: string; everyone?: boolean }
+  say: { text: string; to: string; everyone?: boolean; files?: Upload[] }
   order: { text: string; to: string }
   invite: { name: string; tool: string; lead: boolean }
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove"; text: string }
@@ -197,3 +197,5 @@ export type Actions = {
   health: Record<string, never>
   wake: { name: string; what: "text" | "show" | "now" | "on" | "off" | "allow" | "set" | "reset" | "stop" | "go"; command?: string }
 }
+
+export type Upload = { file: string; name: string }

@@ -540,7 +540,12 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         }
         "say" => {
             let to = need("to")?;
-            let said = hub::say(db, &to, &body()?)?;
+            let mut lines = String::new();
+            for f in d.get("files").and_then(Value::as_array).into_iter().flatten().take(crate::files::MAX_FILES) {
+                lines += &crate::files::line(f["file"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""))?;
+            }
+            let text = if lines.is_empty() { body()? } else { format!("{}{lines}", note()?).trim_start().to_string() };
+            let said = hub::say(db, &to, &text)?;
             // Only the master wakes for this, unless the person ticked "everyone".
             if to == "all" && d.get("everyone") != Some(&Value::Bool(true)) {
                 db.execute("update messages set options=? where id=(select max(id) from messages)", [hub::QUIET])?;
@@ -695,7 +700,8 @@ impl Client<'_> {
         let size = r.header("Content-Length");
         if r.times("Transfer-Encoding") > 0 || r.times("Content-Length") > 1 || !size.bytes().all(|b| b.is_ascii_digit()) { return self.reject(400, "the request is not right") }
         let size = if size.is_empty() { 0 } else { size.parse().unwrap_or(usize::MAX) };
-        if size > MAX_BODY { return self.reject(413, "too long") }
+        let limit = if r.path.starts_with("/api/file?") { crate::files::MAX_FILE } else { MAX_BODY };
+        if size > limit { return self.reject(413, "too long") }
         if self.buf.len() < size && r.header("Expect").eq_ignore_ascii_case("100-continue") { self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")? }
         while self.buf.len() < size { self.fill(deadline)? }
         let body: Vec<u8> = self.buf.drain(..size).collect();
@@ -756,6 +762,7 @@ impl Client<'_> {
         let (path, query) = path.split_once('?').unwrap_or((path, ""));
         if path == "/api/agent/live" { return self.agent_live(db, r) }
         if let Some(rest) = path.strip_prefix("/mock/") { return self.mock(db, r, rest) }
+        if let Some(stored) = path.strip_prefix("/file/") { return self.chat_file(db, r, stored) }
         if let Some(f) = page(path) { return self.page_file(r, f) }
         if path == "/api/me" { return self.json(&json!({"known": known(db, self.token(r))?, "pin": !hub::option(db, "web_pin")?.is_empty()})) }
         if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
@@ -782,6 +789,14 @@ impl Client<'_> {
     fn post(&mut self, db: &Connection, r: &Request, body: &[u8]) -> Answer<()> {
         let read = || serde_json::from_slice::<Map<String, Value>>(body).map_err(|_| Fail::Bad);
         if r.path == "/api/agent" { return self.agent_run(db, r, &read()?) }
+        if let Some(query) = r.path.strip_prefix("/api/file?") {
+            if !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) || r.header("Content-Type") != "application/octet-stream" {
+                return self.fail(403, "wrong origin");
+            }
+            if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
+            let stored = crate::files::save(body, &unquote(query.strip_prefix("name=").unwrap_or("")))?;
+            return self.json(&json!({"ok": true, "file": stored}));
+        }
         if !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) || !r.header("Content-Type").starts_with("application/json") {
             return self.fail(403, "wrong origin");
         }
@@ -867,6 +882,16 @@ impl Client<'_> {
         Ok(self.send(200, &raw.1, kind(&raw.0), &headers)?)
     }
 
+    /// A file of a chat message, for the person only. Nothing but pictures and sound opens in the page.
+    fn chat_file(&mut self, db: &Connection, r: &Request, stored: &str) -> Answer<()> {
+        if !known(db, self.token(r))? { return self.fail(401, "sign in with your PIN") }
+        let Some(data) = crate::files::path(stored).and_then(|p| std::fs::read(p).ok()) else { return self.fail(404, "not found") };
+        let kind = crate::files::content_type(stored);
+        let shown = kind.starts_with("image/") || kind.starts_with("audio/");
+        let more = [("Content-Security-Policy", "sandbox; default-src 'none'"), ("Content-Disposition", if shown { "inline" } else { "attachment" })];
+        Ok(self.send(200, &data, kind, &more)?)
+    }
+
     /// An agent that sends its chat key, for example with curl: its name, since when it is here, and the key.
     fn agent(&mut self, db: &Connection, r: &Request) -> Answer<Option<(String, i64, String)>> {
         let key = r.header("Authorization").strip_prefix("Bearer ").unwrap_or("").trim();
@@ -885,7 +910,7 @@ impl Client<'_> {
         let mut cmd = Command::new(&self.site.exe);
         cmd.arg("chat").args(args);
         small_env(&mut cmd, &["PATH", "HOME", "LANG"])?;
-        cmd.env("COWTREE_CHAT_KEY", key);
+        cmd.env("COWTREE_CHAT_KEY", key).env("COWTREE_REMOTE", "1");
         let done = board::run(&mut cmd, Duration::from_secs(45)).map_err(|e| Fail::Hub(e.into()))?;
         let Some(ran) = done else { return Ok(refused("it took too long. Use a shorter --wait")?) };
         let out = [ran.out, ran.err].concat();
@@ -929,7 +954,7 @@ impl Client<'_> {
             }
             PageFile::Built(name, data) => {
                 let etag = format!("\"{:x}\"", Sha256::digest(data));
-                let headers = [("Content-Security-Policy", csp("'self'").replace("img-src", "font-src 'self' data:; img-src 'self'")), ("ETag", etag.clone()), ("Cache-Control", "no-cache".into())];
+                let headers = [("Content-Security-Policy", csp("'self'").replace("img-src", "media-src 'self' blob:; font-src 'self' data:; img-src 'self' blob:")), ("ETag", etag.clone()), ("Cache-Control", "no-cache".into())];
                 let headers = headers.each_ref().map(|h| (h.0, h.1.as_str()));
                 if r.header("If-None-Match").split(',').any(|t| t.trim().trim_start_matches("W/") == etag) { return Ok(self.send(304, b"", "", &headers)?) }
                 Ok(self.send(200, data, kind(Path::new(name)), &headers)?)

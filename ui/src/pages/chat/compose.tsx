@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
 import { SendHorizontalIcon } from "lucide-react"
+import { AttachButtons, Chosen, useFiles } from "@/components/attach"
 import { SendNote } from "@/components/send-note"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
@@ -26,6 +27,7 @@ export function Compose({ room }: { room: string }) {
   const { note, sending, say, send } = useSend("say")
   const show = view.use((v) => v.show)
   const [everyone, setEveryone] = useState(false)
+  const files = useFiles()
 
   // Not on a touch screen, where the keyboard would cover the messages, and never away from a field in use.
   useEffect(() => {
@@ -36,19 +38,31 @@ export function Compose({ room }: { room: string }) {
   function go(e?: FormEvent) {
     e?.preventDefault()
     const t = text.trim()
-    if (!t) {
+    if (!t && !files.files.length) {
       say({ ok: false, text: "Write your message first." })
       document.getElementById(box)?.focus()
       return
     }
-    if (order && !channel) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
-    else void send(() => act("say", { text: t, to: room, everyone }), all ? "" : `Sent to ${name}.`, [box]).then((done) => all && done?.said && say({ ok: true, text: done.said }))
+    if (files.busy) return
+    // A file goes with a plain message; an order is words only.
+    if (order && !channel && !files.files.length) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
+    else
+      void send(() => act("say", { text: t, to: room, everyone, files: files.files }), all ? "" : `Sent to ${name}.`, [box]).then((done) => {
+        if (!done) return
+        files.clear()
+        if (all && done.said) say({ ok: true, text: done.said })
+      })
   }
 
   return (
     <form noValidate onSubmit={go} className="shrink-0 px-3 pb-3 md:px-6 md:pb-5" data-form="say">
       <SendNote note={note} className="px-1 pb-2" />
       <InputGroup className="rounded-2xl bg-card dark:bg-card">
+        {(files.files.length > 0 || files.busy) && (
+          <InputGroupAddon align="block-start" className="px-3">
+            <Chosen files={files} />
+          </InputGroupAddon>
+        )}
         <InputGroupTextarea
           id={box}
           rows={1}
@@ -61,7 +75,8 @@ export function Compose({ room }: { room: string }) {
           onKeyDown={sendOnEnter(go)}
           className="max-h-44 min-h-12 px-4 pt-3.5 pb-1 text-base md:text-base"
         />
-        <InputGroupAddon align="block-end" className="justify-between px-3 pb-2.5 pl-4">
+        <InputGroupAddon align="block-end" className="flex-wrap justify-between gap-y-2 px-3 pb-2.5">
+          <AttachButtons files={files} />
           {all && (
             <Label className="flex items-center gap-2.5 font-normal text-foreground">
               <Switch checked={everyone} onCheckedChange={setEveryone} />
@@ -76,7 +91,7 @@ export function Compose({ room }: { room: string }) {
               Keep as an order
             </Label>
           )}
-          <InputGroupButton type="submit" variant="default" size="sm" className="h-9 px-4" disabled={sending}>
+          <InputGroupButton type="submit" variant="default" size="sm" className="ml-auto h-9 px-4" disabled={sending || files.busy}>
             {sending ? <Spinner data-icon="inline-start" /> : <SendHorizontalIcon data-icon="inline-start" />}
             Send
           </InputGroupButton>

@@ -477,7 +477,7 @@ fn commands() -> Vec<Cmd> {
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
     c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again, and the state of every topic")]);
-    c("send", |a| send(a, false), "send a message to one agent, to all, or to a project channel: '#name'", &[arg("to"), TEXT, AGAIN, int("--order")]);
+    c("send", |a| send(a, false), "send a message to one agent, to all, or to a project channel: '#name'", &[arg("to"), TEXT, AGAIN, int("--order"), arg("--file").help("send a picture or file of at most 5 MB with it")]);
     let answer = Arg { many: true, ..arg("--option").metavar("ANSWER").help("to the user only: a short answer to pick, up to 4") };
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
@@ -954,7 +954,10 @@ fn grant(a: &Args) -> Res<()> {
 // --- messages ---
 
 fn send(a: &Args, ask: bool) -> Res<()> {
-    let text = body(&a.words("text"))?;
+    let mut text = body(&a.words("text"))?;
+    if let Some(file) = a.maybe("file") {
+        text += &crate::files::attach(file)?;
+    }
     let db = connect(false)?;
     let (id, to, joined, away) = write(&db, |db| {
         let who = worker(db)?;
