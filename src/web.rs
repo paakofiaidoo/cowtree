@@ -538,7 +538,15 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
             let yes = d.get("yes").and_then(Value::as_bool).ok_or(Fail::Bad)?;
             hub::decide(db, num()?, if yes { "approved" } else { "denied" }, &note()?)?
         }
-        "say" => hub::say(db, &need("to")?, &body()?)?,
+        "say" => {
+            let to = need("to")?;
+            let said = hub::say(db, &to, &body()?)?;
+            // Only the master wakes for this, unless the person ticked "everyone".
+            if to == "all" && d.get("everyone") != Some(&Value::Bool(true)) {
+                db.execute("update messages set options=? where id=(select max(id) from messages)", [hub::QUIET])?;
+            }
+            said
+        }
         "order" => hub::order(db, "user", &body()?, &maybe("to"), false)?,
         "invite" => {
             let name = need("name")?.trim().to_lowercase();

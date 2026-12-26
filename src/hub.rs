@@ -90,6 +90,9 @@ pub struct Msg {
     pub at: f64,
 }
 
+/// The mark of a message to all that wakes only the master.
+pub const QUIET: &str = "[\"quiet\"]";
+
 #[derive(Debug, Clone, Default)]
 pub struct Note {
     pub id: i64,

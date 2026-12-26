@@ -108,6 +108,20 @@ pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Rea
     })
 }
 
+/// A seat that read a held pull request says what it found; the person sees it beside the button.
+pub fn read(db: &Connection, who: &str, full: &str, number: i64, verdict: &str) -> Res<String> {
+    let found = if has_table(db)? { hub::one(db, "select url, head from merge_queue where owner||'/'||repo=?1 and number=?2", params![full, number], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? } else { None };
+    let Some((url, head)) = found else { return refused("it is not in the queue") };
+    if verdict.trim().is_empty() { return refused("say what you found: queue read <link> \"...\"") }
+    hub::set_option(db, &read_key(&url, &head), &format!("{who}: {}", hub::short(&hub::clean(verdict), 200)))?;
+    Ok("noted; the person sees it beside the button".into())
+}
+
+/// New code was not read.
+fn read_key(url: &str, head: &str) -> String {
+    format!("read:{url}:{head}")
+}
+
 /// `queue on|off <owner/repo>` and `queue never <owner/repo> <branch>`: the master or a stand-in only.
 pub fn switch_repo(db: &Connection, full: &str, on: bool, site: &str) -> Res<String> {
     if !site.is_empty() && !(site.starts_with("https://") || site.starts_with("http://")) { return refused("the site is a link: https://...") }
@@ -235,6 +249,16 @@ fn has_table(db: &Connection) -> Res<bool> {
 
 /// The queue, first to last; empty while nothing was ever put into it.
 pub fn list(db: &Connection) -> Res<Vec<Value>> {
+    let mut all = entries(db)?;
+    for q in &mut all {
+        let key = read_key(q["url"].as_str().unwrap_or(""), q["head"].as_str().unwrap_or(""));
+        let said = hub::option(db, &key)?;
+        if !said.is_empty() { q["read"] = said.into() }
+    }
+    Ok(all)
+}
+
+pub fn entries(db: &Connection) -> Res<Vec<Value>> {
     if !has_table(db)? { return Ok(vec![]) }
     ensure(db)?;
     let mut q = db.prepare("select repo, number, title, url, state, why, at, agent, task, proof, hold, head, owner||'/'||repo from merge_queue order by id")?;

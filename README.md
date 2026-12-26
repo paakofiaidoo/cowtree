@@ -131,6 +131,8 @@ cowtree chat send '#cowtree' "..."            # a project channel: no master pas
 cowtree chat backup set <checkout> <folder>...  # copy folders into a private repository every hour; secrets are left out
 cowtree chat backup [now|off]                   # the last run; run it now; switch it off
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
+cowtree chat queue read <link> "verdict"    # what you found in a held one; shows beside the person's button
+cowtree chat send user "..." --order <id>  # master or lead: a note on the card of the person's order
 cowtree chat watch done                     # runs that ended; `watch` alone shows only those that run
 cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
 cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository

@@ -113,6 +113,7 @@ has "$(q x/y#14 --head 5555555 --proof p)" "never merges into live" never
 has "$(q x/y#10 --head 1111111 --task 7 --proof 'tests pass')" "has not turned the queue on" "off by default"
 has "$(q x/y#12 --head 3333333 --proof p)" "waits for the yes" guard
 has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
+has "$(as Sbob queue read x/y#13 looks safe)" "beside the button" read; has "$(get /api/state)" "bob: looks safe" "verdict on the page"
 sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
 as M queue on x/y >/dev/null
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done

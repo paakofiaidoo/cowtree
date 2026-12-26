@@ -105,7 +105,7 @@ export type HubState = {
 export type PullState = "ready" | "bad" | "conflict" | "runs" | "draft" | "open" | "merged"
 export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string; base?: string; deploy?: string }
 export type QueueState = "waits" | "updates" | "checks" | "merges" | "deploys" | "follows" | "hold" | "stopped"
-export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number; agent?: string; task?: number; proof?: string; hold?: string; head?: string }
+export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number; agent?: string; task?: number; proof?: string; hold?: string; head?: string; read?: string }
 export type MergedBy = { agent: string; deploy: string }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
 
@@ -171,7 +171,7 @@ export type Done = { ok: true; said?: string }
 export type Actions = {
   answer: { id: number; text: string }
   decide: { id: number; yes: boolean; text: string }
-  say: { text: string; to: string }
+  say: { text: string; to: string; everyone?: boolean }
   order: { text: string; to: string }
   invite: { name: string; tool: string; lead: boolean }
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove"; text: string }
