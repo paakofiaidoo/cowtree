@@ -25,6 +25,8 @@ cowtree $VERSION — copy-on-write git worktrees for parallel AI sessions and hu
   cowtree ls [<base>] | --all
   cowtree status [<worktree>]
   cowtree diff [<worktree>]
+  cowtree clash [<worktree>]                    # files that would clash with the newest main; changes nothing
+  cowtree merge-main [<worktree>]               # merge the newest main; joins files where both sides only added lines
   cowtree dedupe <worktree> | --all [--dry-run]
   cowtree clear <worktree> [--dry-run] [--untracked]   # reset ignored build files to clones of the base's (alias: reset)
   cowtree workspace <base> [--open]
@@ -199,7 +201,14 @@ cmd_add() {
     esac
   fi
   [ -n "$branch" ] || branch="$prefix$topic"
-  [ -n "$ref" ] || ref=$(git -C "$base" rev-parse --abbrev-ref HEAD)
+  if [ -z "$ref" ]; then
+    ref=$(git -C "$base" rev-parse --abbrev-ref HEAD)
+    if [ "$ref" = "$(main_branch "$base")" ] || [ "$ref" = develop ]; then
+      local new; new=$(newest "$base" "$ref")
+      # only forward: a base with commits of its own keeps them
+      [ "$new" = "$ref" ] || ! git -C "$base" merge-base --is-ancestor "$ref" "$new" || ref=$new
+    fi
+  fi
   [ ! -e "$dest" ] || die "$dest exists"
   mkdir -p "$(dirname "$dest")"
   [ "$layout" = inside ] && { grep -qx ".cowtree/" "$base/.git/info/exclude" 2>/dev/null || echo ".cowtree/" >> "$(git -C "$base" rev-parse --path-format=absolute --git-common-dir)/info/exclude"; excl+=(.cowtree); }
@@ -209,7 +218,7 @@ cmd_add() {
   if git -C "$base" show-ref --verify --quiet "refs/heads/$branch"; then
     git -C "$base" worktree add --no-checkout "$dest" "$branch"
   else
-    git -C "$base" worktree add --no-checkout -b "$branch" "$dest" "$ref"
+    git -C "$base" worktree add --no-checkout --no-track -b "$branch" "$dest" "$ref"
   fi
   if [ ${#only[@]} -gt 0 ]; then
     mode=light
@@ -576,7 +585,44 @@ cmd_agent_install() {
   if [ "$which" = cursor ] || [ "$which" = all ]; then echo "cursor: rules are per project; run: cowtree agent-install cursor --project <path>"; fi
 }
 
+newest() { # newest <dir> <branch> -> origin/<branch> just fetched, or <branch> when there is no remote or no network
+  git -C "$1" fetch -q origin "$2" 2>/dev/null && git -C "$1" show-ref --verify --quiet "refs/remotes/origin/$2" && { echo "origin/$2"; return; }
+  echo "$2"
+}
+here() { local wt; wt=$(git -C "${1:-.}" rev-parse --show-toplevel 2>/dev/null) || die "${1:-.} is not a git checkout"; echo "$wt"; }
+cmd_clash() { # which files of this branch would clash with the newest main; nothing is changed
+  local wt m ref out; wt=$(here "${1:-.}"); m=$(main_branch "$wt"); ref=$(newest "$wt" "$m")
+  if out=$(git -C "$wt" merge-tree --write-tree --name-only --no-messages HEAD "$ref" 2>/dev/null); then
+    echo "no clash with $ref"
+  else
+    [ -n "$out" ] || die "git 2.38 or newer is needed"
+    echo "clashes with $ref:"; tail -n +2 <<<"$out" | sed 's/^/  /'
+    return 1
+  fi
+}
+both_added() { # both_added <wt> <path>: join the file when both sides only added lines at the same place
+  local d; d=$(mktemp -d)
+  if git -C "$1" show ":1:$2" >"$d/base" 2>/dev/null && git -C "$1" show ":2:$2" >"$d/ours" 2>/dev/null && git -C "$1" show ":3:$2" >"$d/theirs" 2>/dev/null &&
+    { git merge-file -p --diff3 "$d/ours" "$d/base" "$d/theirs" || true; } | awk '/^\|\|\|\|\|\|\|/{b=1;next} /^=======$/{b=0} b{n=1} END{exit n}'; then
+    git merge-file -p --union "$d/ours" "$d/base" "$d/theirs" >"$1/$2" && git -C "$1" add -- "$2" && { rm -rf "$d"; return 0; }
+  fi
+  rm -rf "$d"; return 1
+}
+cmd_merge_main() { # bring the newest main in; files where both sides only added lines are joined
+  local wt m ref f left=0; wt=$(here "${1:-.}"); m=$(main_branch "$wt"); ref=$(newest "$wt" "$m")
+  [ -z "$(git -C "$wt" status --porcelain --untracked-files=no)" ] || die "commit your changes first"
+  if git -C "$wt" merge -q --no-edit "$ref" >/dev/null 2>&1; then echo "merged $ref"; return; fi
+  [ -n "$(git -C "$wt" diff --name-only --diff-filter=U)" ] || die "git could not merge $ref"
+  while IFS= read -r f; do
+    if both_added "$wt" "$f"; then echo "joined   $f (read it before you push)"; else echo "clash    $f"; left=1; fi
+  done < <(git -C "$wt" diff --name-only --diff-filter=U)
+  [ $left = 0 ] || die "solve the clashing files, then: git add <file>; git commit"
+  git -C "$wt" commit -q --no-edit && echo "merged $ref"
+}
+
 case ${1:-} in
+  clash) shift; cmd_clash "$@" ;;
+  merge-main) shift; cmd_merge_main "$@" ;;
   agent-install) shift; cmd_agent_install "$@" ;;
   chat|term|mcp) [ "${1:-} ${2:-}" != "chat start" ] || NEED_SAY=1; need_core; exec "$CORE" "$@" ;;
   add) shift; cmd_add "$@" ;;
