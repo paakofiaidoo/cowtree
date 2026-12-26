@@ -512,7 +512,7 @@ fn commands() -> Vec<Cmd> {
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
         int("--task"),
     ]);
-    c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. read <link> \"verdict\"; drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
+    c("queue", queue, "ready pull requests: <link> --head <sha> --task <id> --proof \"...\" [--hold] merges it for you and sends one message. Without words: the list. read <link> \"verdict\"; pass <link> \"verdict\" (a lead, money and sign-in rows); drop <link>; master: on <owner/repo> [--site <link>], off <owner/repo>, never <owner/repo> <branch>", &[
         Arg { nargs: '*', ..arg("what") }, arg("--head"), int("--task"), arg("--proof"), flag("--hold", "it waits for the yes of the person"), arg("--site"),
     ]);
     c("test", test, "test scripts of the projects, from their TEST.md: without words the list; run <project> <test> [--part <part>] [failed|changed]; stop <run>; report <run> [full]; guide; example <phone|two-apps|web|code> <folder>", &[
@@ -1469,6 +1469,11 @@ fn queue(a: &Args) -> Res<()> {
         ["read", l, ref verdict @ ..] => {
             let (full, number) = link(l)?;
             out(&write(&db, |db| crate::pulls::read(db, &who.name, &full, number, &verdict.join(" ")))?)
+        }
+        ["pass", l, ref verdict @ ..] => {
+            if who.role != "lead" { return refused("only a lead passes a check") }
+            let (full, number) = link(l)?;
+            out(&crate::pulls::pass(&db, &who.name, &full, number, &verdict.join(" "))?)
         }
         ["drop", l] => {
             let (full, number) = link(l)?;

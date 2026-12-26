@@ -111,8 +111,9 @@ has "$(as Sbob queue on x/y 2>&1 || true)" "only the master" "agent turns it on"
 as M queue never x/y live >/dev/null
 has "$(q x/y#14 --head 5555555 --proof p)" "never merges into live" never
 has "$(q x/y#10 --head 1111111 --task 7 --proof 'tests pass')" "has not turned the queue on" "off by default"
-has "$(q x/y#12 --head 3333333 --proof p)" "waits for the yes" guard
+has "$(q x/y#12 --head 3333333 --proof p)" "PASS of a lead: money" guard
 has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
+has "$(as Sbob queue pass x/y#13 checked 2>&1 || true)" "only" "pass of a hand hold"
 has "$(as Sbob queue read x/y#13 looks safe)" "beside the button" read; has "$(get /api/state)" "bob: looks safe" "verdict on the page"
 sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
 as M queue on x/y >/dev/null
@@ -142,6 +143,15 @@ as M queue on x/y >/dev/null; q x/y#15 --head 7777777 --proof p >/dev/null
 for _ in $(seq 30); do s=$(get /api/state | state); grep -q "(15," <<<"$s" || break; sleep 0.5; done; sleep 2
 has "$(as Sbob queue on x/y 2>&1; as M queue x/y#14 --head 5555555 --proof p 2>&1 || true)" "never merges" "still set"
 hasnt_off=$(as Sbob inbox); grep -q "is off now" <<<"$hasnt_off" && fail "a cancelled run turned the queue off: $hasnt_off"
+
+# a lead's PASS releases a money row, without the person
+as Scarol join "$(as M invite carol --role lead | grep -oE 'cti_[0-9a-f]+')" >/dev/null
+pr 16 8888888 SUCCESS 0; sed -i.b 's/}$/,"file":"app\/Wallet.php"}/' "$T/gh/16"
+has "$(q x/y#16 --head 8888888 --proof p)" "PASS of a lead" "money waits for a lead"
+has "$(as Sbob queue pass x/y#16 ok 2>&1 || true)" "only a lead" "an agent passes"
+has "$(as Scarol queue pass x/y#16 read the diff)" "passed" "lead pass"
+for _ in $(seq 30); do grep -q "pr merge 16" "$T/calls" && break; sleep 0.5; done
+grep -q "pr merge 16" "$T/calls" || fail "a passed row did not merge"
 
 # the list stays when GitHub is away, also after a restart of the page
 get /api/pulls >/dev/null; as M page --stop >/dev/null; mv "$T/bin/gh" "$T/bin/gh.away"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"

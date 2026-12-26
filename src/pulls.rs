@@ -34,12 +34,12 @@ fn ensure(db: &Connection) -> Res<()> {
 
 /// Why a pull request needs the yes of the person; None when it does not.
 pub fn guard(title: &str, files: &[String], diff: &str) -> Option<&'static str> {
+    static LIVE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(sk|rk|pk)_live_|(^|/)\.env\.prod").expect("regex"));
+    static STORE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)testflight|play.?store|fastlane|store.?release|release[^/]*\.ya?ml$").expect("regex"));
     static RISK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)pay($|[^l])|momo|money|wallet|billing|invoice|refund|price|checkout").expect("regex"));
     static SIGN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)auth($|[^o]|oris|oriz)|log.?in|sign.?(in|up)|password|passkey|\botp\b|token|oauth|keycloak|secur|permission|secret|crypt").expect("regex"));
     static DROP: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)dropColumn|renameColumn|Schema::drop\(|->change\(\)|\bdrop\s+(table|column|database)\b|\btruncate\b|\bdelete\s+from\b|->delete\(\)|\bupdate\s+\w+\s+set\b|->update\(").expect("regex"));
     let any = |r: &Regex| r.is_match(title) || files.iter().any(|f| r.is_match(f));
-    if any(&RISK) { return Some("money") }
-    if any(&SIGN) { return Some("sign-in or security") }
     let mut data = false;
     for line in diff.lines() {
         if let Some(file) = line.strip_prefix("+++ ") {
@@ -48,7 +48,16 @@ pub fn guard(title: &str, files: &[String], diff: &str) -> Option<&'static str> 
             return Some("it deletes or rewrites data");
         }
     }
+    if any(&LIVE) || diff.lines().any(|l| l.starts_with('+') && LIVE.is_match(l)) { return Some("live payment keys") }
+    if any(&STORE) { return Some("store release") }
+    if any(&RISK) { return Some("money") }
+    if any(&SIGN) { return Some("sign-in or security") }
     None
+}
+
+/// Holds that a lead may release after a check; every other one waits for the person.
+pub fn for_a_lead(hold: &str) -> bool {
+    matches!(hold, "money" | "sign-in or security")
 }
 
 fn guard_of(full: &str, number: i64) -> Res<(Option<&'static str>, String, String, String)> {
@@ -101,7 +110,8 @@ pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Rea
             db.execute("update merge_queue set head=?, state=?, why='', at=?, task=?, proof=?, hold=?, ok_at=0, rerun=0 where id=?", params![seen.head, if held.is_empty() { "waits" } else { "hold" }, hub::now(), task, proof, held, id])?;
         }
         hub::event(db, agent, "pull queue", &format!("{full}#{number}"))?;
-        let next = if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
+        let next = if for_a_lead(held) { format!("It waits for the PASS of a lead: {held}. A lead runs: cowtree chat queue pass <link> \"what was checked\".") }
+            else if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
             else if hub::option(db, &on_key(full))?.is_empty() { "The master has not turned the queue on for this repository yet: cowtree chat queue on <owner/repo>.".into() }
             else { "It merges by itself.".into() };
         Ok(format!("{full}#{number} is in the queue. {next}\nOne message comes to you at the end. Do not ask GitHub yourself."))
@@ -115,6 +125,28 @@ pub fn read(db: &Connection, who: &str, full: &str, number: i64, verdict: &str) 
     if verdict.trim().is_empty() { return refused("say what you found: queue read <link> \"...\"") }
     hub::set_option(db, &read_key(&url, &head), &format!("{who}: {}", hub::short(&hub::clean(verdict), 200)))?;
     Ok("noted; the person sees it beside the button".into())
+}
+
+/// A lead checked a money or sign-in pull request, so it goes on without the person.
+pub fn pass(db: &Connection, who: &str, full: &str, number: i64, verdict: &str) -> Res<String> {
+    if verdict.trim().is_empty() { return refused("say what you checked: queue pass <link> \"...\"") }
+    if !has_table(db)? { return refused("it is not in the queue") }
+    // Judged again now: a row held by an older rule may also delete data.
+    let found = guard_of(full, number)?.0;
+    if !found.is_some_and(for_a_lead) { return refused(format!("only the person releases this: {}", found.unwrap_or("it was held by hand"))) }
+    hub::write(db, |db| {
+        ensure(db)?;
+        let row = hub::one(db, "select url, head, agent, hold from merge_queue where owner||'/'||repo=?1 and number=?2 and state='hold'", params![full, number], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+        let Some((url, head, agent, hold)) = row else { return refused("it is not waiting in the queue") };
+        if !for_a_lead(&hold) { return refused(format!("only the person releases this: {hold}")) }
+        if agent == who { return refused("another lead checks your own pull request") }
+        let said = format!("{who}: PASS {}", hub::short(&hub::clean(verdict), 200));
+        hub::set_option(db, &read_key(&url, &head), &said)?;
+        db.execute("update merge_queue set state='waits', ok_at=?1, at=?1 where owner||'/'||repo=?2 and number=?3 and head=?4", params![hub::now(), full, number, head])?;
+        hub::event(db, who, "pull pass", &format!("{full}#{number}"))?;
+        if !agent.is_empty() { hub::tell(db, "system", &agent, &format!("QUEUE: {full}#{number} passed the check of {who}. It goes on."))?; }
+        Ok(format!("passed: {full}#{number} goes on in the queue"))
+    })
 }
 
 /// New code was not read.
@@ -571,6 +603,9 @@ mod tests {
         assert_eq!(guard("Fix a label", &files("app/PaymentController.php"), ""), Some("money"));
         assert_eq!(guard("New sign-in screen", &files("a.ts"), ""), Some("sign-in or security"));
         assert_eq!(guard("Cars", &files("database/migrations/1.php"), "+++ b/database/migrations/1.php\n+    $t->dropColumn('a');\n"), Some("it deletes or rewrites data"));
+        assert_eq!(guard("Payments", &files("database/migrations/2.php"), "+++ b/database/migrations/2.php\n+    $t->dropColumn('a');\n"), Some("it deletes or rewrites data"));
+        assert_eq!(guard("Payments", &files("config.php"), "+++ b/config.php\n+    'sk_live_abc'\n"), Some("live payment keys"));
+        assert_eq!(guard("Sign-in", &files(".github/workflows/release.yml"), ""), Some("store release"));
         assert_eq!(guard("Cars", &files("database/migrations/1.php"), "+++ b/database/migrations/1.php\n+    Schema::create('a', fn () => 1);\n+    Schema::dropIfExists('a');\n"), None);
     }
 }
