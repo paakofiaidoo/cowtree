@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Spinner } from "@/components/ui/spinner"
 import { nameOf } from "@/data/agents"
 import { useHub } from "@/data/hub"
-import { actPull, pullName, QUEUE_STATE } from "@/data/pulls"
+import { actPull, pullName, QUEUE_STATE, forALead } from "@/data/pulls"
 import type { Queued } from "@/data/types"
 import { useSend } from "@/state/forms"
 
@@ -53,7 +53,7 @@ function Entry({ q, place }: { q: Queued; place: number }) {
           {q.why && `: ${q.why}`}
           {q.state === "hold" && q.hold && `: ${q.hold}`}
         </p>
-        {q.state === "hold" && <p className="text-sm wrap-anywhere">{q.read ? `Read by ${q.read}` : "Not read by a seat."}</p>}
+        {q.state === "hold" && <p className="text-sm wrap-anywhere">{q.read ? `Read by ${q.read}` : "Not read by a seat."}{forALead(q) && " A lead's PASS releases it."}</p>}
         <SendNote note={note} />
         {q.state === "hold" && (
           <Button size="sm" className="mt-1 self-start" disabled={sending} aria-label={`Yes, merge ${pullName(q)}`} onClick={() => void send(() => actPull(q, "yes"))}>

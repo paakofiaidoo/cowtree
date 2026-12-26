@@ -3,14 +3,14 @@ import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from "@/components/ui/card"
 import { useHub } from "@/data/hub"
-import { actPull, pullName } from "@/data/pulls"
+import { actPull, forALead, pullName } from "@/data/pulls"
 import type { Queued } from "@/data/types"
 import { useSend } from "@/state/forms"
 
 /** Pull requests that wait for the person, with the button here too. */
 export function HeldMerges() {
   const queue = useHub((s) => s.queue)
-  const held = useMemo(() => queue?.filter((q) => q.state === "hold") ?? [], [queue])
+  const held = useMemo(() => queue?.filter((q) => q.state === "hold" && !forALead(q)) ?? [], [queue])
   return held.map((q) => <Held key={pullName(q)} q={q} />)
 }
 

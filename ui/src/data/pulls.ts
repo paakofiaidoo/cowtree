@@ -79,3 +79,6 @@ export async function actPull(p: One & { head?: string }, what: "merge" | "close
     await Promise.all([load(), refresh("pulls", true)])
   }
 }
+
+/** A money or sign-in hold waits for a lead's check, not for the person. */
+export const forALead = (q: Queued) => q.hold === "money" || q.hold === "sign-in or security"

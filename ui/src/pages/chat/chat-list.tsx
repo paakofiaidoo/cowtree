@@ -15,6 +15,7 @@ import type { HubState } from "@/data/types"
 import { cut } from "@/lib/text"
 import { openChat, view, type ListTab } from "@/state/view"
 import { HeldMerges } from "@/components/held-merges"
+import { forALead } from "@/data/pulls"
 import { AnsweredList } from "./answered-list"
 
 const LABEL = { yes: "Yes or no", ask: "Question", mock: "Mock" }
@@ -93,7 +94,7 @@ export function ChatList({ className, current }: { className?: string; current: 
           <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} current={current === r.name} />
         ))}
         {forYou && <HeldMerges />}
-        {!rows.length && !(forYou && s.queue?.some((q) => q.state === "hold")) && <p className="px-3 py-6 text-sm text-muted-foreground">{tab === "on" && !forYou ? "Nobody works now." : "Nothing waits for you."}</p>}
+        {!rows.length && !(forYou && s.queue?.some((q) => q.state === "hold" && !forALead(q))) && <p className="px-3 py-6 text-sm text-muted-foreground">{tab === "on" && !forYou ? "Nobody works now." : "Nothing waits for you."}</p>}
         {forYou && <AnsweredList />}
       </div>
     </section>
