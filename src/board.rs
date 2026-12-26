@@ -123,6 +123,9 @@ fn label(stage: &str) -> Option<&'static str> {
 /// The column of a task. The status decides when it is stricter: finished work needs a test until somebody accepts it.
 fn stage_of(t: &Map<String, Value>, log: &[Value]) -> &'static str {
     let (status, stage) = (text(t, "status"), text(t, "stage"));
+    // Closed without work: a rule to keep, or the second copy of a card. No column shows them.
+    if status == "accepted" && stage == "rule" { return "rule" }
+    if status == "accepted" && stage == "joined" { return "joined" }
     if status == "accepted" { return "done" }
     if status == "done" { return match stage { "testing" => "testing", "needtest" => "needtest", _ => "check" } }
     if status == "back" && (stage.is_empty() || TEST.contains(&stage)) { return "progress" }
