@@ -4,6 +4,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { hub, useHub } from "@/data/hub"
 import { needs } from "@/data/agents"
 import { roomOf, view } from "@/state/view"
+import { AllChats } from "./all-chats"
 import { ChatList } from "./chat-list"
 import { Details } from "./details"
 import { Found } from "./found"
@@ -14,7 +15,8 @@ export function ChatPage() {
   const show = view.use((v) => v.show)
   const hits = view.use((v) => v.hits)
   const wanted = view.use((v) => v.room)
-  const room = useHub(() => roomOf(wanted))
+  const found = useHub(() => roomOf(wanted))
+  const room = wanted === "*" ? "*" : found
   const [details, setDetails] = useState(false)
 
   useEffect(() => {
@@ -26,11 +28,11 @@ export function ChatPage() {
     <div className="flex min-h-0 flex-1">
       <ChatList className={cn("w-full md:flex md:w-80 md:shrink-0 md:border-r xl:w-88", show === "room" && "hidden")} current={hits ? "" : room} />
       <div className={cn("min-h-0 min-w-0 flex-1 md:flex", show === "room" ? "flex" : "hidden")}>
-        {hits ? <Found hits={hits} /> : <Room key={room} room={room} onDetails={() => setDetails(true)} />}
+        {hits ? <Found hits={hits} /> : room === "*" ? <AllChats /> : <Room key={room} room={room} onDetails={() => setDetails(true)} />}
       </div>
-      <aside aria-label={room === "all" ? "Who is here" : "About this agent"} className="hidden w-76 shrink-0 overflow-y-auto border-l bg-card scrollbar-thin xl:block">
+      {room !== "*" && <aside aria-label={room === "all" ? "Who is here" : "About this agent"} className="hidden w-76 shrink-0 overflow-y-auto border-l bg-card scrollbar-thin xl:block">
         <Details room={room} />
-      </aside>
+      </aside>}
       <Sheet open={details} onOpenChange={setDetails}>
         <SheetContent className="gap-0 overflow-y-auto">
           <SheetHeader className="sr-only">

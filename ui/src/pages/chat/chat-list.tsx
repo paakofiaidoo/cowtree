@@ -1,6 +1,7 @@
 import { memo, useEffect, useMemo, useRef } from "react"
 import { cn } from "cn"
-import { SearchIcon } from "lucide-react"
+import { MessagesSquareIcon, SearchIcon } from "lucide-react"
+import { Button } from "@/components/ui/button"
 import { AgentName, Face } from "@/components/face"
 import { Ago, Hour } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
@@ -75,6 +76,12 @@ export function ChatList({ className, current }: { className?: string; current: 
       <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-1 pb-4 scrollbar-thin">
         {!forYou && tab === "all" && (
           <ChatRow name="all" at={everyone?.at ?? 0} wait="" fresh={0} current={current === "all"} line={everyone ? `${nameOf(s, everyone.sender)}: ${firstLine(s, everyone, 70)}` : "No messages yet"} />
+        )}
+        {!forYou && tab === "all" && (
+          <Button variant="ghost" className="justify-start gap-3 px-3 aria-pressed:bg-accent" aria-pressed={current === "*"} onClick={() => openChat("*")}>
+            <MessagesSquareIcon data-icon="inline-start" />
+            All chats between seats
+          </Button>
         )}
         {!forYou &&
           tab === "all" &&
