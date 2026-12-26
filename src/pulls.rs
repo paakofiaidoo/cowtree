@@ -416,8 +416,10 @@ fn deploy(db: &Connection, e: &Entry) -> Res<()> {
     let grace = std::env::var("COWTREE_DEPLOY_GRACE").ok().and_then(|s| s.parse().ok()).unwrap_or(90.0);
     if oid.is_empty() && waited < grace { return Ok(()) }
     if !oid.is_empty() {
-        let runs = gh_json(&["run", "list", "-R", &e.full, "--commit", oid, "--json", "status,conclusion,name,databaseId"])?;
-        let runs = runs.as_array().cloned().unwrap_or_default();
+        let runs = gh_json(&["run", "list", "-R", &e.full, "--commit", oid, "--json", "status,conclusion,name,databaseId,event"])?;
+        let mut runs = runs.as_array().cloned().unwrap_or_default();
+        // A run started by hand may test another commit, whatever it says it runs on.
+        runs.retain(|r| r["event"] != "workflow_dispatch");
         if runs.is_empty() && waited < grace { return Ok(()) }
         if runs.iter().any(|r| r["status"] != "completed") {
             if waited > DEPLOY_PATIENCE { return failed(db, e, "the deploy did not end in 2 hours") }
