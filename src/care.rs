@@ -1,5 +1,5 @@
 //! Small helps for an agent: is this program old, which first names are free, and "I hit my usage limit".
-use crate::hub::{Res, clean, event, now, option, refused, rows, set_option, short};
+use crate::hub::{Res, clean, event, give_role, now, one, option, refused, rows, set_option, short, tell};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 
@@ -105,4 +105,45 @@ pub fn quotas(db: &Connection) -> Res<Vec<Value>> {
         v["name"] = name.into();
         Some(v)
     }).collect())
+/// The person's one switch. Waking goes off with it and comes back as it was.
+pub fn set_stop(db: &Connection, on: bool) -> Res<String> {
+    if on == !option(db, "stopped_at")?.is_empty() {
+        return refused(if on { "the seats are stopped already" } else { "the seats are not stopped" });
+    }
+    if on {
+        set_option(db, "wake_was", &option(db, "wake_stop")?)?;
+        set_option(db, "wake_stop", "1")?;
+        set_option(db, "stopped_at", &now().to_string())?;
+        tell(db, "user", "all", "STOP, by the person: finish the command you run, push your branch, end your turn. Start nothing new. You get a message when work goes on.")?;
+    } else {
+        set_option(db, "wake_stop", &option(db, "wake_was")?)?;
+        set_option(db, "stopped_at", "")?;
+        tell(db, "user", "all", "START, by the person: go on with your open work.")?;
+    }
+    event(db, "user", if on { "stop" } else { "start" }, "all")?;
+    Ok(if on { "all seats are told to stop" } else { "all seats are told to go on" }.into())
+}
+
+pub fn stopped_at(db: &Connection) -> Res<Option<f64>> {
+    Ok(option(db, "stopped_at")?.parse().ok())
+}
+
+/// The stand-in the person picked goes first in the order; it becomes a lead when it was not one.
+pub fn set_standin(db: &Connection, name: &str) -> Res<String> {
+    if name.is_empty() {
+        set_option(db, "deputies", "")?;
+        return Ok("no stand-in is picked; the leads stand in by name".into());
+    }
+    let role = one(db, "select role from agents where name=? and status='active'", [name], |r| r.get::<_, String>(0))?;
+    match role.as_deref() {
+        None => return refused(format!("no active agent {name}")),
+        Some("master") => return refused("this is the master"),
+        Some("agent") => { give_role(db, name, "lead")?; }
+        _ => {}
+    }
+    let mut order = vec![name.to_string()];
+    order.extend(option(db, "deputies")?.split(',').filter(|n| !n.is_empty() && *n != name).map(String::from));
+    set_option(db, "deputies", &order.join(","))?;
+    event(db, "user", "stand-in", name)?;
+    Ok(format!("{name} is the stand-in"))
 }

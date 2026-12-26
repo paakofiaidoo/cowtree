@@ -1421,6 +1421,9 @@ fn start(a: &Args) -> Res<()> {
         let (name, lead, is_master) = (&who.name, who.role != "agent", who.role == "master");
         let list = |lines: Vec<String>| lines.join("\n");
         let mut o = vec![format!("{name}{}{} ({})", if who.alias.is_empty() { "" } else { ", " }, who.alias, who.role)];
+        if crate::care::stopped_at(db)?.is_some() {
+            o.push("STOPPED BY THE PERSON: start nothing. Push your branch, end your turn; you get a message when work goes on.".into());
+        }
         if let Some(old) = crate::care::old_program(db)? { o.push(old) }
         if let Some(until) = crate::care::limit(db, name)? {
             o.push(format!("YOU SAID: LIMIT REACHED, {until}\n  Your open work shows as \"needs an owner\". Back again? cowtree chat limit off"));
