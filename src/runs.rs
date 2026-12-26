@@ -160,6 +160,10 @@ fn close(db: &Connection, t: &Target, end: Option<(&str, String)>) -> Res<()> {
     let Some((state, why)) = end else { return Ok(()) };
     let sql = "select id, agent, title, url, next from watches where repo=? and kind=? and number=? and ended is null";
     let open = rows(db, sql, params![t.repo, t.kind, t.number], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?)))?;
+    // One line for everyone, however many watched it. It wakes nobody.
+    if let Some((_, _, title, url, _)) = open.first() {
+        tell(db, "system", "all", &format!("Run ended: {state} · {title}\n{url}"))?;
+    }
     for (id, agent, title, url, next) in open {
         db.execute("update watches set state=?, why=?, ended=? where id=?", params![state, why, now(), id])?;
         let why = if why.is_empty() { String::new() } else { format!(" ({why})") };
