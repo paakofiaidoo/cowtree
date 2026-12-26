@@ -477,7 +477,7 @@ fn commands() -> Vec<Cmd> {
     c("handover", handover, "master: give the master role to another agent", &[NAME]);
     c("recover", recover, "person at a terminal: new code for the master when its session is lost", &[]);
     c("start", start, "read this first: new rules and decisions, state, your work", &[flag("--all", "every rule and decision again, and the state of every topic")]);
-    c("send", |a| send(a, false), "send a message to one agent, or (master) to all", &[arg("to"), TEXT, AGAIN]);
+    c("send", |a| send(a, false), "send a message to one agent, or to all", &[arg("to"), TEXT, AGAIN]);
     let answer = Arg { many: true, ..arg("--option").metavar("ANSWER").help("to the user only: a short answer to pick, up to 4") };
     c("ask", |a| send(a, true), "send a question; it stays open until it is answered. To the person: ask user", &[arg("to"), TEXT, AGAIN, answer]);
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
@@ -953,7 +953,7 @@ fn grant(a: &Args) -> Res<()> {
 fn send(a: &Args, ask: bool) -> Res<()> {
     let text = body(&a.words("text"))?;
     let db = connect(false)?;
-    let (id, to, away) = write(&db, |db| {
+    let (id, to, joined, away) = write(&db, |db| {
         let who = worker(db)?;
         let mut to = a.text("to").to_string();
         if to != "all" && to != "user" {
@@ -973,11 +973,13 @@ fn send(a: &Args, ask: bool) -> Res<()> {
             if options.len() > 4 || options.iter().collect::<HashSet<_>>().len() != options.len() || options.iter().any(String::is_empty) {
                 return refused("give up to 4 different answers with --option");
             }
+            let asked = "select id, sender, text from messages where recipient='user' and ask=1 and closed=0 and sender<>?";
+            if let Some((id, by)) = same_open(db, asked, &who.name, &text)? {
+                wait_for(db, "question", id, &who.name)?;
+                return Ok((id, by, true, None));
+            }
             not_again(&rows(db, "select id, text from messages where recipient='user' and ask=1 and closed=0", [], id_text)?, &text, a.flag("again"))?;
         } else if to == "all" {
-            if !leading(db, &who)? {
-                return refused("only the master writes to all");
-            }
             if ask {
                 return refused("ask one agent, not all");
             }
@@ -992,8 +994,11 @@ fn send(a: &Args, ask: bool) -> Res<()> {
         }
         let id = post(db, &who.name, &to, &text, ask, None, &options)?;
         let away = if agent(db, &to)?.is_some_and(|t| t.role == "master") { standin(db)? } else { None };
-        Ok((id, to, away.filter(|n| *n != who.name)))
+        Ok((id, to, false, away.filter(|n| *n != who.name)))
     })?;
+    if joined {
+        return out(&format!("{to} asked the same (#{id}); the answer comes to your inbox too. Go on with other work"));
+    }
     out(&format!("sent #{id} to {to}{}", if to == "user" { "; the answer comes to your inbox. Go on with other work" } else { "" }))?;
     match away {
         Some(n) => out(&format!("the master is away; {n} stands in. Write to {n} when it cannot wait")),
@@ -1455,7 +1460,7 @@ fn start(a: &Args) -> Res<()> {
         }
         let away = standin(db)?;
         if away.as_ref() == Some(name) && leading(db, &who)? {
-            o.push("YOU STAND IN FOR THE MASTER until it is back\n  Hand out work, check work, answer questions, write to all. You cannot invite, remove, change roles or give terminal rights.".into());
+            o.push("YOU STAND IN FOR THE MASTER until it is back\n  Hand out work, check work, answer questions. You cannot invite, remove, change roles or give terminal rights.".into());
         } else if let Some(s) = away {
             o.push(format!("THE MASTER IS AWAY: {s} stands in. Write to {s}"));
         } else if !is_master && !exists(db, "select 1 from agents where role='master' and status='active' and seen>?", [now() - AWAY])? {
@@ -1722,6 +1727,11 @@ fn request(a: &Args) -> Res<()> {
     let db = connect(false)?;
     let id = write(&db, |db| {
         let who = worker(db)?;
+        let open = "select id, agent, what from approvals where status='open' and agent<>?";
+        if let Some((id, _)) = same_open(db, open, &who.name, &text)? {
+            wait_for(db, "request", id, &who.name)?;
+            return Ok(id);
+        }
         db.execute("insert into approvals(agent,what,at) values(?,?,?)", params![who.name, text, now()])?;
         Ok(db.last_insert_rowid())
     })?;

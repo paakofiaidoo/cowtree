@@ -227,7 +227,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   and `HOW.md` there. A message in `out.md` starts with `@name`; `@user` asks the person. Whoever can write that folder
   speaks as that agent, so give the folder to one agent only.
 - **A stand-in for the master.** When the master has run no command for 10 minutes, the first lead that is there leads:
-  it also writes to all and reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
+  it also reads the events. `deputies <lead>...` (master) sets the order; without it, the leads by name.
+  Every agent can write to all. The same question or request from a second agent is not asked twice: it waits on the first one and gets the same answer.
   The stand-in cannot invite, remove, change roles, hand over or give terminal rights. All agents are told at `start`,
   the events keep what it did, and it ends when the master runs its next command.
 - **The master role moves by itself.** The master gave no sign for 5 minutes (15 while a tool of it runs) and somebody
