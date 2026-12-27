@@ -26,6 +26,7 @@ const ACTIVE: f64 = 300.0;
 const SESSION_SECONDS: i64 = 180 * 86400;
 const MAX_HEAD: usize = 32 << 10;
 const MAX_BODY: usize = 20_000;
+const MAX_DRAFT: usize = 200_000;
 const MAX_FILE: u64 = 40 << 20;
 const MAX_CLIENTS: usize = 256;
 const IDLE: Duration = Duration::from_secs(120);
@@ -452,6 +453,17 @@ fn search(db: &Connection, q: &str) -> Res<Value> {
     Ok(json!(out))
 }
 
+/// Before the first script of the mock: after <head>, else after the doctype, else first.
+fn with_keeper(page: &[u8], script: &str) -> Vec<u8> {
+    let lower = page.to_ascii_lowercase();
+    let after = |tag: &[u8]| {
+        let at = lower.windows(tag.len()).position(|w| w == tag)?;
+        Some(at + lower[at..].iter().position(|b| *b == b'>')? + 1)
+    };
+    let at = after(b"<head>").or_else(|| after(b"<head ")).or_else(|| after(b"<!doctype")).unwrap_or(0);
+    [&page[..at], script.as_bytes(), &page[at..]].concat()
+}
+
 // --- the person ---
 
 fn same(a: &[u8], b: &[u8]) -> bool {
@@ -709,6 +721,7 @@ impl Client<'_> {
         let limit = match (self.site.editor, r.path.starts_with("/api/file?")) {
             (true, _) => crate::design::MAX_DESIGN,
             (false, true) => crate::files::MAX_FILE,
+            (false, false) if r.path.starts_with("/mock/") => MAX_DRAFT,
             (false, false) => MAX_BODY,
         };
         if size > limit { return self.reject(413, "too long") }
@@ -806,6 +819,7 @@ impl Client<'_> {
     fn post(&mut self, db: &Connection, r: &Request, body: &[u8]) -> Answer<()> {
         let read = || serde_json::from_slice::<Map<String, Value>>(body).map_err(|_| Fail::Bad);
         if r.path == "/api/agent" { return self.agent_run(db, r, &read()?) }
+        if let Some(rest) = r.path.strip_prefix("/mock/") { return self.mock_draft(db, r, rest, &read()?) }
         if let Some(query) = r.path.strip_prefix("/api/file?") {
             if !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) || r.header("Content-Type") != "application/octet-stream" {
                 return self.fail(403, "wrong origin");
@@ -891,6 +905,20 @@ impl Client<'_> {
         Ok(self.send(200, &raw.1, raw.0, &[])?)
     }
 
+    /// The token of a mock lets it keep drafts of that mock and nothing else. A sandbox sends the origin "null".
+    fn mock_draft(&mut self, db: &Connection, r: &Request, path: &str, d: &Map<String, Value>) -> Answer<()> {
+        let origin = r.header("Origin");
+        if origin != "null" && !self.hosts().iter().any(|h| origin == format!("http://{h}")) { return self.fail(403, "wrong origin") }
+        let parts: Vec<&str> = path.split('/').collect();
+        let [id, token, ".draft"] = parts[..] else { return self.fail(404, "not found") };
+        let id: i64 = id.parse().map_err(|_| Fail::Bad)?;
+        let found = db.query_row("select token from mocks where id=?", [id], |r| r.get::<_, String>(0)).optional()?;
+        if !found.is_some_and(|t| same(t.as_bytes(), token.as_bytes())) { return self.fail(404, "not found") }
+        crate::mocks::draft(db, id, d)?;
+        LIVE.bump();
+        self.json(&json!({"ok": true}))
+    }
+
     /// A mock is code of an agent: it runs in a sandbox without the cookie of the person, and its token opens only its own folder.
     fn mock(&mut self, db: &Connection, r: &Request, path: &str) -> Answer<()> {
         let mut parts = path.splitn(3, '/');
@@ -902,6 +930,10 @@ impl Client<'_> {
         let Some(raw) = mock_file(Path::new(&mock.0), &unquote(rest)) else {
             if !rest.is_empty() { return self.fail(404, "not found") }
             return Ok(self.send(404, GONE.as_bytes(), "text/html", &[sandbox])?);
+        };
+        let raw = match id {
+            Some(id) if kind(&raw.0).starts_with("text/html") => (raw.0, with_keeper(&raw.1, &crate::mocks::keeper(db, id, &format!("http://{}/mock/{id}/{token}/.draft", r.header("Host")))?)),
+            _ => raw,
         };
         // A mock may show itself in many frames, or load one file many times: the browser asks again, and gets it only when it changed.
         let etag = format!("\"{:x}\"", Sha256::digest(&raw.1));

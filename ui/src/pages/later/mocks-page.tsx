@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
+import { Drafts, useKeptAnswer } from "@/components/mock-drafts"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
 import { Ago } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
@@ -57,6 +58,11 @@ function MockCard({ mock: m }: { mock: Mock }) {
         </p>
         <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
         <Answered mock={m} />
+        {m.drafts && (
+          <Button variant="link" className="h-auto justify-start p-0" onClick={() => view.set({ mock: m.id })}>
+            Your notes are kept: {m.drafts.length}
+          </Button>
+        )}
         {m.status === "open" && <MockDecide mock={m} />}
       </CardContent>
     </Card>
@@ -138,6 +144,7 @@ export function Big({ mock: m }: { mock: Mock }) {
   const [width, setWidth] = useState<string>("full")
   const src = mockAddress(m)
   const frame = useMockNote(m.id)
+  useKeptAnswer(m)
   const designs = useDesigns()
   const design = designs?.installed ? designs.files.find((f) => f.mocks.includes(m.id)) : undefined
   return (
@@ -184,6 +191,7 @@ export function Big({ mock: m }: { mock: Mock }) {
         <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
         <Answered mock={m} />
         <MockAnswer key={m.id} need={{ key: "mock" + m.id, kind: "mock", id: m.id, agent: m.agent, mock: m } as Parameters<typeof MockAnswer>[0]["need"]} />
+        <Drafts mock={m} />
         {m.past && (
           <section className="flex flex-col gap-1 border-t pt-3 text-sm">
             <h3 className="font-bold">Older versions</h3>
