@@ -234,7 +234,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   text that lets a new agent join ("Add an agent": paste it into the agent's chat).
 - **Mocks.** `mock <file> "<title>"` shows an HTML page or a picture on the page, with the files in its folder. The person
   sees it at phone, tablet or full width and approves it, asks for changes or comments; the answer goes to the inbox of
-  the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person.
+  the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person. It can fill the note box of the open mock
+  (`parent.postMessage({cowtreeMockNote: "text"}, "*")`); only the person sends it.
 - **Five ways to talk.** The command in a shell; the MCP tool `cowtree_chat`; an HTTP call with the chat key, while the
   page runs: `curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"args":["send","master","done"]}' http://127.0.0.1:8377/api/agent`
   (the same words as the command; the answer is `{"ok": true, "out": "..."}`); a stream that tells an agent of new

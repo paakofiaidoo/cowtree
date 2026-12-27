@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
@@ -11,6 +11,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/u
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group"
 import { nameOf } from "@/data/agents"
 import { useHub } from "@/data/hub"
+import { useDraft } from "@/state/forms"
 import type { Mock } from "@/data/types"
 import { view } from "@/state/view"
 import { MockAnswer } from "../chat/need-card"
@@ -95,10 +96,32 @@ export function MocksPage() {
   )
 }
 
+/** A mock may write in the note box, and nothing else: only the person sends an answer. Own words stay above. */
+function useMockNote(id: number) {
+  const frame = useRef<HTMLIFrameElement>(null)
+  const box = `mock${id}-text`
+  const [text, setText] = useDraft(box, "")
+  const last = useRef("")
+  useEffect(() => {
+    const take = (e: MessageEvent) => {
+      const note: unknown = e.data?.cowtreeMockNote
+      if (!frame.current || e.source !== frame.current.contentWindow || typeof note !== "string") return
+      const own = (last.current ? text.replace(last.current, "") : text).trim()
+      last.current = note.slice(0, 2000)
+      setText([own, last.current].filter(Boolean).join("\n").slice(0, 2000))
+      document.getElementById(box)?.focus()
+    }
+    addEventListener("message", take)
+    return () => removeEventListener("message", take)
+  }, [box, text, setText])
+  return frame
+}
+
 function Big({ mock: m }: { mock: Mock }) {
   const s = useHub((x) => x)
   const [width, setWidth] = useState<string>("full")
   const src = mockAddress(m)
+  const frame = useMockNote(m.id)
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="flex min-h-[70dvh] min-w-0 flex-1 flex-col gap-3 p-4 lg:min-h-0">
@@ -121,6 +144,7 @@ function Big({ mock: m }: { mock: Mock }) {
         </div>
         <div className="min-h-0 flex-1 overflow-x-auto">
           <iframe
+            ref={frame}
             key={m.version}
             title="Preview of the mock"
             src={`${src}?v=${m.version}`}
