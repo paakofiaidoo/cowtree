@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { Page, PageHead } from "@/components/page-head"
 import { Ago } from "@/components/time"
@@ -16,10 +17,15 @@ import { useHub } from "@/data/hub"
 /** Stays mounted on every page while a file is open, so it keeps its edits and takes agent changes. */
 export function Editor({ file, shown }: { file: string; shown: boolean }) {
   const url = editing.use((e) => e.url)
+  const spot = editing.use((e) => e.spot)
+  const frame = useRef<HTMLIFrameElement>(null)
+  useEffect(() => {
+    if (spot) frame.current?.contentWindow?.postMessage({ cowtree: "show", ...spot }, new URL(url).origin)
+  }, [spot, url])
   return (
     <div className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       <div className="flex flex-wrap items-center gap-2 p-2">
-        <Button variant="ghost" onClick={() => editing.set({ file: "", url: "" })}>
+        <Button variant="ghost" onClick={() => editing.set({ file: "", url: "", spot: null })}>
           <ArrowLeftIcon data-icon="inline-start" />
           Design
         </Button>
@@ -29,6 +35,7 @@ export function Editor({ file, shown }: { file: string; shown: boolean }) {
         </Button>
       </div>
       <iframe
+        ref={frame}
         key={url}
         src={url}
         title={"Design editor: " + fileName(file)}

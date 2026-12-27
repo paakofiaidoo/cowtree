@@ -137,10 +137,12 @@ has "$(write "$E" "$V" late)" "changed on disk" "second writer"
 
 # a command reaches the open editor, and a comment reaches the hub from the system
 has "$(curl -sS -m 10 "$E/live/$TICKET")" '"jobs": []' "live poll"
-comment() { curl -sS -m 10 -H "Origin: $1" --data-binary '{"text":"bigger please","page":"P","node":"1:2","layer":"Pay"}' "$E/comment/$TICKET"; }
+comment() { curl -sS -m 10 -H "Origin: $1" --data-binary '{"text":"bigger please","page":"P","node":"1:2","layer":"Pay","thread":"t-1","screen":"pay"}' "$E/comment/$TICKET"; }
 has "$(comment "$U")" "wrong origin" "a comment from another origin"
 has "$(comment "$E")" '"ok": true' "comment"
 [ "$(python3 -c 'import sqlite3,sys;print(sqlite3.connect(sys.argv[1]).execute("select count(*) from messages where sender=? and text like ?",("system","%bigger please%")).fetchone()[0])' "$COWTREE_HUB"/*.db)" = 1 ] || fail "the comment is no message from the system"
+out=$(get /api/state); has "$out" '"thread": "t-1"' "the comment has its place"; has "$out" '"layer": "Pay"' "the comment names its screen"
+has "$(as A inbox)" "t-1 \"what changed\" --done" "the agent is told how to answer"
 
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"

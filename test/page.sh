@@ -23,8 +23,12 @@ said=$(as A inbox); grep -qF -- "- Pay: the last letters" <<<"$said" || { echo "
 
 # an update of the program: the old one ends and the page is back without any command
 U="http://127.0.0.1:$PORT"; curl -sS -m 10 -c "$T/jar" -H "Origin: $U" -H 'Content-Type: application/json' -d '{"pin":"4321"}' "$U/api/pin" >/dev/null
+mkdir -p "$T/design/editor"; echo editor >"$T/design/editor/index.html"; echo old >"$T/m/First/a.fig"
+fig=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$T/m/First/a.fig")
+ED=$(curl -sS -m 10 -b "$T/jar" -H "Origin: $U" -H 'Content-Type: application/json' -d "{\"path\":\"$fig\"}" "$U/api/design/open" | grep -oE 'http[^"]+'); [ -n "$ED" ] || { echo "FAIL no editor"; exit 1; }
 curl -sN -m 50 -b "$T/jar" "$U/api/live" >/dev/null 2>&1 & live=$!
 sleep 1; cp "$T/prog/bin/cowtree-core" "$T/prog/new"; mv -f "$T/prog/new" "$T/prog/bin/cowtree-core"
 SECONDS=0; wait $live || true; [ $SECONDS -lt 45 ] || { echo "FAIL the old page runs on after an update"; exit 1; }
-for i in $(seq 50); do [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$U/")" = 200 ] && { echo "the page is back after an update"; exit 0; }; sleep 0.1; done
-echo "FAIL the page does not come back after an update"; exit 1
+for i in $(seq 50); do [ "$(curl -s -m 2 -o /dev/null -w '%{http_code}' "$U/")" = 200 ] && break; [ "$i" -lt 50 ] || { echo "FAIL the page does not come back after an update"; exit 1; }; sleep 0.1; done
+for i in $(seq 20); do [ "$(curl -s -m 5 "${ED%%/\?*}/file/${ED##*=}")" = old ] && { echo "the page is back after an update, and the open editor keeps its file"; exit 0; }; sleep 0.2; done
+echo "FAIL the open editor lost its file in the update"; exit 1

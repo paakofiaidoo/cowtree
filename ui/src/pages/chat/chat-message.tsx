@@ -10,6 +10,7 @@ import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import { useHub } from "@/data/hub"
 import { agentOf } from "@/data/agents"
 import type { Message as Msg } from "@/data/types"
+import { DesignComment, OpenPin } from "./design-comment"
 import { cut, said } from "@/lib/text"
 import { splitFiles } from "@/lib/files"
 
@@ -19,6 +20,7 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
   const full = useHub((s) => said(agentOf(s, m.sender), m.text))
   const { text, files } = splitFiles(full)
   const hue = useHue(m.sender)
+  if (m.sender === "system" && m.pin) return <DesignComment m={m} pin={m.pin} />
   if (m.sender === "system") {
     return (
       <Marker className="mx-auto max-w-xl justify-center py-2 text-center text-xs">
@@ -53,7 +55,9 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
               </p>
             )}
             <ChatFiles files={files} />
+            {m.pin && <p className="pb-1 text-xs text-foreground/70">{m.pin.done ? "Done: " : "Answer to: "}{cut(m.pin.text, 90)}</p>}
             {text && <RichText text={text} />}
+            {m.pin && <OpenPin pin={m.pin} />}
             <p className={cn("flex justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
               {!!m.ask && <span>{m.closed ? "Question, answered" : "Question, open"}</span>}
               <Hour at={m.at} />

@@ -173,7 +173,10 @@ fn renew(db: &Connection, port: &str, exe: &Path, built: Option<f64>) -> Res<()>
     for _ in 0..30 {
         std::thread::sleep(Duration::from_secs(1));
         let now = board::mtime(exe);
-        if now.is_some() && now == last { return Err(Command::new(exe).arg("serve").exec().into()) }
+        if now.is_some() && now == last {
+            keep_tickets()?;
+            return Err(Command::new(exe).arg("serve").exec().into());
+        }
         last = now;
     }
     Ok(())
@@ -211,6 +214,7 @@ fn serving() -> Res<()> {
         }
     };
     hub::set_option(&db, "web_ready", &port)?;
+    take_tickets();
     let site = Arc::new(Site { port: number, editor: false, exe: exe.clone(), clients: AtomicUsize::new(0) });
     editor_up(number, &exe);
     std::thread::spawn(move || accept(&listener, &site));
@@ -369,6 +373,8 @@ fn options(list: &mut [Map<String, Value>]) {
     for m in list {
         let o = serde_json::from_str(text(m, "options")).unwrap_or_else(|_| json!([]));
         m.insert("options".into(), o);
+        let pin = m.shift_remove("pin").and_then(|p| serde_json::from_str::<Value>(p.as_str()?).ok());
+        if let Some(p) = pin { m.insert("pin".into(), p); }
     }
 }
 
@@ -1080,6 +1086,22 @@ impl Client<'_> {
 }
 
 const JSON: &str = "application/json";
+/// The editors that are open keep their file over an update, so nobody loses unsaved edits.
+fn keep_tickets() -> Res<()> {
+    let path = hub::hub_dir().join("design-tickets");
+    let _ = std::fs::remove_file(&path);
+    let text = serde_json::to_string(&*held(&TICKETS)).unwrap_or_default();
+    let mut file = std::fs::File::options().write(true).create_new(true).mode(0o600).open(&path)?;
+    Ok(file.write_all(text.as_bytes())?)
+}
+
+fn take_tickets() {
+    let path = hub::hub_dir().join("design-tickets");
+    let Ok(text) = std::fs::read_to_string(&path) else { return };
+    let _ = std::fs::remove_file(&path);
+    held(&TICKETS).extend(serde_json::from_str::<HashMap<String, PathBuf>>(&text).unwrap_or_default());
+}
+
 /// Which file each open editor may read and write.
 static TICKETS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
 static EDITOR: AtomicU16 = AtomicU16::new(0);
