@@ -1,0 +1,16 @@
+# The design editor
+
+[OpenPencil](https://github.com/open-pencil/open-pencil) (MIT), at the tag and commit in `VERSION`. It is not in this repository.
+
+## What we change
+
+- `patch/cowtree.ts`: one new file. It opens the file of `?design=<ticket>`, saves it back through cowtree and says when the file changed on disk.
+- `build.sh` adds one line to `src/boot.ts` that loads it.
+- Build: `VITE_OPENPENCIL_CLOUD=off`, no service worker.
+
+## Update
+
+1. Set the new tag and commit in `VERSION`, and `BUNDLE=1`.
+2. In `tool/`: `npm install @open-pencil/cli@<version> --omit=optional --omit=peer`.
+3. Run `./build.sh`. If `boot.ts` changed, fix the place in `build.sh`.
+4. Write the sha256 it prints into `SHA256`, and upload the file to the release `design-<tag>-<BUNDLE>`.

@@ -62,7 +62,7 @@ cowtree agent-install --project .       # add the cowtree rules to this repo's C
   or `cowtree agent-install claude`, which links the skill into `~/.claude/skills`, the slash commands
   `/cowtree-add`, `/cowtree-status`, `/cowtree-clear`, `/cowtree-sweep` into `~/.claude/commands`, and registers the MCP server.
 - **MCP** (any MCP client: Codex, Cursor, Windsurf, Zed, Cline): `<cowtree>/bin/cowtree mcp` over stdio. Tools: `cowtree_add`, `cowtree_rm`, `cowtree_ls`, `cowtree_status`, `cowtree_diff`,
-  `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`, and
+  `cowtree_branches`, `cowtree_which`, `cowtree_adopt`, `cowtree_clear`, `cowtree_sweep`, `cowtree_config`, `cowtree_design`, and
   `cowtree_chat`, one tool for all chat commands so that the tool list stays short.
   ```json
   { "mcpServers": { "cowtree": { "command": "/Users/me/.cowtree/bin/cowtree", "args": ["mcp"] } } }
@@ -236,6 +236,10 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   sees it at phone, tablet or full width and approves it, asks for changes or comments; the answer goes to the inbox of
   the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person. It can fill the note box of the open mock
   (`parent.postMessage({cowtreeMockNote: "text"}, "*")`); only the person sends it.
+- **Design.** `cowtree design install` adds a design editor ([OpenPencil](design/FORK.md), MIT; 61 MB to download,
+  277 MB on disk). The Design page lists every `.fig` beside a mock, opens it and saves it; a file that changed on disk is
+  never overwritten. Agents use `cowtree design ls | tree | export | edit | import` (Node 22.12 or newer), and every
+  change is listed on the page.
 - **Five ways to talk.** The command in a shell; the MCP tool `cowtree_chat`; an HTTP call with the chat key, while the
   page runs: `curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"args":["send","master","done"]}' http://127.0.0.1:8377/api/agent`
   (the same words as the command; the answer is `{"ok": true, "out": "..."}`); a stream that tells an agent of new

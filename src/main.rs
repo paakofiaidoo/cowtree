@@ -3,7 +3,6 @@ mod board;
 mod care;
 mod chat;
 mod dedupe;
-#[cfg_attr(not(test), allow(dead_code))]
 mod design;
 mod files;
 mod hub;
@@ -31,6 +30,7 @@ fn main() {
         Some("dedupe") => dedupe::main(rest),
         Some("owned") => owned::main(rest),
         Some("serve") => web::serve(),
+        Some("design") => design::main(rest),
         _ => {
             eprintln!("cowtree-core: called by bin/cowtree");
             2

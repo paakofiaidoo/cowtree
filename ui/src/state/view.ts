@@ -14,6 +14,7 @@ export const PAGES = {
   tests: "Tests",
   prog: "Progress",
   mocks: "Mocks",
+  design: "Design",
   agents: "Agents",
   memory: "Rules and memory",
   add: "Add an agent",
