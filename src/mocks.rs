@@ -11,6 +11,8 @@ create table if not exists mock_drafts(mock integer not null, version integer no
   at real not null, primary key(mock, version, screen));
 create table if not exists mock_sent(mock integer not null, version integer not null, screen text not null, note text not null,
   primary key(mock, version, screen));
+create table if not exists mock_marks(mock integer not null, version integer not null, screen text not null, sid text not null,
+  status text not null, note text not null, at real not null, primary key(mock, version, screen));
 create table if not exists mock_store(mock integer not null, key text not null, value text not null, at real not null, primary key(mock, key));
 ";
 
@@ -21,7 +23,9 @@ pub fn keep(db: &Connection, id: i64, version: i64, status: &str, note: &str) ->
 
 /// The box beside the preview. It is one field: emptied, it is gone in every version.
 const ANSWER: &str = "Answer box";
-const MOST_ROWS: i64 = 300;
+const MOST_ROWS: i64 = 600;
+/// The most the person can write in one note.
+pub const MOST_TEXT: usize = 20_000;
 
 /// What the person types in a mock, kept as they type. It is not an answer: no agent is told.
 pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
@@ -42,6 +46,20 @@ pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
     }
     let (Some(screen), Some(note)) = (text("screen"), text("note")) else { return refused("nothing to keep") };
     let screen: String = screen.chars().take(120).collect();
+    let note: String = note.chars().take(MOST_TEXT).collect();
+    // A mock that names its screens also keeps whether each one is OK or must change.
+    if let Some(sid) = text("sid") {
+        let status = text("status").filter(|s| matches!(*s, "ok" | "change")).unwrap_or("");
+        if status.is_empty() && note.trim().is_empty() {
+            db.execute("delete from mock_marks where mock=? and version=? and screen=?", params![id, version, screen])?;
+            db.execute("delete from mock_drafts where mock=? and version=? and screen=?", params![id, version, screen])?;
+            return Ok(());
+        }
+        if count("mock_marks")? >= MOST_ROWS { return refused("this mock keeps too much") }
+        let sid: String = sid.chars().take(120).collect();
+        db.execute("insert into mock_marks values(?,?,?,?,?,?,?) on conflict(mock,version,screen) do update set sid=excluded.sid, status=excluded.status, note=excluded.note, at=excluded.at where excluded.at>=at", params![id, version, screen, sid, status, note, at])?;
+        return Ok(());
+    }
     if note.trim().is_empty() {
         if screen == ANSWER { db.execute("delete from mock_drafts where mock=? and screen=?", params![id, screen])?; }
         else { db.execute("delete from mock_drafts where mock=? and version=? and screen=?", params![id, version, screen])?; }
@@ -52,20 +70,44 @@ pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
     Ok(())
 }
 
-/// The notes per screen that the person typed and did not send yet: the newest of each screen. Empty when there are none.
-pub fn unsent(db: &Connection, id: i64, version: i64, said: &str) -> Res<String> {
-    let sql = "select d.version, d.screen, d.note from mock_drafts d left join mock_sent s on s.mock=d.mock and s.version=d.version and s.screen=d.screen
-      where d.mock=?1 and d.screen<>?2 and s.note is not d.note and d.version=(select max(version) from mock_drafts where mock=d.mock and screen=d.screen) order by d.screen";
-    let found = rows(db, sql, params![id, ANSWER], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
-    let lines: Vec<String> = found.iter().filter(|n| !said.contains(n.2.trim())).map(|(v, screen, note)| {
-        let older = if *v == version { String::new() } else { format!(" (written on version {v})") };
-        format!("- {screen}{older}: {}", clean(note).trim())
-    }).collect();
+type Note = (i64, String, String, String);
+
+/// Each screen the person wrote on or marked: (version, screen, status, note). A mark wins over the plain note of the same version.
+fn screens(db: &Connection, id: i64) -> Res<Vec<Note>> {
+    let sql = "select version, screen, status, note, at from mock_marks where mock=?1
+      union all select version, screen, '', note, at from mock_drafts d where mock=?1 and screen<>?2
+        and not exists(select 1 from mock_marks m where m.mock=d.mock and m.version=d.version and m.screen=d.screen)
+      order by 1 desc, 5";
+    rows(db, sql, params![id, ANSWER], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+}
+
+/// What the person wrote or marked and did not send yet, the newest of each screen: all of them, or one screen. Empty when there are none.
+pub fn unsent(db: &Connection, id: i64, version: i64, said: &str, only: &str) -> Res<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut lines = vec![];
+    for (v, screen, status, note) in screens(db, id)? {
+        if !seen.insert(screen.clone()) || (!only.is_empty() && screen != only) { continue }
+        let was = one(db, "select note from mock_sent where mock=? and version=? and screen=?", params![id, v, screen], |r| r.get::<_, String>(0))?;
+        if was == Some(format!("{status}\n{note}")) || (status.is_empty() && said.contains(note.trim())) { continue }
+        let older = if v == version { String::new() } else { format!(" (written on version {v})") };
+        let what = match (status.as_str(), clean(&note).trim()) {
+            ("ok", "") => "OK".into(),
+            ("ok", n) => format!("OK. {n}"),
+            (_, "") => "must change".into(),
+            (_, n) => n.to_string(),
+        };
+        lines.push(format!("- {screen}{older}: {what}"));
+    }
+    lines.sort();
     Ok(if lines.is_empty() { String::new() } else { format!("\nNotes per screen:\n{}", lines.join("\n")) })
 }
 
-pub fn sent(db: &Connection, id: i64) -> Res<()> {
-    db.execute("insert or replace into mock_sent select mock, version, screen, note from mock_drafts where mock=?", [id])?;
+pub fn sent(db: &Connection, id: i64, only: &str) -> Res<()> {
+    for (v, screen, status, note) in screens(db, id)? {
+        if only.is_empty() || screen == only {
+            db.execute("insert or replace into mock_sent values(?,?,?,?)", params![id, v, screen, format!("{status}\n{note}")])?;
+        }
+    }
     Ok(())
 }
 
@@ -85,14 +127,14 @@ pub fn gone(db: &Connection, id: i64) -> Res<bool> {
 
 /// Only the page calls this, for the person who signed in with the PIN.
 pub fn disapprove(db: &Connection, id: i64, agent: &str, version: i64, note: &str) -> Res<String> {
-    let note = short(&clean(note), 300);
+    let note: String = clean(note).chars().take(MOST_TEXT).collect();
     db.execute("update mocks set status='disapproved' where id=?", [id])?;
     keep(db, id, version, "disapproved", &note)?;
     event(db, "user", "mock disapproved", &format!("mock {id}"))?;
     let more = if note.is_empty() { String::new() } else { format!(": {note}") };
-    let notes = unsent(db, id, version, &note)?;
+    let notes = unsent(db, id, version, &note, "")?;
     let n = tell(db, "user", agent, &format!("mock {id} v{version} disapproved{more}{notes}"))?;
-    sent(db, id)?;
+    sent(db, id, "")?;
     Ok(format!("sent #{n} to {agent}"))
 }
 
@@ -136,8 +178,9 @@ pub fn fill(db: &Connection, m: &mut Map<String, Value>) -> Res<()> {
         }
     }
     if !past.is_empty() { m.insert("past".into(), past.into()); }
-    let drafts = rows(db, "select version, screen, note from mock_drafts where mock=? order by version desc, at", [id],
-        |r| Ok(json!({"version": r.get::<_, i64>(0)?, "screen": r.get::<_, String>(1)?, "note": r.get::<_, String>(2)?})))?;
+    let mut drafts: Vec<Value> = screens(db, id)?.into_iter().map(|(v, screen, status, note)| json!({"version": v, "screen": screen, "status": status, "note": note})).collect();
+    let answer = rows(db, "select version, note from mock_drafts where mock=? and screen=? order by version desc", params![id, ANSWER], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
+    drafts.extend(answer.into_iter().map(|(v, note)| json!({"version": v, "screen": ANSWER, "status": "", "note": note})));
     if !drafts.is_empty() { m.insert("drafts".into(), drafts.into()); }
     Ok(())
 }

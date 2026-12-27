@@ -8,7 +8,7 @@ import { RichText } from "@/components/rich-text"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Field, FieldLabel } from "@/components/ui/field"
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import { Textarea } from "@/components/ui/textarea"
 import { act, useHub } from "@/data/hub"
@@ -52,11 +52,12 @@ export const NeedCard = memo(function NeedCard({ need }: { need: Need }) {
   )
 })
 
-function TextField({ id, label, value, onChange, bad }: { id: string; label: string; value: string; onChange: (v: string) => void; bad?: boolean }) {
+function TextField({ id, label, value, onChange, bad, most = 2000 }: { id: string; label: string; value: string; onChange: (v: string) => void; bad?: boolean; most?: number }) {
   return (
     <Field data-invalid={bad || undefined}>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Textarea id={id} maxLength={2000} value={value} aria-invalid={bad || undefined} onChange={(e) => onChange(e.target.value)} />
+      <Textarea id={id} maxLength={most} value={value} aria-invalid={bad || undefined} onChange={(e) => onChange(e.target.value)} />
+      {most - value.length < 500 && <FieldDescription>{most - value.length} characters left</FieldDescription>}
     </Field>
   )
 }
@@ -128,7 +129,7 @@ export function MockAnswer({ need, stale }: { need: Need; stale?: boolean }) {
   if (need.kind === "mock" && need.mock.gone) return <MockDecide mock={need.mock} />
   return (
     <>
-      <TextField id={box} label="What must change, or a comment" value={text} onChange={setText} bad={bad} />
+      <TextField id={box} label="What must change, or a comment" most={20000} value={text} onChange={setText} bad={bad} />
       <Buttons>
         <Button disabled={sending || stale} onClick={() => say("approve", "")}>
           Approve

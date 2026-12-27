@@ -1,5 +1,10 @@
 (()=>{const c=__CONFIG__;let used=false;const timers={};
 const post=d=>fetch(c.url,{method:'POST',mode:'no-cors',body:JSON.stringify({version:c.version,at:Date.now(),...d})}).catch(()=>{});
+const full={};let named=false;
+window.cowtree={note:({screen,name,status=null,note=''}={})=>{if(!screen)return;named=true;const n=String(name||screen).slice(0,120),d={sid:String(screen),screen:n,status,note:String(note).slice(0,20000)};
+if(parent!==window)parent.postMessage({cowtreeScreen:d},'*');
+if(used&&(status||note||full[n])){full[n]=!!(status||note);later('m'+n,d)}}};
+addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='cowtree:apply')c.version=e.data.version});
 const later=(id,d)=>{clearTimeout(timers[id]?.[0]);timers[id]=[setTimeout(()=>{delete timers[id];post(d)},300),d]};
 const flush=()=>{for(const id in timers){clearTimeout(timers[id][0]);post(timers[id][1]);delete timers[id]}};
 for(const e of ['pointerdown','keydown','input'])addEventListener(e,()=>used=true,true);
@@ -13,4 +18,4 @@ const l=t.labels?.[0]??(t.previousElementSibling?.tagName==='LABEL'?t.previousEl
 const words=l?[...l.childNodes].filter(n=>n!==t&&!n.contains?.(t)).map(n=>n.textContent).join(' ').trim():'';
 const name=t.getAttribute('aria-label')||words||t.placeholder||t.name||t.id||'Note';
 const screen=(name.match(/“(.+?)”/)?.[1]??name).slice(0,120);
-later('s'+screen,{screen,note:t.value})},true)})();
+const note=t.value;setTimeout(()=>{if(!named)later('s'+screen,{screen,note})})},true)})();
