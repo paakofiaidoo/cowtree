@@ -3,6 +3,7 @@ mod board;
 mod care;
 mod chat;
 mod dedupe;
+mod design;
 mod files;
 mod hub;
 mod keep;
@@ -29,6 +30,7 @@ fn main() {
         Some("dedupe") => dedupe::main(rest),
         Some("owned") => owned::main(rest),
         Some("serve") => web::serve(),
+        Some("design") => design::main(rest),
         _ => {
             eprintln!("cowtree-core: called by bin/cowtree");
             2

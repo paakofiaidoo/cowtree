@@ -9,6 +9,7 @@ import { HomePage } from "./pages/home/home-page"
 import { AddPage } from "./pages/later/add-page"
 import { MemoryPage } from "./pages/later/memory-page"
 import { MocksPage } from "./pages/later/mocks-page"
+import { DesignPage } from "./pages/design/design-page"
 import { ProgressPage } from "./pages/later/progress-page"
 import { PullDialog } from "./pages/pulls/pull-dialog"
 import { PullsPage } from "./pages/pulls/pulls-page"
@@ -31,6 +32,7 @@ const VIEWS: Record<Page, ComponentType> = {
   tests: TestsPage,
   prog: ProgressPage,
   mocks: MocksPage,
+  design: DesignPage,
   agents: AgentsPage,
   memory: MemoryPage,
   add: AddPage,

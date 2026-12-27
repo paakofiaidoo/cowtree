@@ -17,7 +17,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -109,7 +109,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY", "COWTREE_DESIGN", "COWTREE_DESIGN_PORT"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -196,7 +196,8 @@ fn serving() -> Res<()> {
         }
     };
     hub::set_option(&db, "web_ready", &port)?;
-    let site = Arc::new(Site { port: number, exe: exe.clone(), clients: AtomicUsize::new(0) });
+    let site = Arc::new(Site { port: number, editor: false, exe: exe.clone(), clients: AtomicUsize::new(0) });
+    editor_up(number, &exe);
     std::thread::spawn(move || accept(&listener, &site));
     // The merge queue asks GitHub, which is slow, so it has a thread and a connection of its own.
     std::thread::spawn(|| loop {
@@ -587,6 +588,8 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
 
 struct Site {
     port: u16,
+    /// The port of the design editor: it serves the editor and its tickets, and nothing of the hub.
+    editor: bool,
     exe: PathBuf,
     clients: AtomicUsize,
 }
@@ -702,7 +705,11 @@ impl Client<'_> {
         let size = r.header("Content-Length");
         if r.times("Transfer-Encoding") > 0 || r.times("Content-Length") > 1 || !size.bytes().all(|b| b.is_ascii_digit()) { return self.reject(400, "the request is not right") }
         let size = if size.is_empty() { 0 } else { size.parse().unwrap_or(usize::MAX) };
-        let limit = if r.path.starts_with("/api/file?") { crate::files::MAX_FILE } else { MAX_BODY };
+        let limit = match (self.site.editor, r.path.starts_with("/api/file?")) {
+            (true, _) => crate::design::MAX_DESIGN,
+            (false, true) => crate::files::MAX_FILE,
+            (false, false) => MAX_BODY,
+        };
         if size > limit { return self.reject(413, "too long") }
         if self.buf.len() < size && r.header("Expect").eq_ignore_ascii_case("100-continue") { self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")? }
         while self.buf.len() < size { self.fill(deadline)? }
@@ -716,7 +723,11 @@ impl Client<'_> {
     }
 
     fn guarded(&mut self, r: &Request, body: &[u8]) -> io::Result<()> {
-        let done = hub::connect(false).map_err(Fail::from).and_then(|db| if r.method == "POST" { self.post(&db, r, body) } else { self.get(&db, r) });
+        let done = hub::connect(false).map_err(Fail::from).and_then(|db| match (self.site.editor, r.method == "POST") {
+            (true, _) => self.editor(&db, r, body),
+            (false, true) => self.post(&db, r, body),
+            (false, false) => self.get(&db, r),
+        });
         match done {
             Ok(()) => Ok(()),
             Err(Fail::Hub(Error::Refused(e))) => self.send(409, &error(&e), JSON, &[]),
@@ -731,7 +742,9 @@ impl Client<'_> {
 
     fn send(&mut self, code: u16, data: &[u8], kind: &str, more: &[(&str, &str)]) -> io::Result<()> {
         let mut head = format!("HTTP/1.1 {code} {}\r\nServer: cowtree\r\nDate: {}\r\n", reason(code), chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT"));
-        if code != 304 { head += &format!("Content-Type: {kind}; charset=utf-8\r\nContent-Length: {}\r\n", data.len()) }
+        // A browser compiles WASM only from the bare type.
+        let charset = if kind == "application/wasm" { "" } else { "; charset=utf-8" };
+        if code != 304 { head += &format!("Content-Type: {kind}{charset}\r\nContent-Length: {}\r\n", data.len()) }
         if !more.iter().any(|h| h.0 == "Cache-Control") { head += "Cache-Control: no-store\r\n" }
         head += "X-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\n";
         if self.close { head += "Connection: close\r\n" }
@@ -778,6 +791,7 @@ impl Client<'_> {
                 let id = query.strip_prefix("id=").and_then(|i| i.parse().ok()).ok_or(Fail::Bad)?;
                 self.json(&crate::suite::report(db, id)?)
             }
+            "/api/design" => self.json(&crate::design::list(db)?),
             "/api/examples" => self.json(&crate::suite::examples()),
             "/api/search" => {
                 let q = query.split('&').filter_map(|p| p.split_once('=')).find(|p| p.0 == "q" && !p.1.is_empty()).map_or("", |p| p.1);
@@ -828,6 +842,17 @@ impl Client<'_> {
                 _ => return Err(Fail::Bad),
             };
             return self.json(&json!({"ok": true, "said": said}));
+        }
+        if r.path == "/api/design/open" {
+            let port = EDITOR.load(Ordering::SeqCst);
+            if port == 0 || crate::design::bundle().is_none() { return self.fail(409, "the design editor is not installed: cowtree design install") }
+            let path = PathBuf::from(d.get("path").map(words).ok_or(Fail::Bad)?);
+            if !crate::design::files(&crate::design::folders(db)?).iter().any(|f| f.path == path) { return self.fail(404, "not found") }
+            let ticket = hub::token_urlsafe(24);
+            held(&TICKETS).insert(ticket.clone(), path);
+            // The same host name as the page, so the frame is allowed by both.
+            let host = r.header("Host").split(':').next().unwrap_or("127.0.0.1");
+            return self.json(&json!({"ok": true, "url": format!("http://{host}:{port}/?design={ticket}")}));
         }
         if r.path == "/api/pull" {
             if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
@@ -946,8 +971,39 @@ impl Client<'_> {
         }
     }
 
+    /// The editor is code of others, on its own origin: the hub refuses every write that comes from there.
+    fn editor(&mut self, db: &Connection, r: &Request, body: &[u8]) -> Answer<()> {
+        let path = r.path.split(['?', '#']).next().unwrap_or("");
+        let Some(bundle) = crate::design::bundle() else { return self.fail(404, "not found") };
+        if let Some((what, ticket)) = path.strip_prefix('/').and_then(|p| p.split_once('/')).filter(|p| matches!(p.0, "file" | "version")) {
+            let Some(file) = held(&TICKETS).get(ticket).cloned() else { return self.fail(404, "open the file again from the Design page") };
+            if r.method == "POST" {
+                if what != "file" || !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) { return self.fail(403, "wrong origin") }
+                let now = crate::design::save(&crate::design::folders(db)?, &file, r.header("X-Cowtree-Opened"), body)?;
+                hub::write(db, |db| hub::event(db, "user", "design changed", &format!("{}: saved in the editor", file.display())))?;
+                return self.json(&json!({"ok": true, "version": now}));
+            }
+            let data = std::fs::read(&file)?;
+            let version = crate::design::version(&data);
+            if what == "version" { return self.json(&json!({"version": version})) }
+            let name = file.file_name().unwrap_or_default().to_string_lossy().bytes().map(|b| format!("%{b:02X}")).collect::<String>();
+            return Ok(self.send(200, &data, "application/octet-stream", &[("X-Cowtree-Version", &version), ("X-Cowtree-Name", &name)])?);
+        }
+        if r.method == "POST" { return self.fail(404, "not found") }
+        let root = bundle.join("editor").canonicalize()?;
+        let rest = unquote(path.trim_start_matches('/'));
+        let Some(file) = root.join(if rest.is_empty() { "index.html" } else { &rest }).canonicalize().ok().filter(|f| f.starts_with(&root) && f.is_file()) else {
+            return self.fail(404, "not found");
+        };
+        let csp = format!("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {}", held(&HUB_ORIGINS));
+        let data = std::fs::read(&file)?;
+        Ok(self.send(200, &data, editor_kind(&file), &[("Content-Security-Policy", &csp)])?)
+    }
+
     fn page_file(&mut self, r: &Request, f: PageFile) -> Answer<()> {
-        let csp = |own: &str| format!("default-src 'none'; script-src {own}; style-src {own}; connect-src 'self'; img-src data:; frame-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+        let port = EDITOR.load(Ordering::SeqCst);
+        let frames = if port == 0 { String::new() } else { format!(" http://127.0.0.1:{port} http://localhost:{port}") };
+        let csp = |own: &str| format!("default-src 'none'; script-src {own}; style-src {own}; connect-src 'self'; img-src data:; frame-src 'self'{frames}; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
         match f {
             PageFile::Old => {
                 let nonce = hub::token_urlsafe(16);
@@ -966,6 +1022,29 @@ impl Client<'_> {
 }
 
 const JSON: &str = "application/json";
+/// Which file each open editor may read and write.
+static TICKETS: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Default::default);
+static EDITOR: AtomicU16 = AtomicU16::new(0);
+static HUB_ORIGINS: Mutex<String> = Mutex::new(String::new());
+
+/// The next port after the page, or any free one.
+fn editor_up(hub: u16, exe: &Path) {
+    let next = std::env::var("COWTREE_DESIGN_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or_else(|| hub.wrapping_add(1));
+    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, next)).or_else(|_| TcpListener::bind((Ipv4Addr::LOCALHOST, 0))) else { return };
+    let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
+    *held(&HUB_ORIGINS) = format!("http://127.0.0.1:{hub} http://localhost:{hub}");
+    EDITOR.store(port, Ordering::SeqCst);
+    let site = Arc::new(Site { port, editor: true, exe: exe.to_path_buf(), clients: AtomicUsize::new(0) });
+    std::thread::spawn(move || accept(&listener, &site));
+}
+
+fn editor_kind(file: &Path) -> &'static str {
+    match file.extension().and_then(|e| e.to_str()) {
+        Some("wasm") => "application/wasm",
+        Some("js" | "mjs") => "text/javascript",
+        _ => kind(file),
+    }
+}
 /// Shown in the frame when the agent moved or deleted the file of a mock.
 const GONE: &str = "<!doctype html><meta charset=utf-8><title>Mock file is gone</title><body style=\"font:600 2rem system-ui;display:grid;place-items:center;height:100vh;margin:0;color:#555;text-align:center\"><p>The file of this mock is gone.<br>Ask the agent to show it again.</p>";
 

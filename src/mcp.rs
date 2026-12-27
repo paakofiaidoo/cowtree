@@ -47,6 +47,8 @@ fn tools() -> Vec<Value> {
             json!({"worktree": text("worktree path"), "dry_run": flag(), "untracked": flag()}), &["worktree"]),
         tool("cowtree_sweep", "Remove worktrees whose branch is merged and tree clean. Always dry-run first.", json!({"base": text("base checkout path; omit for --all"), "dry_run": flag()}), &[]),
         tool("cowtree_config", "Show resolved configuration.", json!({"path": text("worktree path, or omit for global")}), &[]),
+        tool("cowtree_design", "See and change design files (.fig) beside mocks. args: ls [project] | tree <file> [--page <name>] [--depth <n>] | export <file> --node <id> -o <out.png> | edit <file> --say <what> -c <js, figma plugin API> | import <page.html> <new.fig>.",
+            json!({"args": {"type": "array", "items": {"type": "string"}}}), &["args"]),
         tool("cowtree_chat", CHAT, json!({"args": {"type": "array", "items": {"type": "string"}}, "text": text("free text for the command")}), &["args"]),
     ]
 }
@@ -107,7 +109,7 @@ fn call(name: &str, a: &Value, session: Option<&str>) -> (String, bool) {
         "cowtree_rm" | "cowtree_status" | "cowtree_diff" | "cowtree_adopt" | "cowtree_clear" => &["worktree"],
         "cowtree_branches" => &["base"],
         "cowtree_which" => &["branch", "base"],
-        "cowtree_chat" => &["args"],
+        "cowtree_chat" | "cowtree_design" => &["args"],
         "cowtree_ls" | "cowtree_sweep" | "cowtree_config" => &[],
         _ => return (format!("unknown tool {name}"), true),
     };

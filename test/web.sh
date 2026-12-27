@@ -4,6 +4,8 @@ set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
 T=$(mktemp -d); export COWTREE_HUB="$T/hub" PYTHONDONTWRITEBYTECODE=1
 export COWTREE_WAKE=0
+# a stand-in for the installed design editor
+export COWTREE_DESIGN="$T/design"; mkdir -p "$T/design/editor"; echo "editor page" >"$T/design/editor/index.html"; echo wasm >"$T/design/editor/a.wasm"; echo secret >"$T/design/secret.txt"
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
 trap 'as M page --stop >/dev/null 2>&1 || true; rm -rf "$T"' EXIT
@@ -116,6 +118,23 @@ s=$(get /api/state); TOK2=$(field "[m['token'] for m in d['mocks'] if m['title']
 out=$(curl -sS -m 10 -D - "$U/mock/2/$TOK2/"); has "$out" "404 Not Found" "gone mock"; has "$out" "The file of this mock is gone" "gone text"; has "$out" "sandbox allow-scripts" "gone page is sandboxed"
 has "$(post /api/mock '{"id":2,"what":"approve"}')" "cannot be approved" "approve what is gone"
 has "$(post /api/mock '{"id":2,"what":"disapprove","text":"file gone"}')" "to alice" "dismiss"; has "$(as A inbox)" "mock 2 v1 disapproved: file gone" "dismiss message"
+# design: the editor has its own port; it reads and writes only the file of its ticket
+echo old >"$T/mock/a.fig"; FIG=$(python3 -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$T/mock/a.fig")
+has "$(get /api/design)" "$FIG" "design list"
+out=$(post /api/design/open "{\"path\":\"$T/other/s.txt\"}"); has "$out" "not found" "a file that is no design"
+ED=$(field "d['url']" <<<"$(post /api/design/open "{\"path\":\"$FIG\"}")"); E=${ED%%/\?*}; TICKET=${ED##*=}
+[ "$E" != "$U" ] || fail "the editor shares the origin of the page"
+has "$(curl -sS -m 10 "$E/")" "editor page" "editor index"
+has "$(curl -sS -m 10 -D - -o /dev/null "$E/a.wasm" | tr -d '\r')" "Content-Type: application/wasm" "wasm type"
+for bad in "/../secret.txt" "/..%2Fsecret.txt" "/api/state" "/file/wrong"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$E$bad")" = 404 ] || fail "editor served: $bad"; done
+V=$(curl -sS -m 10 -D - -o /dev/null "$E/file/$TICKET" | tr -d '\r' | sed -n 's/^X-Cowtree-Version: //p')
+write() { curl -sS -m 10 -H "Origin: $1" -H "X-Cowtree-Opened: $2" --data-binary "$3" "$E/file/$TICKET"; }
+has "$(write "$U" "$V" new)" "wrong origin" "a write from another origin"
+has "$(write "$E" "$V" new)" '"ok": true' "save"
+has "$(write "$E" "$V" late)" "changed on disk" "second writer"
+[ "$(cat "$FIG")" = new ] || fail "design file: $(cat "$FIG")"
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$J" -H "Origin: $E" -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "the editor can approve a mock"
+
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
 out=$(post /api/mock '{"id":1,"what":"changes"}'); has "$out" "write what must change" "changes without text"
