@@ -38,6 +38,13 @@ if command -v node >/dev/null; then
   node --check "$T/page.js" || fail "the script of the page does not parse"
 fi
 
+# a mock fills the note box only from the big frame, and both pages send nothing by themselves
+for f in lib/web.html ui/src/pages/later/mocks-page.tsx; do
+  l=$(sed -n '/cowtreeMockNote/,/focus()/p' "$(dirname "$CT")/../$f")
+  has "$l" "e.source !==" "$f takes a note from any window"; has "$l" "slice(0, 2000)" "$f has no limit"
+  hasnt "$l" "/api/" "$f: a mock sends an answer"; hasnt "$l" 'act(' "$f: a mock sends an answer"
+done
+
 # the PIN: set once, then needed
 has "$(get /api/me)" '"pin": false' "pin before"
 has "$(post /api/pin '{"pin":"12"}')" "4 to 12 digits" "short pin"
