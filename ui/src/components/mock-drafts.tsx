@@ -6,10 +6,10 @@ import { useDraft } from "@/state/forms"
 const BOX = "Answer box"
 
 /** The answer box is kept in the hub as the person types, and comes back after a reload. */
-export function useKeptAnswer(mock: Mock) {
-  const [text, setText] = useDraft(`mock${mock.id}-text`, "")
+export function useKeptAnswer(mock?: Mock) {
+  const [text, setText] = useDraft(`mock${mock?.id}-text`, "")
   const seen = useRef(text)
-  const kept = mock.drafts?.find((d) => d.screen === BOX)?.note
+  const kept = mock?.drafts?.find((d) => d.screen === BOX)?.note
   const restored = useRef(false)
   useEffect(() => {
     if (restored.current) return
@@ -19,16 +19,17 @@ export function useKeptAnswer(mock: Mock) {
       setText(kept)
     }
   }, [text, kept, setText])
-  const address = mockAddress(mock)
+  const address = mock && mockAddress(mock)
+  const version = mock?.version
   useEffect(() => {
-    if (seen.current === text) return
+    if (!address || seen.current === text) return
     const send = () => {
       seen.current = text
-      void fetch(`${address}.draft`, { method: "POST", body: JSON.stringify({ version: mock.version, at: Date.now(), screen: BOX, note: text }) })
+      void fetch(`${address}.draft`, { method: "POST", body: JSON.stringify({ version, at: Date.now(), screen: BOX, note: text }) })
     }
     const wait = setTimeout(send, 400)
     return () => clearTimeout(wait)
-  }, [text, address, mock.version])
+  }, [text, address, version])
 }
 
 export function Drafts({ mock }: { mock: Mock }) {

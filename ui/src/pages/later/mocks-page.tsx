@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
-import { Drafts, useKeptAnswer } from "@/components/mock-drafts"
+import { Drafts } from "@/components/mock-drafts"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
 import { Ago } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
@@ -144,7 +144,9 @@ export function Big({ mock: m }: { mock: Mock }) {
   const [width, setWidth] = useState<string>("full")
   const src = mockAddress(m)
   const frame = useMockNote(m.id)
-  useKeptAnswer(m)
+  // A new version waits for a press, so the frame is never drawn again under what the person types.
+  const [shown, setShown] = useState(m.version)
+  const stale = m.version > shown
   const designs = useDesigns()
   const design = designs?.installed ? designs.files.find((f) => f.mocks.includes(m.id)) : undefined
   return (
@@ -172,12 +174,17 @@ export function Big({ mock: m }: { mock: Mock }) {
             Open in a new tab
           </Button>
         </div>
+        {stale && (
+          <Button variant="outline" className="self-start" onClick={() => setShown(m.version)}>
+            Version {m.version} is ready. Show it
+          </Button>
+        )}
         <div className="min-h-0 flex-1 overflow-x-auto">
           <iframe
             ref={frame}
-            key={m.version}
+            key={shown}
             title="Preview of the mock"
-            src={`${src}?v=${m.version}`}
+            src={`${src}?v=${shown}`}
             sandbox="allow-scripts"
             className={`mx-auto block h-full rounded-lg border bg-white ${width === "390" ? "w-[390px]" : width === "768" ? "w-[768px]" : "w-full"}`}
           />
@@ -190,7 +197,12 @@ export function Big({ mock: m }: { mock: Mock }) {
         </p>
         <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
         <Answered mock={m} />
-        <MockAnswer key={m.id} need={{ key: "mock" + m.id, kind: "mock", id: m.id, agent: m.agent, mock: m } as Parameters<typeof MockAnswer>[0]["need"]} />
+        {(m.status === "approved" || m.status === "changes" || m.status === "disapproved") && (
+          <p role="status" className="text-sm font-medium">
+            Sent to {nameOf(s, m.agent)}. It is in your chat.
+          </p>
+        )}
+        <MockAnswer key={m.id} stale={stale} need={{ key: "mock" + m.id, kind: "mock", id: m.id, agent: m.agent, mock: m } as Parameters<typeof MockAnswer>[0]["need"]} />
         <Drafts mock={m} />
         {m.past && (
           <section className="flex flex-col gap-1 border-t pt-3 text-sm">

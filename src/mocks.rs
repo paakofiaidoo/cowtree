@@ -9,6 +9,8 @@ create table if not exists mock_answers(id integer primary key autoincrement, mo
 create index if not exists mock_answers_mock on mock_answers(mock, version);
 create table if not exists mock_drafts(mock integer not null, version integer not null, screen text not null, note text not null,
   at real not null, primary key(mock, version, screen));
+create table if not exists mock_sent(mock integer not null, version integer not null, screen text not null, note text not null,
+  primary key(mock, version, screen));
 create table if not exists mock_store(mock integer not null, key text not null, value text not null, at real not null, primary key(mock, key));
 ";
 
@@ -50,6 +52,23 @@ pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
     Ok(())
 }
 
+/// The notes per screen that the person typed and did not send yet: the newest of each screen. Empty when there are none.
+pub fn unsent(db: &Connection, id: i64, version: i64, said: &str) -> Res<String> {
+    let sql = "select d.version, d.screen, d.note from mock_drafts d left join mock_sent s on s.mock=d.mock and s.version=d.version and s.screen=d.screen
+      where d.mock=?1 and d.screen<>?2 and s.note is not d.note and d.version=(select max(version) from mock_drafts where mock=d.mock and screen=d.screen) order by d.screen";
+    let found = rows(db, sql, params![id, ANSWER], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+    let lines: Vec<String> = found.iter().filter(|n| !said.contains(n.2.trim())).map(|(v, screen, note)| {
+        let older = if *v == version { String::new() } else { format!(" (written on version {v})") };
+        format!("- {screen}{older}: {}", clean(note).trim())
+    }).collect();
+    Ok(if lines.is_empty() { String::new() } else { format!("\nNotes per screen:\n{}", lines.join("\n")) })
+}
+
+pub fn sent(db: &Connection, id: i64) -> Res<()> {
+    db.execute("insert or replace into mock_sent select mock, version, screen, note from mock_drafts where mock=?", [id])?;
+    Ok(())
+}
+
 /// The script that goes into a mock page: a sandbox has no storage of its own, so the hub is its storage.
 pub fn keeper(db: &Connection, id: i64, url: &str) -> Res<String> {
     let version = one(db, "select version from mocks where id=?", [id], |r| r.get::<_, i64>(0))?.unwrap_or(0);
@@ -71,7 +90,9 @@ pub fn disapprove(db: &Connection, id: i64, agent: &str, version: i64, note: &st
     keep(db, id, version, "disapproved", &note)?;
     event(db, "user", "mock disapproved", &format!("mock {id}"))?;
     let more = if note.is_empty() { String::new() } else { format!(": {note}") };
-    let n = tell(db, "user", agent, &format!("mock {id} v{version} disapproved{more}"))?;
+    let notes = unsent(db, id, version, &note)?;
+    let n = tell(db, "user", agent, &format!("mock {id} v{version} disapproved{more}{notes}"))?;
+    sent(db, id)?;
     Ok(format!("sent #{n} to {agent}"))
 }
 

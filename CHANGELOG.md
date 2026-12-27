@@ -1,5 +1,10 @@
 # Changes
 
+## 0.37.0 — 2026-12-27
+
+- What you send on a mock shows in your chat with every screen note and link
+- A new version of an open mock waits for your press
+
 ## 0.36.0 — 2026-12-27
 
 - What you type in a mock is kept as you type: it survives a reload and a new version
