@@ -35,7 +35,8 @@ has "$(as B inbox)" "hello bob" inbox
 has "$(as B inbox)" "no new messages" "shown twice"
 as M send all "to everyone" >/dev/null
 has "$(as A inbox)" "to everyone" all-a; has "$(as B inbox)" "to everyone" all-b; has "$(as M inbox)" "no new" all-self
-as A send all "any seat writes to everyone" >/dev/null; has "$(as B inbox)" "any seat writes to everyone" "all from a seat"; as M inbox >/dev/null
+no "only the master or a lead writes to all" as A send all "a seat writes to everyone"; has "$(as B inbox)" "no new" "a seat reached everyone"
+as B send all "a lead writes to everyone" >/dev/null; has "$(as A inbox)" "a lead writes to everyone" "all from a lead"; as M inbox >/dev/null
 no "no agent carol" as A send carol hi
 printf 'line one\nline two\n' | as A send bob - >/dev/null; has "$(as B inbox)" "  | line two" stdin
 has "$(as M projects cowtree "Lykafrica gateway")" "#lykafrica" projects; no "no channel" as A send "#nope" hi

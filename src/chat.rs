@@ -1020,6 +1020,9 @@ fn send(a: &Args, ask: bool) -> Res<()> {
             if ask {
                 return refused("ask one agent, not a room");
             }
+            if to == "all" && who.role == "agent" {
+                return refused("only the master or a lead writes to all. Write to the master, to one agent or to a #channel");
+            }
         } else {
             if agent(db, &to)?.is_none_or(|t| t.status == "removed") {
                 let active = rows(db, "select name from agents where status='active' order by name", [], |r| r.get::<_, String>(0))?;

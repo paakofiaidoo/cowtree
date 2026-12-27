@@ -152,8 +152,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
 |---|---|
 | everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`, `queue` (master also `queue on|off|never`); `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
-| master (one) | also `send all`, `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
-| master, lead | `page [--port <n>] [--stop]` |
+| master (one) | also `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
+| master, lead | `send all`; `page [--port <n>] [--stop]` |
 | person on the page | answer a question, say yes or no to a `request`, give an order, write to an agent or to all, invite an agent |
 | person at a terminal | `approve`, `deny`, `say`, `recover`, `page`, `cowtree term attach` |
 
