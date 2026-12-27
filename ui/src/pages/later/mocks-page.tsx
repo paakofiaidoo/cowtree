@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
-import { Page, PageHead } from "@/components/page-head"
 import { Ago } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -13,9 +12,9 @@ import { nameOf } from "@/data/agents"
 import { useHub } from "@/data/hub"
 import { useDraft } from "@/state/forms"
 import type { Mock } from "@/data/types"
-import { openPage, view } from "@/state/view"
+import { view } from "@/state/view"
 import { useDesigns } from "@/data/design"
-import { open as openInDesign } from "../design/design-page"
+import { open as openInDesign } from "../design/open"
 import { MockAnswer } from "../chat/need-card"
 
 const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"], changing: ["Being changed", "secondary"], disapproved: ["Disapproved", "destructive"] } as const
@@ -44,57 +43,72 @@ const WIDTHS = [
   ["full", "Full width"],
 ] as const
 
-export function MocksPage() {
+function MockCard({ mock: m }: { mock: Mock }) {
   const s = useHub((x) => x)
-  const open = view.use((v) => v.mock)
-  const mock = s.mocks.find((m) => m.id === open)
+  return (
+    <Card className="h-full gap-3 pt-3">
+      <CardContent className="flex flex-col gap-2 px-3">
+        <MockPreview mock={m} />
+        <Button variant="link" className="h-auto justify-start p-0 text-left text-base font-semibold whitespace-normal text-foreground" onClick={() => view.set({ mock: m.id })}>
+          {m.title}
+        </Button>
+        <p className="text-sm break-words text-muted-foreground">
+          {m.product && m.product + ". "}From {nameOf(s, m.agent)}, version {m.version}, <Ago at={m.at} />
+        </p>
+        <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
+        <Answered mock={m} />
+        {m.status === "open" && <MockDecide mock={m} />}
+      </CardContent>
+    </Card>
+  )
+}
+
+function Cards({ mocks }: { mocks: Mock[] }) {
+  return (
+    <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {mocks.map((m) => (
+        <li key={m.id} data-id={m.id}>
+          <MockCard mock={m} />
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/** What waits for the person, newest first. */
+export function ToApprove() {
+  const mocks = useHub((x) => x.mocks)
+  const waiting = mocks.filter((m) => m.status === "open").sort((a, b) => b.at - a.at)
+  return waiting.length ? <Cards mocks={waiting} /> : <p className="text-sm text-muted-foreground">{FIRST.open}</p>
+}
+
+export function AllMocks() {
+  const s = useHub((x) => x)
   const [picked, setFilter] = useState<Filter | null>(null)
   const count = (f: Filter) => s.mocks.filter((m) => group(m) === f).length
   const filter = picked ?? (count("open") || !s.mocks.length ? "open" : "approved")
   const shown = s.mocks.filter((m) => group(m) === filter)
-  if (mock) return <Big mock={mock} />
+  if (!s.mocks.length)
+    return (
+      <Empty>
+        <EmptyHeader>
+          <EmptyTitle>No mocks yet</EmptyTitle>
+          <EmptyDescription>An agent shows one with: cowtree chat mock &lt;file&gt; &lt;title&gt;</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    )
   return (
-    <Page>
-      <PageHead title="Mocks" text="Screens the agents drew before they build them. Open one to look at it and answer." />
-      {s.mocks.length === 0 && (
-        <Empty>
-          <EmptyHeader>
-            <EmptyTitle>No mocks yet</EmptyTitle>
-            <EmptyDescription>An agent shows one with: cowtree chat mock &lt;file&gt; &lt;title&gt;</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      )}
-      {s.mocks.length > 0 && (
-        <ToggleGroup variant="outline" value={[filter]} onValueChange={(v) => v[0] && setFilter(v[0] as Filter)} aria-label="Which mocks to show">
-          {FILTERS.map(([f, name]) => (
-            <ToggleGroupItem key={f} value={f}>
-              {name} {count(f)}
-            </ToggleGroupItem>
-          ))}
-        </ToggleGroup>
-      )}
-      {s.mocks.length > 0 && shown.length === 0 && <p className="text-sm text-muted-foreground">{FIRST[filter]}</p>}
-      <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {shown.map((m) => (
-          <li key={m.id} data-id={m.id}>
-            <Card className="h-full gap-3 pt-3">
-              <CardContent className="flex flex-col gap-2 px-3">
-                <MockPreview mock={m} />
-                <Button variant="link" className="h-auto justify-start p-0 text-left text-base font-semibold whitespace-normal text-foreground" onClick={() => view.set({ mock: m.id })}>
-                  {m.title}
-                </Button>
-                <p className="text-sm text-muted-foreground">
-                  From {nameOf(s, m.agent)}, version {m.version}, <Ago at={m.at} />
-                </p>
-                <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
-                <Answered mock={m} />
-                {m.status === "open" && <MockDecide mock={m} />}
-              </CardContent>
-            </Card>
-          </li>
+    <>
+      <ToggleGroup variant="outline" className="flex-wrap" value={[filter]} onValueChange={(v) => v[0] && setFilter(v[0] as Filter)} aria-label="Which mocks to show">
+        {FILTERS.map(([f, name]) => (
+          <ToggleGroupItem key={f} value={f}>
+            {name} {count(f)}
+          </ToggleGroupItem>
         ))}
-      </ul>
-    </Page>
+      </ToggleGroup>
+      {shown.length === 0 && <p className="text-sm text-muted-foreground">{FIRST[filter]}</p>}
+      <Cards mocks={shown} />
+    </>
   )
 }
 
@@ -119,7 +133,7 @@ function useMockNote(id: number) {
   return frame
 }
 
-function Big({ mock: m }: { mock: Mock }) {
+export function Big({ mock: m }: { mock: Mock }) {
   const s = useHub((x) => x)
   const [width, setWidth] = useState<string>("full")
   const src = mockAddress(m)
@@ -132,7 +146,7 @@ function Big({ mock: m }: { mock: Mock }) {
         <div className="flex flex-wrap items-center gap-2">
           <Button variant="ghost" onClick={() => view.set({ mock: 0 })}>
             <ArrowLeftIcon data-icon="inline-start" />
-            Mocks
+            Design
           </Button>
           <h1 className="min-w-0 flex-1 truncate text-lg font-bold">{m.title}</h1>
           <ToggleGroup variant="outline" value={[width]} onValueChange={(v) => v[0] && setWidth(String(v[0]))} aria-label="Width of the preview">
@@ -143,7 +157,7 @@ function Big({ mock: m }: { mock: Mock }) {
             ))}
           </ToggleGroup>
           {design && (
-            <Button variant="outline" onClick={() => void openInDesign(design.path).then(() => openPage("design"))}>
+            <Button variant="outline" onClick={() => void openInDesign(design.path).then(() => view.set({ mock: 0, designTab: "files" }))}>
               Open in Design
             </Button>
           )}

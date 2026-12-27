@@ -393,6 +393,7 @@ fn state(db: &Connection) -> Res<Value> {
         let path = m.shift_remove("path").unwrap_or_default();
         m.insert("file".into(), path.as_str().unwrap_or("").rsplit('/').next().into());
         if !Path::new(path.as_str().unwrap_or("")).is_file() { m.insert("gone".into(), true.into()); }
+        m.insert("product".into(), crate::mocks::product(path.as_str().unwrap_or("")).into());
         crate::mocks::fill(db, m)?;
     }
     let total: i64 = db.query_row("select count(*) from messages", [], |r| r.get(0))?;

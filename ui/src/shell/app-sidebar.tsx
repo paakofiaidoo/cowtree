@@ -23,7 +23,7 @@ import { openPage, type Page } from "@/state/view"
 import { LogOut } from "./log-out"
 import { useNavItem } from "./nav"
 
-const MAIN: Page[] = ["home", "chat", "you", "work", "prs", "tests", "prog", "mocks", "design", "agents"]
+const MAIN: Page[] = ["home", "chat", "you", "work", "prs", "tests", "prog", "design", "agents"]
 const LOW: Page[] = ["memory", "add"]
 
 export function AppSidebar() {

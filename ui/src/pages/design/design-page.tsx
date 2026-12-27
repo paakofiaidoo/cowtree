@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { toast } from "@/components/ui/toast"
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { AllMocks, Big, ToApprove } from "../later/mocks-page"
+import { open } from "./open"
+import { view, type DesignTab } from "@/state/view"
 import { nameOf } from "@/data/agents"
-import { editing, fileName, folderName, openDesign, useDesigns } from "@/data/design"
+import { editing, fileName, folderName, useDesigns } from "@/data/design"
 import { useHub } from "@/data/hub"
-
-export const open = (path: string) => openDesign(path).catch((e: Error) => toast.add({ title: e.message, type: "error" }))
 
 /** Stays mounted on every page while a file is open, so it keeps its edits and takes agent changes. */
 export function Editor({ file, shown }: { file: string; shown: boolean }) {
@@ -40,11 +41,39 @@ export function Editor({ file, shown }: { file: string; shown: boolean }) {
 }
 
 export function DesignPage() {
+  const mocks = useHub((x) => x.mocks)
+  const mock = mocks.find((m) => m.id === view.use((v) => v.mock))
+  const tab = view.use((v) => v.designTab)
+  if (mock) return <Big mock={mock} />
+  const waiting = mocks.filter((m) => m.status === "open").length
+  return (
+    <Page>
+      <PageHead title="Design" text="Screens and design files. What waits for your answer is first." />
+      <Tabs value={tab} onValueChange={(v) => view.set({ designTab: v as DesignTab })} orientation="vertical" className="flex-col gap-4 md:flex-row">
+        <TabsList className="w-full shrink-0 self-start md:w-44">
+          <TabsTrigger value="approve">To approve {waiting > 0 && waiting}</TabsTrigger>
+          <TabsTrigger value="files">Files</TabsTrigger>
+          <TabsTrigger value="all">All mocks</TabsTrigger>
+        </TabsList>
+        <TabsContent value="approve" className="flex min-w-0 flex-col gap-4">
+          <ToApprove />
+        </TabsContent>
+        <TabsContent value="files" className="flex min-w-0 flex-col gap-4">
+          <Files />
+        </TabsContent>
+        <TabsContent value="all" className="flex min-w-0 flex-col gap-4">
+          <AllMocks />
+        </TabsContent>
+      </Tabs>
+    </Page>
+  )
+}
+
+function Files() {
   const designs = useDesigns()
   const s = useHub((x) => x)
   return (
-    <Page>
-      <PageHead title="Design" text="Design files that lie beside the mocks. Agents see and change the same files." />
+    <>
       {!designs ? (
         <Skeleton className="h-40 w-full" />
       ) : !designs.installed ? (
@@ -100,6 +129,6 @@ export function DesignPage() {
           </ul>
         </section>
       )}
-    </Page>
+    </>
   )
 }
