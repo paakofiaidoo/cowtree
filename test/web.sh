@@ -293,7 +293,25 @@ has "$(as A inbox)" "[file] p.png · " "the seat gets the path"
 as A send boss "here it is" --file "$T/p.png" >/dev/null; has "$(get /api/state)" "[file] p.png" "a seat sends a picture"
 has "$(api "$KEY" '{"args":["send","boss","x","--file","/etc/hosts"]}')" "cannot be sent over the network" "no file over the network"
 has "$(api "$KEY" '{"args":["send","boss","y","--fil=/etc/hosts"]}')" '"ok": false' "nor with a short name"
+# what the person types in a mock is kept: through a reload and a new version, and no agent is told
+keep() { curl -sS -m 10 -H "Origin: ${3:-null}" -H 'Content-Type: text/plain' -d "$2" "$U/mock/$M/$1/.draft"; }
+mkdir -p "$T/kept"; echo '<h1>Notes</h1>' >"$T/kept/index.html"; as A mock "$T/kept/index.html" Notes screen >/dev/null
+s=$(get /api/state); M=$(field "[m['id'] for m in d['mocks'] if m['title']=='Notes screen'][0]" <<<"$s"); TOK=$(field "[m['token'] for m in d['mocks'] if m['title']=='Notes screen'][0]" <<<"$s")
+has "$(curl -sS -m 10 "$U/mock/$M/$TOK/")" "Object.defineProperty(window,'localStorage'" "a mock page has no keeper"
+has "$(keep "$TOK" '{"version":1,"at":2,"screen":"Home","note":"bigger https://example.com/a"}')" '"ok": true' "keep a note"
+has "$(keep "$TOK" '{"version":1,"at":2,"key":"review","value":"</script>mine"}')" '"ok": true' "keep storage"
+keep "$TOK" '{"version":1,"at":1,"screen":"Home","note":"older"}' >/dev/null
+has "$(keep wrong '{"version":1,"at":3,"screen":"Home","note":"x"}')" "not found" "a wrong token keeps"
+has "$(keep "$TOK" '{"version":1,"at":3,"screen":"Home","note":"x"}' http://evil.example)" "wrong origin" "another site keeps"
+page=$(curl -sS -m 10 "$U/mock/$M/$TOK/"); has "$page" '\u003c/script>mine' "storage is not back after a reload"
+s=$(get /api/state); has "$s" "bigger https://example.com/a" "note is not back"; hasnt "$s" '"older"' "an old write wins"
+hasnt "$(as A inbox)" "bigger" "a draft reached the agent"
+echo '<h1>Notes 2</h1>' >"$T/kept/index.html"; as A mock "$T/kept/index.html" Notes screen >/dev/null
+keep "$TOK" '{"version":2,"at":4,"screen":"Home","note":"on two"}' >/dev/null
+s=$(get /api/state); has "$(field "[(x['version'],x['note']) for x in [m for m in d['mocks'] if m['id']==$M][0]['drafts']]" <<<"$s")" "[(2, 'on two'), (1, 'bigger https://example.com/a')]" "drafts across versions"
+has "$(curl -sS -m 10 "$U/mock/$M/$TOK/")" "mine" "storage is lost by a new version"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi
+
 echo "PASS web: local only, PIN, answers, replies to the person, yes and no, orders, first names, invites, mocks, HTTP with a key, file box, stand-in, health check, live, restart"

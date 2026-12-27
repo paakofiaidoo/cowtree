@@ -1,5 +1,9 @@
 # Changes
 
+## 0.36.0 — 2026-12-27
+
+- What you type in a mock is kept as you type: it survives a reload and a new version
+
 ## 0.35.0 — 2026-12-27
 
 - Mocks moved into Design: To approve, Files and All mocks

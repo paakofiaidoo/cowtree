@@ -7,11 +7,56 @@ pub const SCHEMA: &str = "
 create table if not exists mock_answers(id integer primary key autoincrement, mock integer not null, version integer not null,
   status text not null, note text not null default '', at real not null);
 create index if not exists mock_answers_mock on mock_answers(mock, version);
+create table if not exists mock_drafts(mock integer not null, version integer not null, screen text not null, note text not null,
+  at real not null, primary key(mock, version, screen));
+create table if not exists mock_store(mock integer not null, key text not null, value text not null, at real not null, primary key(mock, key));
 ";
 
 pub fn keep(db: &Connection, id: i64, version: i64, status: &str, note: &str) -> Res<()> {
     db.execute("insert into mock_answers(mock,version,status,note,at) values(?,?,?,?,?)", params![id, version, status, note, now()])?;
     Ok(())
+}
+
+/// The box beside the preview. It is one field: emptied, it is gone in every version.
+const ANSWER: &str = "Answer box";
+const MOST_ROWS: i64 = 300;
+
+/// What the person types in a mock, kept as they type. It is not an answer: no agent is told.
+pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
+    let version = d.get("version").and_then(Value::as_i64).unwrap_or(0);
+    let at = d.get("at").and_then(Value::as_f64).unwrap_or(0.0);
+    let text = |k: &str| d.get(k).and_then(Value::as_str);
+    let count = |table: &str| one(db, &format!("select count(*) from {table} where mock=?"), [id], |r| r.get::<_, i64>(0)).map(|n| n.unwrap_or(0));
+    if let Some(key) = text("key") {
+        let key: String = key.chars().take(200).collect();
+        match text("value") {
+            None => { db.execute("delete from mock_store where mock=? and key=? and at<=?", params![id, key, at])?; }
+            Some(value) => {
+                if count("mock_store")? >= MOST_ROWS { return refused("this mock keeps too much") }
+                db.execute("insert into mock_store values(?,?,?,?) on conflict(mock,key) do update set value=excluded.value, at=excluded.at where excluded.at>=at", params![id, key, value, at])?;
+            }
+        }
+        return Ok(());
+    }
+    let (Some(screen), Some(note)) = (text("screen"), text("note")) else { return refused("nothing to keep") };
+    let screen: String = screen.chars().take(120).collect();
+    if note.trim().is_empty() {
+        if screen == ANSWER { db.execute("delete from mock_drafts where mock=? and screen=?", params![id, screen])?; }
+        else { db.execute("delete from mock_drafts where mock=? and version=? and screen=?", params![id, version, screen])?; }
+        return Ok(());
+    }
+    if count("mock_drafts")? >= MOST_ROWS { return refused("this mock keeps too much") }
+    db.execute("insert into mock_drafts values(?,?,?,?,?) on conflict(mock,version,screen) do update set note=excluded.note, at=excluded.at where excluded.at>=at", params![id, version, screen, note, at])?;
+    Ok(())
+}
+
+/// The script that goes into a mock page: a sandbox has no storage of its own, so the hub is its storage.
+pub fn keeper(db: &Connection, id: i64, url: &str) -> Res<String> {
+    let version = one(db, "select version from mocks where id=?", [id], |r| r.get::<_, i64>(0))?.unwrap_or(0);
+    let store: Map<String, Value> = rows(db, "select key, value from mock_store where mock=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+        .into_iter().map(|(k, v)| (k, v.into())).collect();
+    let config = json!({"url": url, "version": version, "store": store}).to_string().replace('<', "\\u003c");
+    Ok(format!("<script>{}</script>", include_str!("shim.js").replacen("__CONFIG__", &config, 1)))
 }
 
 /// Nobody approves what cannot be seen.
@@ -70,6 +115,9 @@ pub fn fill(db: &Connection, m: &mut Map<String, Value>) -> Res<()> {
         }
     }
     if !past.is_empty() { m.insert("past".into(), past.into()); }
+    let drafts = rows(db, "select version, screen, note from mock_drafts where mock=? order by version desc, at", [id],
+        |r| Ok(json!({"version": r.get::<_, i64>(0)?, "screen": r.get::<_, String>(1)?, "note": r.get::<_, String>(2)?})))?;
+    if !drafts.is_empty() { m.insert("drafts".into(), drafts.into()); }
     Ok(())
 }
 
