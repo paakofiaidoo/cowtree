@@ -831,24 +831,34 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
         "approve" => ("APPROVED", "approved"),
         "changes" => ("CHANGES ASKED", "changes"),
         "comment" => ("comment", ""),
+        "send" => ("notes", ""),
         "disapprove" => return crate::mocks::disapprove(db, id, &agent, version, text),
         _ => return refused("unknown answer"),
     };
     if what == "approve" && crate::mocks::gone(db, id)? {
         return refused("the file of this mock is gone, so it cannot be approved. Dismiss it, or ask the agent to show it again");
     }
-    let notes = crate::mocks::unsent(db, id, version, text)?;
+    // "send" hands over notes on screens: all of them, or the one named. It is no answer about the whole mock.
+    if what == "send" {
+        let notes = crate::mocks::unsent(db, id, version, "", text)?;
+        if notes.is_empty() { return refused("there is nothing new to send") }
+        let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): NOTES, not an approval{notes}"))?;
+        crate::mocks::sent(db, id, text)?;
+        event(db, "user", "mock notes", &format!("mock {id}"))?;
+        return Ok(format!("sent #{n} to {agent}"));
+    }
+    let notes = crate::mocks::unsent(db, id, version, text, "")?;
     if what != "approve" && text.is_empty() && notes.is_empty() {
         return refused(if what == "changes" { "write what must change" } else { "the text is empty" });
     }
     if !status.is_empty() {
         db.execute("update mocks set status=? where id=?", params![status, id])?;
-        crate::mocks::keep(db, id, version, status, &short(&clean(text), 300))?;
+        crate::mocks::keep(db, id, version, status, &clean(text).chars().take(crate::mocks::MOST_TEXT).collect::<String>())?;
     }
     event(db, "user", &format!("mock {}", head.to_lowercase()), &format!("mock {id}"))?;
     let more = if text.is_empty() { String::new() } else { format!(". {text}") };
     let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): {head}{more}{notes}"))?;
-    crate::mocks::sent(db, id)?;
+    crate::mocks::sent(db, id, "")?;
     Ok(format!("sent #{n} to {agent}"))
 }
 

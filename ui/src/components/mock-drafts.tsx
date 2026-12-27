@@ -37,12 +37,13 @@ export function Drafts({ mock }: { mock: Mock }) {
   if (!notes?.length) return null
   return (
     <section className="flex flex-col gap-1 border-t pt-3 text-sm">
-      <h3 className="font-bold">Notes you typed</h3>
+      <h3 className="font-bold">Your screen notes ({notes.length})</h3>
       <p className="text-muted-foreground">Kept here. The agent sees them only when you send.</p>
       <ul className="flex flex-col gap-2">
         {notes.map((d) => (
           <li key={`${d.version} ${d.screen}`} className="break-words whitespace-pre-wrap">
             <span className="font-semibold">{d.screen}</span>
+            {d.status && <span> · {d.status === "ok" ? "OK" : "change"}</span>}
             {d.version !== mock.version && <span className="text-muted-foreground"> (written on version {d.version})</span>}
             <br />
             {d.note}

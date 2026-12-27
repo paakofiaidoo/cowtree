@@ -43,7 +43,7 @@ fi
 # a mock fills the note box only from the big frame, and both pages send nothing by themselves
 for f in lib/web.html ui/src/pages/later/mocks-page.tsx; do
   l=$(sed -n '/cowtreeMockNote/,/focus()/p' "$(dirname "$CT")/../$f")
-  has "$l" "e.source !==" "$f takes a note from any window"; has "$l" "slice(0, 2000)" "$f has no limit"
+  has "$l" "e.source !==" "$f takes a note from any window"; has "$l" "slice(0, 20000)" "$f has no limit"
   hasnt "$l" "/api/" "$f: a mock sends an answer"; hasnt "$l" 'act(' "$f: a mock sends an answer"
 done
 
@@ -318,6 +318,16 @@ keep "$TOK" '{"version":2,"at":5,"screen":"Shop","note":"see https://example.com
 post /api/mock '{"id":'"$M"',"what":"comment","text":""}' >/dev/null
 said=$(field "[m['text'] for m in d['messages'] if m['sender']=='user' and m['recipient']=='alice'][-1]" <<<"$(get /api/state)")
 has "$said" "- Shop: see https://example.com/b" "the link is lost"; hasnt "$said" "- Home" "a sent note goes twice"
+# one screen sent from under the mock: marks count, long text stays whole, the mock stays waiting for its approval
+long=$(python3 -c 'print("x"*9000+" end")')
+keep "$TOK" '{"version":2,"at":6,"sid":"pay","screen":"Pay","status":"ok","note":""}' >/dev/null
+keep "$TOK" '{"version":2,"at":6,"sid":"car","screen":"Car","status":"change","note":"'"$long"'"}' >/dev/null
+has "$(post /api/mock '{"id":'"$M"',"what":"send","text":"Pay"}')" "to alice" "send one screen"
+said=$(field "[m['text'] for m in d['messages'] if m['sender']=='user' and m['recipient']=='alice'][-1]" <<<"$(get /api/state)")
+has "$said" "NOTES, not an approval" "a note looks like an approval"; has "$said" "- Pay: OK" "an OK is lost"; hasnt "$said" "- Car" "one screen sent more"
+has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "to alice" "send all"
+has "$(get /api/state)" "x end" "a long note is cut"
+has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "nothing new" "sent twice"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

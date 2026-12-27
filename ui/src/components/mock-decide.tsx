@@ -43,7 +43,7 @@ export function DisapproveButton({ mock }: { mock: Mock }) {
             </DialogHeader>
             <Field>
               <FieldLabel htmlFor={box}>Note (not required)</FieldLabel>
-              <Input id={box} maxLength={300} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
+              <Input id={box} maxLength={20000} autoComplete="off" value={text} onChange={(e) => setText(e.target.value)} />
               <FieldDescription>One line is enough.</FieldDescription>
               <SendNote note={note} />
             </Field>

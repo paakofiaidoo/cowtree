@@ -575,7 +575,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
             hub::join_text(&name, &hub::invite(db, "user", &name, role, &tool)?.0, &tool)
         }
         "give" => board::give(db, num()?, &need("to")?)?,
-        "mock" => hub::mock_say(db, num()?, &need("what")?, &note()?)?,
+        "mock" => hub::mock_say(db, num()?, &need("what")?, &hub::clean(&maybe("text")).trim().chars().take(crate::mocks::MOST_TEXT).collect::<String>())?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
         "confirm" => hub::confirm(db, "user", &need("name")?)?,
@@ -721,7 +721,7 @@ impl Client<'_> {
         let limit = match (self.site.editor, r.path.starts_with("/api/file?")) {
             (true, _) => crate::design::MAX_DESIGN,
             (false, true) => crate::files::MAX_FILE,
-            (false, false) if r.path.starts_with("/mock/") => MAX_DRAFT,
+            (false, false) if r.path.starts_with("/mock/") || r.path == "/api/mock" => MAX_DRAFT,
             (false, false) => MAX_BODY,
         };
         if size > limit { return self.reject(413, "too long") }

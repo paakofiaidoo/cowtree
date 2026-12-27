@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
+import { NewVersion, SendScreen } from "@/components/mock-live"
 import { Drafts } from "@/components/mock-drafts"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
 import { Ago } from "@/components/time"
@@ -129,8 +130,8 @@ function useMockNote(id: number) {
       const note: unknown = e.data?.cowtreeMockNote
       if (!frame.current || e.source !== frame.current.contentWindow || typeof note !== "string") return
       const own = (last.current ? text.replace(last.current, "") : text).trim()
-      last.current = note.slice(0, 2000)
-      setText([own, last.current].filter(Boolean).join("\n").slice(0, 2000))
+      last.current = note.slice(0, 20000)
+      setText([own, last.current].filter(Boolean).join("\n").slice(0, 20000))
       document.getElementById(box)?.focus()
     }
     addEventListener("message", take)
@@ -146,7 +147,8 @@ export function Big({ mock: m }: { mock: Mock }) {
   const frame = useMockNote(m.id)
   // A new version waits for a press, so the frame is never drawn again under what the person types.
   const [shown, setShown] = useState(m.version)
-  const stale = m.version > shown
+  const [seen, setSeen] = useState(m.version)
+  const stale = m.version > seen
   const designs = useDesigns()
   const design = designs?.installed ? designs.files.find((f) => f.mocks.includes(m.id)) : undefined
   return (
@@ -174,11 +176,7 @@ export function Big({ mock: m }: { mock: Mock }) {
             Open in a new tab
           </Button>
         </div>
-        {stale && (
-          <Button variant="outline" className="self-start" onClick={() => setShown(m.version)}>
-            Version {m.version} is ready. Show it
-          </Button>
-        )}
+        <NewVersion mock={m} frame={frame} seen={seen} onSeen={setSeen} onReload={() => setShown(m.version)} />
         <div className="min-h-0 flex-1 overflow-x-auto">
           <iframe
             ref={frame}
@@ -189,6 +187,7 @@ export function Big({ mock: m }: { mock: Mock }) {
             className={`mx-auto block h-full rounded-lg border bg-white ${width === "390" ? "w-[390px]" : width === "768" ? "w-[768px]" : "w-full"}`}
           />
         </div>
+        <SendScreen mock={m} frame={frame} />
       </div>
       <aside className="flex w-full shrink-0 flex-col gap-3 border-t p-4 lg:w-80 lg:overflow-y-auto lg:border-t-0 lg:border-l">
         <h2 className="font-bold">Your answer</h2>

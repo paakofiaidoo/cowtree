@@ -58,7 +58,7 @@ export type Task = {
 export type NoteKind = "state" | "rule" | "decision" | "learning"
 export type Note = { id: number; kind: NoteKind; topic: string; text: string; author: string; at: number }
 export type MockStatus = "open" | "approved" | "changes" | "changing" | "disapproved"
-export type Mock = { id: number; agent: string; title: string; file: string; product: string; token: string; status: MockStatus; version: number; at: number; note?: string; answered?: number; gone?: boolean; drafts?: { version: number; screen: string; note: string }[]; past?: { version: number; status: MockStatus; note: string; at: number }[] }
+export type Mock = { id: number; agent: string; title: string; file: string; product: string; token: string; status: MockStatus; version: number; at: number; note?: string; answered?: number; gone?: boolean; drafts?: { version: number; screen: string; status: "" | "ok" | "change"; note: string }[]; past?: { version: number; status: MockStatus; note: string; at: number }[] }
 export type FileLock = { path: string; agent: string; until: number }
 export type Command = { agent: string; term: string; command: string; rc: string; at: number }
 
@@ -182,7 +182,7 @@ export type Actions = {
   say: { text: string; to: string; everyone?: boolean; files?: Upload[] }
   order: { text: string; to: string }
   invite: { name: string; tool: string; lead: boolean }
-  mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove"; text: string }
+  mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove" | "send"; text: string }
   remove: { name: string }
   alias: { name: string; alias: string }
   pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix" | "yes"; head: string }
