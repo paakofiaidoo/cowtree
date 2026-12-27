@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react"
 export type Store<T> = {
   get: () => T
   set: (next: Partial<T> | ((old: T) => Partial<T>)) => void
+  subscribe: (fn: () => void) => () => void
   use: <R>(pick: (value: T) => R) => R
 }
 
@@ -16,6 +17,7 @@ export function createStore<T extends object>(first: T): Store<T> {
   }
   return {
     get: () => value,
+    subscribe,
     set: (next) => {
       const part = typeof next === "function" ? next(value) : next
       const keys = Object.keys(part) as (keyof T)[]

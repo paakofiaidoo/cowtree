@@ -1,0 +1,52 @@
+import { spawn, execFileSync } from 'node:child_process'
+const [chrome, url, dir] = process.argv.slice(2)
+const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+const p = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${dir}`, '--no-first-run', '--window-size=1400,900', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+const fail = (why) => { console.error('FAIL', why); p.kill(); process.exit(1) }
+setTimeout(() => fail('the page test took more than 90 seconds'), 90000).unref()
+const base = await new Promise((ok) => { let s = ''; p.stderr.on('data', (d) => { const m = /ws:\/\/([^/]+)\//.exec((s += d)); if (m) ok(m[1]) }) })
+const tab = (await (await fetch(`http://${base}/json/list`)).json()).find((t) => t.type === 'page')
+const ws = new WebSocket(tab.webSocketDebuggerUrl); await new Promise((r) => (ws.onopen = r))
+let id = 0; const open = new Map(), errors = []
+ws.onmessage = ({ data }) => {
+  const m = JSON.parse(data)
+  if (m.id) { open.get(m.id)(m.result ?? m); open.delete(m.id) }
+  if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text)
+}
+const send = (method, params = {}) => new Promise((r) => { open.set(++id, r); ws.send(JSON.stringify({ id, method, params })) })
+const js = async (expression) => (await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })).result?.value
+const until = async (what, why) => {
+  for (let i = 0; i < 80; i++) { if (await js(`!!(${what})`)) return; await wait(100) }
+  fail(`${why}. On the page: ${JSON.stringify(await js('document.body.innerText.slice(0, 400)'))} ${errors.join(' | ')}`)
+}
+const button = (name) => `[...document.querySelectorAll('button, a')].find((b) => (b.getAttribute('aria-label') || b.innerText).trim() === ${JSON.stringify(name)})`
+const press = async (name) => { await until(button(name), `no button ${name}`); await js(`${button(name)}.click()`) }
+await send('Runtime.enable'); await send('Page.enable')
+await send('Page.navigate', { url }); await until("document.querySelector('input')", 'no PIN page')
+await js("fetch('/api/pin', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin: '4321' }) }).then((r) => r.ok)")
+await js("location.hash = 'design'; setTimeout(() => location.reload(), 50); 1"); await wait(500)
+
+const frame = "document.querySelector('iframe[title=\"Preview of the mock\"]')"
+for (const name of ['Third', 'Second', 'First']) {
+  await press(name); await until(frame, `a click on the title of ${name} does not open it`)
+  await press('Design'); await until(button(`Open ${name} big`), 'no way back')
+  await press(`Open ${name} big`); await until(frame, `a click on the picture of ${name} does not open it`)
+  await press('Design')
+}
+
+// with a note: it is written as the mock writes it, by its own address
+await js("fetch('/api/state').then((r) => r.json()).then((s) => { const m = s.mocks.find((x) => x.title === 'Second'); return fetch(`/mock/${m.id}/${m.token}/.draft`, { method: 'POST', body: JSON.stringify({ sid: 'home', screen: 'Home', status: 'ok', note: 'kept words', version: 1, at: Date.now() }) }) }).then((r) => r.ok)")
+await js('setTimeout(() => location.reload(), 50); 1'); await wait(500); await press('Second'); await until("document.body.innerText.includes('kept words')", 'the note is not shown')
+
+// an update: the page loads again by itself, with the mock and the typed text
+const box = "[...document.querySelectorAll('textarea')].find((t) => t.offsetParent)"
+await until(box, 'no answer box')
+await js(`(() => { const t = ${box}; Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'half a sentence'); t.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+await js("window.old = 1; const f = window.fetch; window.fetch = async (a, b) => { const r = await f(a, b); if (!String(a).includes('/api/state')) return r; return new Response(JSON.stringify({ ...(await r.json()), version: '99.0.0' }), { status: 200, headers: { 'Content-Type': 'application/json' } }) }; 1")
+execFileSync(process.env.CT, ['chat', 'send', 'boss', 'hello'], { env: { ...process.env, COWTREE_SESSION: 'A' } })
+await until("document.body.innerText.includes('cowtree was updated')", 'an update says nothing')
+await until('!window.old', 'the page does not load again after an update')
+await until(frame, 'the mock is closed after an update')
+await until(`${box}?.value === 'half a sentence'`, 'typed text is lost after an update')
+if (errors.length) fail(errors.join(' | '))
+p.kill(); console.log('page tests passed')

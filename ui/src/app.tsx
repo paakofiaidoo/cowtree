@@ -1,5 +1,7 @@
 import { useEffect, type ComponentType } from "react"
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar"
+import { Broken } from "@/components/broken"
+import { Button } from "@/components/ui/button"
 import { live, refresh } from "./data/hub"
 import { needs } from "./data/agents"
 import { Toaster } from "@/components/ui/toast"
@@ -21,6 +23,7 @@ import { BottomBar } from "./shell/bottom-bar"
 import { Gate } from "./shell/gate"
 import { MasterBar } from "./shell/master-bar"
 import { useSidebarOpen } from "./shell/use-sidebar-open"
+import { keepAndReload, update } from "./state/reload"
 import { markRead, view, type Page } from "./state/view"
 
 const VIEWS: Record<Page, ComponentType> = {
@@ -56,14 +59,34 @@ function Shell() {
       <AppSidebar />
       <SidebarInset className="min-h-0 min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
         <MasterBar />
+        <Updated />
         {file && <Editor file={file} shown={editor} />}
-        {!editor && <View key={page === "you" ? "chat" : page} />}
+        {!editor && (
+          <Broken key={`${page === "you" ? "chat" : page} ${mock}`} onBack={mock ? () => view.set({ mock: 0 }) : undefined}>
+            <View />
+          </Broken>
+        )}
       </SidebarInset>
       <BottomBar />
       <TaskDialog />
       <PullDialog />
       <Toaster />
     </SidebarProvider>
+  )
+}
+
+function Updated() {
+  const is = update.use((u) => u.is)
+  if (!is) return null
+  return (
+    <div role="status" className="flex flex-wrap items-center gap-2 border-b p-2 text-sm font-medium">
+      {is === "now" ? "cowtree was updated. Reloading." : "cowtree was updated. Save your design file, then reload."}
+      {is === "ask" && (
+        <Button variant="outline" onClick={keepAndReload}>
+          Reload
+        </Button>
+      )}
+    </div>
   )
 }
 
