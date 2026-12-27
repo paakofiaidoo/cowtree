@@ -698,6 +698,14 @@ function connect() {
 }
 setInterval(() => { document.querySelectorAll("time[data-t]").forEach(t => { t.textContent = ago(+t.dataset.t); }); more(); }, 15000);
 addEventListener("hashchange", () => { page = location.hash.slice(1); mock = 0; render(); });
+const mockNote = new Map();
+addEventListener("message", e => {
+  const key = "mock" + mock + "t", note = e.data?.cowtreeMockNote;
+  if (!mock || e.source !== $("stage-frame").contentWindow || typeof note !== "string") return;
+  const had = $(key)?.value || drafts.get(key) || "", own = (mockNote.has(key) ? had.replace(mockNote.get(key), "") : had).trim();
+  mockNote.set(key, note.slice(0, 2000)); drafts.set(key, [own, mockNote.get(key)].filter(Boolean).join("\n").slice(0, 2000)); render();
+  const box = $(key); if (box) { box.value = drafts.get(key); box.focus(); }
+});
 
 function signIn(first) {
   if (stream) stream.close();
