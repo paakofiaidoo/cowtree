@@ -328,6 +328,9 @@ has "$said" "NOTES, not an approval" "a note looks like an approval"; has "$said
 has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "to alice" "send all"
 has "$(get /api/state)" "x end" "a long note is cut"
 has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "nothing new" "sent twice"
+echo font >"$T/kept/a.woff2"; has "$(curl -sS -m 10 -D - "$U/mock/$M/$TOK/a.woff2")" "Access-Control-Allow-Origin: *" "a font of a mock is blocked"
+hasnt "$(curl -sS -m 10 -D - "$U/mock/$M/$TOK/")" "Access-Control-Allow-Origin" "another site may read a mock"
+has "$(curl -sS -m 10 "$U/mock/$M/$TOK/")" "open this mock in cowtree" "a bare mock page does not say where to answer"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

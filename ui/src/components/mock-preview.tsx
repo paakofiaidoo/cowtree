@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState } from "react"
 import { cn } from "cn"
+import { openMock } from "@/state/view"
 import type { Mock } from "@/data/types"
 
 export const mockAddress = (m: Mock) => `/mock/${m.id}/${m.token}/`
@@ -46,7 +47,7 @@ export const MockPreview = memo(function MockPreview({ mock, className }: { mock
         )
       )}
       {!mock.gone && (
-        <a href={`${mockAddress(mock)}?v=${mock.version}`} target="_blank" rel="noopener noreferrer" aria-label={`Open ${mock.title} big`} className="absolute inset-0 cursor-zoom-in outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" />
+        <button type="button" onClick={() => openMock(mock.id)} aria-label={`Open ${mock.title} big`} className="absolute inset-0 cursor-zoom-in outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset" />
       )}
     </div>
   )

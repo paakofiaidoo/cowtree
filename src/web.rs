@@ -937,7 +937,9 @@ impl Client<'_> {
         };
         // A mock may show itself in many frames, or load one file many times: the browser asks again, and gets it only when it changed.
         let etag = format!("\"{:x}\"", Sha256::digest(&raw.1));
-        let headers = [sandbox, ("ETag", etag.as_str()), ("Cache-Control", "no-cache")];
+        let mut headers = vec![sandbox, ("ETag", etag.as_str()), ("Cache-Control", "no-cache")];
+        // A sandbox has no origin, and a browser loads a font only where the file allows it.
+        if kind(&raw.0).starts_with("font/") { headers.push(("Access-Control-Allow-Origin", "*")) }
         if r.header("If-None-Match").split(',').any(|t| t.trim().trim_start_matches("W/") == etag) { return Ok(self.send(304, b"", "", &headers)?) }
         Ok(self.send(200, &raw.1, kind(&raw.0), &headers)?)
     }
