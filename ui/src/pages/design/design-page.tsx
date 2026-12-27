@@ -44,7 +44,7 @@ export function DesignPage() {
   const mocks = useHub((x) => x.mocks)
   const mock = mocks.find((m) => m.id === view.use((v) => v.mock))
   const tab = view.use((v) => v.designTab)
-  if (mock) return <Big mock={mock} />
+  if (mock) return <Big key={mock.id} mock={mock} />
   const waiting = mocks.filter((m) => m.status === "open").length
   return (
     <Page>

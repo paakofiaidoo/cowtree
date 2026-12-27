@@ -310,6 +310,14 @@ echo '<h1>Notes 2</h1>' >"$T/kept/index.html"; as A mock "$T/kept/index.html" No
 keep "$TOK" '{"version":2,"at":4,"screen":"Home","note":"on two"}' >/dev/null
 s=$(get /api/state); has "$(field "[(x['version'],x['note']) for x in [m for m in d['mocks'] if m['id']==$M][0]['drafts']]" <<<"$s")" "[(2, 'on two'), (1, 'bigger https://example.com/a')]" "drafts across versions"
 has "$(curl -sS -m 10 "$U/mock/$M/$TOK/")" "mine" "storage is lost by a new version"
+# sent with only screen notes: the person's own message in the thread holds them, with the links
+has "$(post /api/mock '{"id":'"$M"',"what":"changes","text":""}')" "to alice" "screen notes alone cannot be sent"
+s=$(get /api/state); said=$(field "[m['text'] for m in d['messages'] if m['sender']=='user' and m['recipient']=='alice'][-1]" <<<"$s")
+has "$said" "(version 2): CHANGES ASKED" "no mock name and version"; has "$said" "- Home: on two" "no screen note"
+keep "$TOK" '{"version":2,"at":5,"screen":"Shop","note":"see https://example.com/b"}' >/dev/null
+post /api/mock '{"id":'"$M"',"what":"comment","text":""}' >/dev/null
+said=$(field "[m['text'] for m in d['messages'] if m['sender']=='user' and m['recipient']=='alice'][-1]" <<<"$(get /api/state)")
+has "$said" "- Shop: see https://example.com/b" "the link is lost"; hasnt "$said" "- Home" "a sent note goes twice"
 as M page --stop >/dev/null; sleep 0.3
 if curl -s -m 2 -o /dev/null "$U/"; then fail "still running after --stop"; fi
 as A whoami >/dev/null; sleep 1; if curl -s -m 2 -o /dev/null "$U/"; then fail "came back after --stop"; fi

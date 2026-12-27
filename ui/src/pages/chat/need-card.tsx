@@ -1,3 +1,4 @@
+import { useKeptAnswer } from "@/components/mock-drafts"
 import { memo, type ReactNode } from "react"
 import { AgentName, Face } from "@/components/face"
 import { DisapproveButton, MockDecide } from "@/components/mock-decide"
@@ -118,23 +119,25 @@ function Answer({ need, options }: { need: Need; options: string[] }) {
   )
 }
 
-export function MockAnswer({ need }: { need: Need }) {
+export function MockAnswer({ need, stale }: { need: Need; stale?: boolean }) {
   const { box, text, setText, note, sending, send, written, bad } = useAnswer(need)
   const who = useHub((s) => nameOf(s, need.agent))
+  useKeptAnswer(need.kind === "mock" ? need.mock : undefined)
+  const notes = need.kind === "mock" && need.mock.drafts?.some((d) => d.screen !== "Answer box")
   const say = (what: "approve" | "changes" | "comment", ok: string) => void send(() => act("mock", { id: need.id, what, text: text.trim() }), ok, [box])
   if (need.kind === "mock" && need.mock.gone) return <MockDecide mock={need.mock} />
   return (
     <>
       <TextField id={box} label="What must change, or a comment" value={text} onChange={setText} bad={bad} />
       <Buttons>
-        <Button disabled={sending} onClick={() => say("approve", `Approved. ${who} was told.`)}>
+        <Button disabled={sending || stale} onClick={() => say("approve", "")}>
           Approve
         </Button>
         {need.kind === "mock" && <DisapproveButton mock={need.mock} />}
-        <Button variant="outline" disabled={sending} onClick={() => written("Write what must change first.") && say("changes", `Sent. ${who} was told what to change.`)}>
+        <Button variant="outline" disabled={sending} onClick={() => (notes || written("Write what must change first.")) && say("changes", "")}>
           Ask for changes
         </Button>
-        <Button variant="outline" disabled={sending} onClick={() => written("Write the comment first.") && say("comment", `Comment sent to ${who}.`)}>
+        <Button variant="outline" disabled={sending} onClick={() => (notes || written("Write the comment first.")) && say("comment", `Sent to ${who}. It is in your chat.`)}>
           Only comment
         </Button>
         <Button variant="ghost" onClick={() => openMock(need.id)}>

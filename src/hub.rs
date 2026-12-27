@@ -837,7 +837,8 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
     if what == "approve" && crate::mocks::gone(db, id)? {
         return refused("the file of this mock is gone, so it cannot be approved. Dismiss it, or ask the agent to show it again");
     }
-    if what != "approve" && text.is_empty() {
+    let notes = crate::mocks::unsent(db, id, version, text)?;
+    if what != "approve" && text.is_empty() && notes.is_empty() {
         return refused(if what == "changes" { "write what must change" } else { "the text is empty" });
     }
     if !status.is_empty() {
@@ -846,7 +847,8 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
     }
     event(db, "user", &format!("mock {}", head.to_lowercase()), &format!("mock {id}"))?;
     let more = if text.is_empty() { String::new() } else { format!(". {text}") };
-    let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): {head}{more}"))?;
+    let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): {head}{more}{notes}"))?;
+    crate::mocks::sent(db, id)?;
     Ok(format!("sent #{n} to {agent}"))
 }
 
