@@ -8,7 +8,6 @@ import { ChatPage } from "./pages/chat/chat-page"
 import { HomePage } from "./pages/home/home-page"
 import { AddPage } from "./pages/later/add-page"
 import { MemoryPage } from "./pages/later/memory-page"
-import { MocksPage } from "./pages/later/mocks-page"
 import { DesignPage, Editor } from "./pages/design/design-page"
 import { editing } from "./data/design"
 import { ProgressPage } from "./pages/later/progress-page"
@@ -32,7 +31,6 @@ const VIEWS: Record<Page, ComponentType> = {
   prs: PullsPage,
   tests: TestsPage,
   prog: ProgressPage,
-  mocks: MocksPage,
   design: DesignPage,
   agents: AgentsPage,
   memory: MemoryPage,
@@ -51,13 +49,15 @@ function Shell() {
   useBackground(page)
   const View = VIEWS[page]
   const file = editing.use((e) => e.file)
+  const mock = view.use((v) => v.mock)
+  const editor = page === "design" && !mock && !!file
   return (
     <SidebarProvider open={open} onOpenChange={setOpen} className="h-dvh min-h-0">
       <AppSidebar />
       <SidebarInset className="min-h-0 min-w-0 pb-[calc(3.75rem+env(safe-area-inset-bottom))] md:pb-0">
         <MasterBar />
-        {file && <Editor file={file} shown={page === "design"} />}
-        {!(file && page === "design") && <View key={page === "you" ? "chat" : page} />}
+        {file && <Editor file={file} shown={editor} />}
+        {!editor && <View key={page === "you" ? "chat" : page} />}
       </SidebarInset>
       <BottomBar />
       <TaskDialog />

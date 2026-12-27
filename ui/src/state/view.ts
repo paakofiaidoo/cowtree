@@ -13,7 +13,6 @@ export const PAGES = {
   prs: "Pull requests",
   tests: "Tests",
   prog: "Progress",
-  mocks: "Mocks",
   design: "Design",
   agents: "Agents",
   memory: "Rules and memory",
@@ -21,6 +20,7 @@ export const PAGES = {
 } as const
 export type Page = keyof typeof PAGES
 export type RulesTab = "rule" | "state" | "learning" | "test"
+export type DesignTab = "approve" | "files" | "all"
 export type ListTab = "all" | "on" | "wait"
 export type PullAsk = { what: "merge" | "close" | "queue" | "fix"; pull: Pull }
 
@@ -33,6 +33,7 @@ type View = {
   query: string
   hits: Hit[] | null
   mock: number
+  designTab: DesignTab
   task: number
   adding: Stage | ""
   byAgent: string
@@ -49,7 +50,8 @@ type View = {
 }
 
 const pageOf = (hash: string): Page => {
-  const name = hash.slice(1).split("/")[0]
+  // the Mocks page is part of Design now, and old links still work
+  const name = hash.slice(1).split("/")[0].replace(/^mocks$/, "design")
   return name in PAGES ? (name as Page) : "home"
 }
 /** "#work/12" opens the card of task 12. */
@@ -70,6 +72,7 @@ export const view = createStore<View>({
   query: "",
   hits: null,
   mock: 0,
+  designTab: "approve",
   task: cardOf(location.hash) ?? 0,
   adding: "",
   byAgent: "",
@@ -105,7 +108,7 @@ export function openChat(room: string, page: "chat" | "you" = "chat") {
 }
 
 export function openMock(id: number) {
-  openPage("mocks")
+  openPage("design")
   view.set({ mock: id, task: 0 })
 }
 

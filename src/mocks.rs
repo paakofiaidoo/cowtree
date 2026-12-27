@@ -50,6 +50,12 @@ fn answers(db: &Connection, id: i64) -> Res<Vec<(i64, String, String, f64)>> {
     rows(db, sql, [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
 }
 
+/// The folder that holds the mocks folder, past the usual places for design work.
+pub fn product(path: &str) -> &str {
+    let mut up = path.split('/').rev().skip_while(|p| *p != "mocks").skip(1);
+    up.find(|p| !matches!(*p, "design" | "docs" | "business-logic")).unwrap_or("")
+}
+
 /// For the page: the note of this version, and what the person said about the versions before.
 pub fn fill(db: &Connection, m: &mut Map<String, Value>) -> Res<()> {
     let (id, version) = (m.get("id").and_then(Value::as_i64).unwrap_or(0), m.get("version").and_then(Value::as_i64).unwrap_or(0));

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.35.0 — 2026-12-27
+
+- Mocks moved into Design: To approve, Files and All mocks
+
 ## 0.34.0 — 2026-12-27
 
 - Click the version to read what changed in every version
