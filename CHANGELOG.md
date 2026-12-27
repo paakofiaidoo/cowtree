@@ -1,5 +1,11 @@
 # Changes
 
+## 0.38.1 — 2026-12-27
+
+- Opening a mock no longer blanks the page, and a click on its picture opens it
+- An open page reloads itself after an update and keeps your text
+- A part that breaks shows a message with Reload, not an empty page
+
 ## 0.38.0 — 2026-12-27
 
 - Send one screen note or all of them from under the mock; OK marks are kept like notes

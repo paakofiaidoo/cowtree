@@ -12,6 +12,9 @@ const subscribe = (fn: () => void) => {
   return () => void listeners.delete(fn)
 }
 
+export const savedDrafts = () => [...drafts]
+export const restoreDrafts = (kept: [string, string | boolean][]) => kept.forEach(([k, v]) => drafts.set(k, v))
+
 /** Text that a person types lives outside the page, so no update and no change of page can lose it. */
 export function useDraft(key: string, first: string): [string, (value: string) => void]
 export function useDraft(key: string, first: boolean): [boolean, (value: boolean) => void]
