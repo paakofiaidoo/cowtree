@@ -1,3 +1,4 @@
+import { ChangeLog } from "@/components/change-log"
 import { cn } from "cn"
 import { useState } from "react"
 import { LogOutIcon, MoonIcon, type LucideIcon } from "lucide-react"
@@ -128,7 +129,7 @@ function IconItem({ name, Icon, active, onClick }: { name: string; Icon: LucideI
 
 function Version() {
   const version = live.use((l) => l.state?.version)
-  return version ? <p className="px-2.5 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden">Version {version}</p> : null
+  return version ? <ChangeLog version={version} className="self-start px-2.5 text-xs text-sidebar-foreground group-data-[collapsible=icon]:hidden" /> : null
 }
 
 function LiveLogo() {

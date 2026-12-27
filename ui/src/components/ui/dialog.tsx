@@ -41,13 +41,16 @@ function DialogContent({
   className,
   children,
   showCloseButton = true,
+  nestedOverlay = false,
   ...props
 }: DialogPrimitive.Popup.Props & {
   showCloseButton?: boolean
+  /** An overlay of its own when the dialog opens from a sheet, so a click outside closes only the dialog. */
+  nestedOverlay?: boolean
 }) {
   return (
     <DialogPortal>
-      <DialogOverlay />
+      <DialogOverlay forceRender={nestedOverlay} />
       <DialogPrimitive.Popup
         data-slot="dialog-content"
         className={cn(

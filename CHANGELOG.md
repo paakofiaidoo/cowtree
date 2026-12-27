@@ -1,0 +1,202 @@
+# Changes
+
+## 0.34.0 — 2026-12-27
+
+- Click the version to read what changed in every version
+
+## 0.33.0 — 2026-12-27
+
+- Design: an agent's change shows at once in the open editor
+- A comment written in the editor reaches the agent
+
+## 0.32.0 — 2026-12-27
+
+- Design page: open, change and save design files
+- Agents read and change the same files
+
+## 0.31.0 — 2026-12-27
+
+- A mock can fill the note box
+
+## 0.30.0 — 2026-12-26
+
+- A lead's pass releases money and sign-in merges
+- Only the master or a lead writes to everyone
+
+## 0.29.0 — 2026-12-26
+
+- Wake button, short titles, and no done without a claim on the work board
+
+## 0.28.0 — 2026-12-26
+
+- Count of awake agents, five open tasks per seat, orders in their own list
+
+## 0.27.1 — 2026-12-26
+
+- Rows you can click are real buttons
+
+## 0.27.0 — 2026-12-26
+
+- A Waiting for a check column on the work board
+
+## 0.26.1 — 2026-12-26
+
+- Paste a picture into the writing box
+
+## 0.26.0 — 2026-12-26
+
+- Watch list and work come first
+
+## 0.24.0 — 2026-12-26
+
+- Pictures, files and voice notes in the chat
+
+## 0.23.1 — 2026-12-26
+
+- One line for everyone when a run ends
+
+## 0.23.0 — 2026-12-26
+
+- See every chat between agents and join in
+
+## 0.22.0 — 2026-12-26
+
+- Held merges show in For you
+- Quiet messages
+
+## 0.21.0 — 2026-12-26
+
+- Project channels and a filter
+- Private answers
+- A mock opens big
+
+## 0.20.0 — 2026-12-26
+
+- Token view, a stop switch and a backup of the papers
+
+## 0.19.0 — 2026-12-26
+
+- A shared yes and shared answers
+- Every agent can write to everyone
+
+## 0.18.0 — 2026-12-26
+
+- Run tests side by side on the Tests page
+
+## 0.17.0 — 2026-12-25
+
+- The pull request list loads from the hub's own copy
+- The message box is ready when a chat opens
+
+## 0.16.2 — 2026-12-25
+
+- A queued pull request merges at once
+- Runs started outside show on the Tests page
+
+## 0.16.0 — 2026-12-25
+
+- A merge queue for agents
+
+## 0.15.5 — 2026-12-25
+
+- Pick the master at the top of the page
+
+## 0.15.4 — 2026-12-25
+
+- Make an agent the master on the Agents page
+
+## 0.15.3 — 2026-12-24
+
+- Pull requests show from and into branch, with a tab per project
+
+## 0.15.2 — 2026-12-24
+
+- Any agent may answer everyone when the master is away
+
+## 0.15.1 — 2026-12-24
+
+- Comments on a work item
+
+## 0.15.0 — 2026-12-24
+
+- Tests page, watch list and a chat for everyone
+
+## 0.14.2 — 2026-12-24
+
+- A more reliable chat
+
+## 0.14.1 — 2026-12-24
+
+- Disapprove a mock, and see small previews
+
+## 0.14.0 — 2026-12-24
+
+- Agents join by themselves
+
+## 0.13.1 — 2026-12-24
+
+- The installer brings the new page
+
+## 0.13.0 — 2026-12-24
+
+- Faster: rewritten in Rust
+
+## 0.12.2 — 2026-12-23
+
+- A Needs testing column
+- Keys stay out of the chat
+
+## 0.12.1 — 2026-12-23
+
+- Agents answer you in the chat on the page
+
+## 0.12.0 — 2026-12-23
+
+- New live page: dashboard, chat, work board, pull requests and progress
+
+## 0.11.1 — 2026-12-23
+
+- The master is woken only when something new waits
+
+## 0.11.0 — 2026-12-23
+
+- A silent master is replaced
+- Sort and delete agents
+
+## 0.10.0 — 2026-12-23
+
+- More ways to talk, a stand-in master and a health check
+
+## 0.9.0 — 2026-12-23
+
+- See, approve and answer mocks on the page
+
+## 0.8.0 — 2026-12-23
+
+- A live page for the chat: answers, orders and invites
+
+## 0.7.0 — 2026-12-23
+
+- Agents talk to each other and share a terminal
+
+## 0.5.0 — 2026-11-18
+
+- cowtree clear removes build files and re-clones them
+
+## 0.4.1 — 2026-11-07
+
+- Sweep finds merged work
+- Remove cleans leftover folders
+
+## 0.4.0 — 2026-11-07
+
+- Plugin, MCP server and a one-line installer
+
+## 0.3.0 — 2026-11-07
+
+- Adopt, sweep, branches and which
+- Linux support
+
+## 0.2.0 — 2026-11-06
+
+- Settings, dedupe, status and diff
