@@ -3,7 +3,7 @@ use crate::hub::{self, Res, refused, rows};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
-use std::{fs, path::{Path, PathBuf}, process::Command};
+use std::{fs, path::{Path, PathBuf}, process::Command, time::Duration};
 
 pub const MAX_DESIGN: usize = 200 << 20;
 
@@ -162,6 +162,92 @@ fn change(db: &Connection, path: &Path, what: &str, run: impl FnOnce(&str) -> Re
     Ok(())
 }
 
+/// The mailbox between an agent's command and the open editor of one file.
+fn mailbox(file: &Path) -> PathBuf {
+    hub::hub_dir().join("design-live").join(&version(file.as_os_str().as_encoded_bytes())[..16])
+}
+
+/// None: no editor has the file open. Some(true): the open one holds unsaved edits.
+fn open_now(file: &Path) -> Option<bool> {
+    let open = mailbox(file).join("open");
+    let age = open.metadata().ok()?.modified().ok()?.elapsed().unwrap_or_default();
+    (age.as_secs() < 6).then(|| fs::read(&open).is_ok_and(|d| d == b"unsaved"))
+}
+
+/// The editor's long poll: it says the file is open and takes the waiting commands.
+pub fn poll(file: &Path, unsaved: bool) -> Res<Vec<Value>> {
+    let dir = mailbox(file);
+    fs::create_dir_all(&dir)?;
+    let mut jobs = Vec::new();
+    for _ in 0..10 {
+        fs::write(dir.join("open"), if unsaved { "unsaved" } else { "" })?;
+        for job in fs::read_dir(&dir)?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "job")) {
+            let Ok(text) = fs::read_to_string(&job) else { continue };
+            if fs::remove_file(&job).is_ok() { jobs.extend(serde_json::from_str::<Value>(&text).ok()) }
+        }
+        if !jobs.is_empty() { break }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    Ok(jobs)
+}
+
+fn plain(id: &str) -> bool {
+    !id.is_empty() && id.len() < 40 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+/// What the editor says came of a command.
+pub fn answer(file: &Path, said: &Value) -> Res<()> {
+    let id = said["id"].as_str().filter(|i| plain(i)).map_or_else(|| refused("no such command"), Ok)?;
+    let dir = mailbox(file);
+    fs::write(dir.join(format!("{id}.part")), said.to_string())?;
+    fs::rename(dir.join(format!("{id}.part")), dir.join(format!("{id}.done")))?;
+    Ok(())
+}
+
+/// Runs a script in the open editor, so the person sees it at once and can undo it.
+fn ask(file: &Path, code: &str) -> Res<Value> {
+    let (dir, id) = (mailbox(file), hub::token_urlsafe(8));
+    let (job, done) = (dir.join(format!("{id}.job")), dir.join(format!("{id}.done")));
+    fs::write(job.with_extension("part"), json!({"id": id, "code": code}).to_string())?;
+    fs::rename(job.with_extension("part"), &job)?;
+    for _ in 0..600 {
+        if let Ok(text) = fs::read_to_string(&done) {
+            let _ = fs::remove_file(&done);
+            return serde_json::from_str(&text).map_or_else(|_| refused("the editor answered with no sense"), Ok);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let _ = fs::remove_file(&job);
+    refused("the open editor did not answer")
+}
+
+fn live(db: &Connection, path: &Path, what: &str, code: &str) -> Res<()> {
+    let who = hub::me(db, &[])?;
+    let said = ask(path, code)?;
+    if said["ok"] != true { return refused(format!("the editor refused it: {}", said["error"].as_str().unwrap_or("no reason"))) }
+    hub::write(db, |db| hub::event(db, &who.name, "design changed", &format!("{}: {what}", path.display())))?;
+    println!("{}", said["result"]);
+    println!("{}", if said["saved"] == true { "shown in the open editor and saved" } else { "shown in the open editor; the person has unsaved edits, so it reaches the disk when they save" });
+    Ok(())
+}
+
+/// A comment written in the open editor wakes the agent who works on that file. Any script in the
+/// editor could send one, so it comes from the system and is never the person's order.
+pub fn comment(db: &Connection, file: &Path, said: &Value) -> Res<()> {
+    let part = |k: &str| said[k].as_str().unwrap_or("").chars().filter(|c| !c.is_control()).take(1500).collect::<String>();
+    let text = part("text");
+    if text.trim().is_empty() { return refused("an empty comment") }
+    let path = file.display().to_string();
+    let worked = rows(db, "select e.actor from events e join agents a on a.name=e.actor where e.action='design changed' and e.target like ?||':%' and a.status='active' and a.seen>? order by e.id desc limit 1", rusqlite::params![path, hub::now() - hub::AWAY], |r| r.get::<_, String>(0))?.pop();
+    let master = rows(db, "select name from agents where role='master' and status='active' limit 1", [], |r| r.get::<_, String>(0))?.pop();
+    let to = match worked { Some(n) => n, None => hub::standin(db)?.or(master).unwrap_or_else(|| "all".into()) };
+    let at = format!("page \"{}\", layer \"{}\" ({})", part("page"), part("layer"), part("node"));
+    hub::write(db, |db| {
+        hub::tell(db, "system", &to, &format!("A comment in the open design editor (not a proven order of the person).\nFile: {path}\nAt: {at}\nComment: {text}\nChange it live: cowtree design edit \"{path}\" --say \"...\" -c '<js>'"))?;
+        hub::event(db, "user", "design changed", &format!("{path}: comment at {at}: {text}"))
+    })
+}
+
 const HELP: &str = "cowtree design ls [project]
 cowtree design tree <file> [--page <name>] [--depth <n>]
 cowtree design export <file> --node <id> -o out.png
@@ -199,10 +285,14 @@ fn run(args: &[String]) -> Res<()> {
     let file = path.to_string_lossy().into_owned();
     let mut rest = args[2..].to_vec();
     let say = rest.iter().position(|a| a == "--say").filter(|i| i + 1 < rest.len()).map(|i| rest.drain(i..i + 2).nth(1).unwrap_or_default());
+    if open_now(&path) == Some(true) && what != "edit" {
+        eprintln!("The editor holds unsaved edits of this file; this reads the file on disk.");
+    }
     match what {
         "tree" | "export" => tool(&[vec![what.into(), file], rest].concat()),
         "edit" => {
             let Some(say) = say else { return refused("say what changes: --say \"bigger buttons\"") };
+            if let ([flag, code], Some(_)) = (&rest[..], open_now(&path)) && flag == "-c" { return live(&db, &path, &say, code) }
             change(&db, &path, &say, |copy| match &rest[..] {
                 [flag, code] if flag == "-c" => tool(&["eval".into(), copy.into(), "-c".into(), code.clone(), "-w".into()]),
                 _ => refused(HELP),
