@@ -61,7 +61,7 @@ function MockCard({ mock: m }: { mock: Mock }) {
         <Answered mock={m} />
         {m.drafts && (
           <Button variant="link" className="h-auto justify-start p-0" onClick={() => view.set({ mock: m.id })}>
-            Your notes are kept: {m.drafts.length}
+            See your notes ({m.drafts.length})
           </Button>
         )}
         {m.status === "open" && <MockDecide mock={m} />}

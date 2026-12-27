@@ -81,14 +81,28 @@ fn screens(db: &Connection, id: i64) -> Res<Vec<Note>> {
     rows(db, sql, params![id, ANSWER], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
 }
 
-/// What the person wrote or marked and did not send yet, the newest of each screen: all of them, or one screen. Empty when there are none.
-pub fn unsent(db: &Connection, id: i64, version: i64, said: &str, only: &str) -> Res<String> {
+/// The newest note of each screen that the person did not send yet: all of them, or one screen.
+fn waiting(db: &Connection, id: i64, only: &str) -> Res<Vec<Note>> {
     let mut seen = std::collections::HashSet::new();
-    let mut lines = vec![];
+    let mut out = vec![];
     for (v, screen, status, note) in screens(db, id)? {
         if !seen.insert(screen.clone()) || (!only.is_empty() && screen != only) { continue }
         let was = one(db, "select note from mock_sent where mock=? and version=? and screen=?", params![id, v, screen], |r| r.get::<_, String>(0))?;
-        if was == Some(format!("{status}\n{note}")) || (status.is_empty() && said.contains(note.trim())) { continue }
+        if was != Some(format!("{status}\n{note}")) { out.push((v, screen, status, note)) }
+    }
+    Ok(out)
+}
+
+/// Screens marked "change" with no words. They say nothing to the agent.
+pub fn wordless(db: &Connection, id: i64, only: &str) -> Res<Vec<String>> {
+    Ok(waiting(db, id, only)?.into_iter().filter(|(_, _, status, note)| status == "change" && clean(note).trim().is_empty()).map(|n| n.1).collect())
+}
+
+/// What waits to be sent, as text. Empty when there is nothing.
+pub fn unsent(db: &Connection, id: i64, version: i64, said: &str, only: &str) -> Res<String> {
+    let mut lines = vec![];
+    for (v, screen, status, note) in waiting(db, id, only)? {
+        if status.is_empty() && said.contains(note.trim()) { continue }
         let older = if v == version { String::new() } else { format!(" (written on version {v})") };
         let what = match (status.as_str(), clean(&note).trim()) {
             ("ok", "") => "OK".into(),

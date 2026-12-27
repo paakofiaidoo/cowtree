@@ -1,4 +1,4 @@
-import { useEffect, useState, type RefObject } from "react"
+import { useEffect, useRef, useState, type RefObject } from "react"
 import { mockAddress } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
@@ -21,20 +21,50 @@ function useFrameMessage(frame: Frame, take: (data: Record<string, unknown>) => 
   }, [frame, take])
 }
 
+let openFrame: Frame | null = null
+let asks = 0
+/** Waits until the open mock has handed over the last typed letters. A mock may report them up to a second late. */
+export function settle(): Promise<void> {
+  const mock = openFrame?.current?.contentWindow
+  if (!mock) return Promise.resolve()
+  const id = ++asks
+  return new Promise((done) => {
+    const end = () => {
+      clearTimeout(most)
+      removeEventListener("message", on)
+      done()
+    }
+    const on = (e: MessageEvent) => e.source === mock && e.data?.type === "cowtree:flushed" && e.data.id === id && end()
+    const most = setTimeout(end, 2500)
+    addEventListener("message", on)
+    mock.postMessage({ type: "cowtree:flush", id }, "*")
+  })
+}
+
 /** The send buttons are drawn here, outside the mock, so that only a press of the person sends. */
 export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
   const [open, setOpen] = useState<Screen | null>(null)
+  const newest = useRef<Screen | null>(null)
   const who = useHub((s) => nameOf(s, m.agent))
   const { note, sending, send } = useSend(`mock${m.id}-screen`)
   const [take] = useState(() => (data: Record<string, unknown>) => {
     const d = data.cowtreeScreen as Screen | undefined
-    if (d && typeof d.screen === "string" && typeof d.note === "string") setOpen(d)
+    if (d && typeof d.screen === "string" && typeof d.note === "string") setOpen((newest.current = d))
   })
   useFrameMessage(frame, take)
+  useEffect(() => {
+    openFrame = frame
+    return () => {
+      openFrame = null
+    }
+  }, [frame])
   const all = m.drafts?.filter((d) => d.screen !== "Answer box").length ?? 0
   const filled = open && (open.status || open.note.trim())
   if (!filled && !all) return null
-  async function one(s: Screen) {
+  async function one(pressed: Screen) {
+    await settle()
+    const s = newest.current?.sid === pressed.sid ? newest.current : pressed
+    if (s.status === "change" && !s.note.trim()) throw new Error(`Write what must change on ${s.screen} first.`)
     // What is on the screen is saved first, so the newest letters go too.
     await fetch(`${mockAddress(m)}.draft`, { method: "POST", body: JSON.stringify({ ...s, version: m.version, at: Date.now() }) })
     await act("mock", { id: m.id, what: "send", text: s.screen })
@@ -44,7 +74,7 @@ export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
       {filled && (
         <p className="min-w-48 flex-1 truncate text-sm">
           <span className="font-bold">{open.screen}</span>
-          {open.status === "ok" ? " · OK" : ""} {open.note}
+          {open.status === "ok" ? " · OK" : ""} {open.note || (open.status === "change" && "Write what must change")}
         </p>
       )}
         {filled && (
@@ -53,7 +83,7 @@ export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
           </Button>
         )}
         {all > 0 && (
-          <Button variant="outline" disabled={sending} onClick={() => void send(() => act("mock", { id: m.id, what: "send", text: "" }), `Sent to ${who}. It is in your chat.`)}>
+          <Button variant="outline" disabled={sending} onClick={() => void send(() => settle().then(() => act("mock", { id: m.id, what: "send", text: "" })), `Sent to ${who}. It is in your chat.`)}>
             Send all
           </Button>
         )}

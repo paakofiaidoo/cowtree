@@ -1,6 +1,7 @@
 import { useKeptAnswer } from "@/components/mock-drafts"
 import { memo, type ReactNode } from "react"
 import { AgentName, Face } from "@/components/face"
+import { settle } from "@/components/mock-live"
 import { DisapproveButton, MockDecide } from "@/components/mock-decide"
 import { MockPreview } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
@@ -125,7 +126,7 @@ export function MockAnswer({ need, stale }: { need: Need; stale?: boolean }) {
   const who = useHub((s) => nameOf(s, need.agent))
   useKeptAnswer(need.kind === "mock" ? need.mock : undefined)
   const notes = need.kind === "mock" && need.mock.drafts?.some((d) => d.screen !== "Answer box")
-  const say = (what: "approve" | "changes" | "comment", ok: string) => void send(() => act("mock", { id: need.id, what, text: text.trim() }), ok, [box])
+  const say = (what: "approve" | "changes" | "comment", ok: string) => void send(() => settle().then(() => act("mock", { id: need.id, what, text: text.trim() })), ok, [box])
   if (need.kind === "mock" && need.mock.gone) return <MockDecide mock={need.mock} />
   return (
     <>

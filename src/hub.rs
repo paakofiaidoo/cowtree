@@ -841,6 +841,8 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
     // "send" hands over notes on screens: all of them, or the one named. It is no answer about the whole mock.
     if what == "send" {
         let notes = crate::mocks::unsent(db, id, version, "", text)?;
+        let blank = crate::mocks::wordless(db, id, text)?;
+        if !blank.is_empty() { return refused(format!("write what must change on {}", blank.join(", "))) }
         if notes.is_empty() { return refused("there is nothing new to send") }
         let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): NOTES, not an approval{notes}"))?;
         crate::mocks::sent(db, id, text)?;

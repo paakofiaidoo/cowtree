@@ -6,6 +6,8 @@
 
 - `patch/cowtree.ts`: one new file. It opens the file of `?design=<ticket>`, saves it back through cowtree and says when the file changed on disk.
 - `build.sh` adds one line to `src/boot.ts` that loads it.
+- `patch/trim.mjs` takes out the AI chat, the Share and Join room buttons (they join rooms over public relays) and fonts from the web, and
+  adds the Outfit font of `fonts/` (SIL Open Font License). It stops the build when a place it edits is gone.
 - Build: `VITE_OPENPENCIL_CLOUD=off`, no service worker.
 
 ## Update

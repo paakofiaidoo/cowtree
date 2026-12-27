@@ -1,5 +1,14 @@
 # Changes
 
+## 0.39.0 — 2026-12-27
+
+- Send takes the newest letters of a note, also when you press it right after typing
+- "Must change" with no words is not sent; the page asks what must change
+- The page comes back by itself after an update
+- A bare mock tab says where to approve and send
+- The card has Ask for changes with a box for your words
+- The design editor has no AI chat, no Share or Join room button and fetches no fonts; Outfit is inside it
+
 ## 0.38.1 — 2026-12-27
 
 - Opening a mock no longer blanks the page, and a click on its picture opens it

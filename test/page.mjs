@@ -38,6 +38,13 @@ for (const name of ['Third', 'Second', 'First']) {
 await js("fetch('/api/state').then((r) => r.json()).then((s) => { const m = s.mocks.find((x) => x.title === 'Second'); return fetch(`/mock/${m.id}/${m.token}/.draft`, { method: 'POST', body: JSON.stringify({ sid: 'home', screen: 'Home', status: 'ok', note: 'kept words', version: 1, at: Date.now() }) }) }).then((r) => r.ok)")
 await js('setTimeout(() => location.reload(), 50); 1'); await wait(500); await press('Second'); await until("document.body.innerText.includes('kept words')", 'the note is not shown')
 
+// Send right after the last letter: the mock itself tells of them 400 ms later
+const click = async (x, y) => { const at = await js(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x + ${x}, r.y + ${y}] })()`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }) }
+await wait(800); await click(50, 220); await until("document.body.innerText.includes('Write what must change')", 'a change with no words says nothing')
+await press('Send this note'); await until("document.body.innerText.includes('Write what must change on Pay first')", 'a change with no words is sent')
+await click(50, 130); await send('Input.insertText', { text: 'the last ' }); await wait(600); await send('Input.insertText', { text: 'letters' }); await press('Send this note')
+await until("document.body.innerText.includes('It is in your chat')", 'the note is not sent')
+
 // an update: the page loads again by itself, with the mock and the typed text
 const box = "[...document.querySelectorAll('textarea')].find((t) => t.offsetParent)"
 await until(box, 'no answer box')
