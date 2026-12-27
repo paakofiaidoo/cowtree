@@ -1,5 +1,12 @@
 # Changes
 
+## 0.40.0 — 2026-12-27
+
+- A comment on a screen in the design editor stands in the chat with the screen name; "Show in Design" goes to that place
+- `cowtree design comments` lists them; `cowtree design answer <file> <id> "..." --done` answers in the thread and in the chat
+- A comment is saved in the file at once when nothing else is unsaved
+- An open design editor can still save after an update of cowtree
+
 ## 0.39.0 — 2026-12-27
 
 - Send takes the newest letters of a note, also when you press it right after typing

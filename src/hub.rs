@@ -215,7 +215,8 @@ create table if not exists mocks(id integer primary key autoincrement, agent tex
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 ";
-const LATER_COLUMNS: [(&str, &str); 13] = [
+const LATER_COLUMNS: [(&str, &str); 14] = [
+    ("messages", "pin"),
     ("messages", "options"),
     ("agents", "alias"),
     ("agents", "session"),

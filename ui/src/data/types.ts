@@ -19,6 +19,9 @@ export type Agent = {
   false: number
 }
 
+/** Where a comment of the design editor stands; `done` is on the answer to it. */
+export type Pin = { file: string; thread: string; node: string; page: string; layer: string; text: string; done?: boolean }
+
 export type Message = {
   id: number
   sender: string
@@ -29,6 +32,7 @@ export type Message = {
   at: number
   options: string[]
   read: number
+  pin?: Pin
 }
 
 export type Ask = { id: number; agent: string; text: string; options: string[]; at: number }

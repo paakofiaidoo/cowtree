@@ -52,7 +52,7 @@ export const fresh = (s: HubState, readTo: ReadTo, name?: string) =>
   s.messages.filter((m) => m.recipient === "user" && !m.ask && (!name || m.sender === name) && m.id > (readTo[m.sender] ?? 0))
 
 export const inRoom = (m: Message, room: string) =>
-  room === "all" ? m.sender !== "system" || m.recipient === "all" : m.sender !== "system" && (m.sender === room || m.recipient === room)
+  room === "all" ? m.sender !== "system" || m.recipient === "all" || !!m.pin : (m.sender !== "system" || !!m.pin) && (m.sender === room || m.recipient === room)
 
 export const holder = (s: HubState, t: Task) => (t.agent ? agentOf(s, t.agent) : undefined)
 export const firstLine = (s: HubState, m: Message, n: number) => {

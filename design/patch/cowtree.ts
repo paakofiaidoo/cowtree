@@ -1,8 +1,12 @@
 // cowtree: opens the file of ?design=<ticket> and saves it back through cowtree. See design/FORK.md.
+import { watch } from 'vue'
+
 import { readComments } from '@open-pencil/scene-graph/comments'
 
 import { makeFigmaFromStore } from '@/app/automation/bridge/figma-factory'
 import { createAutomationEvalHandler } from '@/app/automation/bridge/eval-handler'
+import { useCollabIdentity } from '@/app/collab/identity'
+import { useComments } from '@/app/comments/use'
 import { holdsUnkeptEdits } from '@/app/document/close/controller'
 import { getActiveEditorStore, type EditorStore } from '@/app/editor/active-store'
 import { toast } from '@/app/shell/ui'
@@ -11,8 +15,11 @@ import { openFileInNewTab } from '@/app/tabs'
 const CHANGED = 'This file changed on disk. Reload it.'
 
 export async function openFromCowtree(): Promise<void> {
-  const ticket = new URLSearchParams(location.search).get('design')
+  const asked = new URLSearchParams(location.search)
+  const ticket = asked.get('design')
   if (!ticket) return
+  const person = useCollabIdentity()
+  if (!person.hasChosenName.value) person.setName('You')
   const address = `/file/${encodeURIComponent(ticket)}`
   const answer = await fetch(address)
   if (!answer.ok) return void toast.error('Open the file again from the Design page of cowtree.')
@@ -51,10 +58,30 @@ export async function openFromCowtree(): Promise<void> {
   } as unknown as FileSystemFileHandle
 
   await openFileInNewTab(file, { handle })
-  void listen(getActiveEditorStore(), ticket, () => (saving ? null : version))
+  const store = getActiveEditorStore()
+  void listen(store, ticket, () => (saving ? null : version))
+  await show(store, { thread: asked.get('thread'), node: asked.get('node') })
+  addEventListener('message', (event) => {
+    if (event.source === parent && event.data?.cowtree === 'show') void show(store, event.data)
+  })
 }
 
-type Job = { id: string; code: string }
+/** Goes to a comment, or to its screen when the thread is done or not in the file. */
+async function show(store: EditorStore, at: { thread?: unknown; node?: unknown }): Promise<void> {
+  if (getActiveEditorStore() !== store) return
+  const comments = useComments()
+  const thread = comments.threads.value.find((entry) => entry.id === at.thread && !entry.deleted)
+  if (thread && !thread.resolved) return comments.focusThread(thread.id)
+  // A done comment has no pin on the canvas, so its screen is shown large.
+  const node = store.graph.getNode(thread?.nodeId ?? (typeof at.node === 'string' ? at.node : ''))
+  const page = node && store.graph.pageOf(node.id)
+  if (!node || !page) return
+  if (store.state.currentPageId !== page) await store.switchPage(page)
+  store.select([node.id])
+  store.zoomToSelection()
+}
+
+type Job = { id: string; code: string; read?: boolean }
 
 /** Every comment and reply a person wrote, by id. */
 function written(store: EditorStore) {
@@ -74,23 +101,47 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
   const run = createAutomationEvalHandler(makeFigmaFromStore)
   const known = new Set(written(store).map(({ said }) => said.id))
   let other = ''
+  let clean = true
 
-  const work = async ({ id, code }: Job) => {
-    const clean = !holdsUnkeptEdits(store)
+  /** Sends what the person wrote. A file with no other unsaved edits is saved with the comment in it. */
+  const tell = async () => {
+    let sent = false
+    for (const { said, thread } of written(store)) {
+      if (known.has(said.id)) continue
+      known.add(said.id)
+      // A script's comment names its agent and wakes nobody.
+      if (said.agent) continue
+      const node = thread.nodeId ? store.graph.getNode(thread.nodeId) : undefined
+      const got = await send('comment', {
+        text: said.text,
+        thread: thread.id,
+        page: thread.pageName,
+        node: thread.nodeId ?? '',
+        layer: node?.name ?? 'canvas',
+        screen: node?.pluginData.find((entry) => entry.key === 'screen')?.value ?? ''
+      })
+      if (!got || got.status === 404 || got.status >= 500) known.delete(said.id)
+      else sent = true
+    }
+    if (sent && clean) await store.saveFigFile().catch(() => false)
+  }
+  watch(useComments().threads, () => void tell())
+
+  const work = async ({ id, code, read }: Job) => {
+    const keep = !read && !holdsUnkeptEdits(store)
     try {
       const target = { store, pageId: store.state.currentPageId } as Parameters<typeof run>[0]
       const out = (await run(target, { code })) as { result: unknown }
-      // A comment a script writes is not the person's, so it wakes nobody.
-      for (const { said } of written(store)) known.add(said.id)
-      if (clean) await store.saveFigFile()
-      await send('live', { id, ok: true, saved: clean, result: JSON.parse(JSON.stringify(out.result ?? null)) })
+      if (keep) await store.saveFigFile()
+      await send('live', { id, ok: true, saved: keep, result: JSON.parse(JSON.stringify(out.result ?? null)) })
     } catch (error) {
       await send('live', { id, ok: false, error: error instanceof Error ? error.message : String(error) })
     }
   }
 
   for (;;) {
-    const got = await fetch(`${at('live')}?unsaved=${holdsUnkeptEdits(store) ? 1 : 0}`).then(
+    clean = !holdsUnkeptEdits(store)
+    const got = await fetch(`${at('live')}?unsaved=${clean ? 0 : 1}`).then(
       (r) => (r.ok ? (r.json() as Promise<{ version: string; jobs: Job[] }>) : null),
       () => null
     )
@@ -104,12 +155,7 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
       if (other === got.version) toast.error(CHANGED)
       other = other === got.version ? 'told' : other === 'told' ? other : got.version
     } else other = ''
+    await tell()
     for (const job of got.jobs) await work(job)
-    for (const { said, thread } of written(store)) {
-      if (known.has(said.id)) continue
-      known.add(said.id)
-      const layer = thread.nodeId ? store.graph.getNode(thread.nodeId)?.name : undefined
-      await send('comment', { text: said.text, page: thread.pageName, node: thread.nodeId ?? '', layer: layer ?? 'canvas' })
-    }
   }
 }
