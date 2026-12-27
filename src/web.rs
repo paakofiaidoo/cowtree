@@ -975,17 +975,26 @@ impl Client<'_> {
     fn editor(&mut self, db: &Connection, r: &Request, body: &[u8]) -> Answer<()> {
         let path = r.path.split(['?', '#']).next().unwrap_or("");
         let Some(bundle) = crate::design::bundle() else { return self.fail(404, "not found") };
-        if let Some((what, ticket)) = path.strip_prefix('/').and_then(|p| p.split_once('/')).filter(|p| matches!(p.0, "file" | "version")) {
+        if let Some((what, ticket)) = path.strip_prefix('/').and_then(|p| p.split_once('/')).filter(|p| matches!(p.0, "file" | "live" | "comment")) {
             let Some(file) = held(&TICKETS).get(ticket).cloned() else { return self.fail(404, "open the file again from the Design page") };
             if r.method == "POST" {
-                if what != "file" || !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) { return self.fail(403, "wrong origin") }
+                if !self.hosts().iter().any(|h| r.header("Origin") == format!("http://{h}")) { return self.fail(403, "wrong origin") }
+                if what != "file" {
+                    let Ok(said) = serde_json::from_slice::<Value>(body) else { return self.fail(400, "not json") };
+                    if what == "live" { crate::design::answer(&file, &said)? } else { crate::design::comment(db, &file, &said)? }
+                    return self.json(&json!({"ok": true}));
+                }
                 let now = crate::design::save(&crate::design::folders(db)?, &file, r.header("X-Cowtree-Opened"), body)?;
                 hub::write(db, |db| hub::event(db, "user", "design changed", &format!("{}: saved in the editor", file.display())))?;
                 return self.json(&json!({"ok": true, "version": now}));
             }
             let data = std::fs::read(&file)?;
             let version = crate::design::version(&data);
-            if what == "version" { return self.json(&json!({"version": version})) }
+            if what == "live" {
+                let jobs = crate::design::poll(&file, r.path.ends_with("?unsaved=1"))?;
+                return self.json(&json!({"version": crate::design::version(&std::fs::read(&file)?), "jobs": jobs}));
+            }
+            if what == "comment" { return self.fail(404, "not found") }
             let name = file.file_name().unwrap_or_default().to_string_lossy().bytes().map(|b| format!("%{b:02X}")).collect::<String>();
             return Ok(self.send(200, &data, "application/octet-stream", &[("X-Cowtree-Version", &version), ("X-Cowtree-Name", &name)])?);
         }
@@ -995,7 +1004,7 @@ impl Client<'_> {
         let Some(file) = root.join(if rest.is_empty() { "index.html" } else { &rest }).canonicalize().ok().filter(|f| f.starts_with(&root) && f.is_file()) else {
             return self.fail(404, "not found");
         };
-        let csp = format!("default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {}", held(&HUB_ORIGINS));
+        let csp = format!("default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; media-src 'self' blob:; worker-src 'self' blob:; connect-src 'self' data: blob:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors {}", held(&HUB_ORIGINS));
         let data = std::fs::read(&file)?;
         Ok(self.send(200, &data, editor_kind(&file), &[("Content-Security-Policy", &csp)])?)
     }

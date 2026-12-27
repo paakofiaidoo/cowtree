@@ -239,7 +239,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
 - **Design.** `cowtree design install` adds a design editor ([OpenPencil](design/FORK.md), MIT; 61 MB to download,
   277 MB on disk). The Design page lists every `.fig` beside a mock, opens it and saves it; a file that changed on disk is
   never overwritten. Agents use `cowtree design ls | tree | export | edit | import` (Node 22.12 or newer), and every
-  change is listed on the page.
+  change is listed on the page. While the file is open there, a change shows at once, unsaved edits stay, and a comment
+  written in the editor wakes the agent.
 - **Five ways to talk.** The command in a shell; the MCP tool `cowtree_chat`; an HTTP call with the chat key, while the
   page runs: `curl -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{"args":["send","master","done"]}' http://127.0.0.1:8377/api/agent`
   (the same words as the command; the answer is `{"ok": true, "out": "..."}`); a stream that tells an agent of new

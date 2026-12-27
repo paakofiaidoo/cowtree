@@ -14,3 +14,6 @@
 2. In `tool/`: `npm install @open-pencil/cli@<version> --omit=optional --omit=peer`.
 3. Run `./build.sh`. If `boot.ts` changed, fix the place in `build.sh`.
 4. Write the sha256 it prints into `SHA256`, and upload the file to the release `design-<tag>-<BUNDLE>`.
+
+The added file also takes agent commands over a long poll and reports new comments to cowtree. Agent scripts run in the
+editor page, so its CSP allows `unsafe-eval`; the page can reach only its own port.

@@ -12,15 +12,11 @@ import { useHub } from "@/data/hub"
 
 export const open = (path: string) => openDesign(path).catch((e: Error) => toast.add({ title: e.message, type: "error" }))
 
-export function DesignPage() {
-  const file = editing.use((e) => e.file)
-  return file ? <Editor file={file} /> : <List />
-}
-
-function Editor({ file }: { file: string }) {
+/** Stays mounted on every page while a file is open, so it keeps its edits and takes agent changes. */
+export function Editor({ file, shown }: { file: string; shown: boolean }) {
   const url = editing.use((e) => e.url)
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       <div className="flex flex-wrap items-center gap-2 p-2">
         <Button variant="ghost" onClick={() => editing.set({ file: "", url: "" })}>
           <ArrowLeftIcon data-icon="inline-start" />
@@ -43,7 +39,7 @@ function Editor({ file }: { file: string }) {
   )
 }
 
-function List() {
+export function DesignPage() {
   const designs = useDesigns()
   const s = useHub((x) => x)
   return (
