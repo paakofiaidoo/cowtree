@@ -3,6 +3,8 @@ mod board;
 mod care;
 mod chat;
 mod dedupe;
+#[cfg_attr(not(test), allow(dead_code))]
+mod design;
 mod files;
 mod hub;
 mod keep;
