@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { Textarea } from "@/components/ui/textarea"
 import { toast } from "@/components/ui/toast"
 import { nameOf } from "@/data/agents"
 import { act, useHub } from "@/data/hub"
@@ -62,7 +63,60 @@ export function DisapproveButton({ mock }: { mock: Mock }) {
   )
 }
 
-/** Approve and Disapprove, for a card. */
+/** A box for what must change. Screen notes that wait go with it, so the box may stay empty then. */
+function ChangesButton({ mock }: { mock: Mock }) {
+  const [open, setOpen] = useState(false)
+  const who = useHub((s) => nameOf(s, mock.agent))
+  const box = `mock${mock.id}-text`
+  const [text, setText] = useDraft(box, "")
+  const { note, sending, say, send } = useSend(`mock${mock.id}-changes`)
+  const notes = mock.drafts?.some((d) => d.screen !== "Answer box")
+  const close = () => {
+    say(null)
+    setOpen(false)
+  }
+  async function save(e: FormEvent) {
+    e.preventDefault()
+    if (!text.trim() && !notes) return say({ ok: false, text: "Write what must change first." })
+    if (!(await send(() => act("mock", { id: mock.id, what: "changes", text: text.trim() }), "", [box]))) return
+    toast.add({ title: `Sent to ${who}. It is in your chat.`, type: "success" })
+    setOpen(false)
+  }
+  return (
+    <>
+      <Button variant="outline" data-changes={mock.id} onClick={() => setOpen(true)}>
+        Ask for changes
+      </Button>
+      <Dialog open={open} onOpenChange={(on) => !on && close()}>
+        <DialogContent>
+          <form noValidate onSubmit={(e) => void save(e)} className="contents">
+            <DialogHeader>
+              <DialogTitle>What must change?</DialogTitle>
+              <DialogDescription>
+                {mock.title}, version {mock.version}. {who} gets your words.
+              </DialogDescription>
+            </DialogHeader>
+            <Field>
+              <FieldLabel htmlFor={box + "-card"}>Your note</FieldLabel>
+              <Textarea id={box + "-card"} maxLength={20000} value={text} onChange={(e) => setText(e.target.value)} />
+              <SendNote note={note} />
+            </Field>
+            <DialogFooter>
+              <Button variant="outline" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="submit" disabled={sending}>
+                Send
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
+}
+
+/** Approve and Ask for changes, for a card. Disapprove is in the big view. */
 export function MockDecide({ mock }: { mock: Mock }) {
   const who = useHub((s) => nameOf(s, mock.agent))
   const { note, sending, send } = useSend(`mock${mock.id}-approve`)
@@ -83,7 +137,7 @@ export function MockDecide({ mock }: { mock: Mock }) {
         <Button disabled={sending} onClick={() => void send(() => act("mock", { id: mock.id, what: "approve", text: "" }), `Approved. ${who} was told.`)}>
           Approve
         </Button>
-        <DisapproveButton mock={mock} />
+        <ChangesButton mock={mock} />
       </div>
       <SendNote note={note} />
     </div>

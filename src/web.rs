@@ -165,6 +165,20 @@ pub fn serve() -> i32 {
     }
 }
 
+/// After an update the new program takes the place of this one, so the page is back at once. Port and lock close with the old one.
+fn renew(db: &Connection, port: &str, exe: &Path, built: Option<f64>) -> Res<()> {
+    let mut last = board::mtime(exe);
+    if last == built || hub::option(db, "web_port")? != port { return Ok(()) }
+    // The file may still be written.
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_secs(1));
+        let now = board::mtime(exe);
+        if now.is_some() && now == last { return Err(Command::new(exe).arg("serve").exec().into()) }
+        last = now;
+    }
+    Ok(())
+}
+
 /// Seconds between two looks of the merge queue or of the waker; the tests make them short.
 fn pause(name: &str, usual: u64) -> u64 {
     std::env::var(name).ok().and_then(|v| v.parse().ok()).filter(|n| *n > 0).unwrap_or(usual)
@@ -227,7 +241,7 @@ fn serving() -> Res<()> {
     });
     // The watch runs here, so the program ends with it, also when it fails.
     if let Err(e) = watch(&db, &port, &exe, built) { println!("watch: {e}") }
-    Ok(())
+    renew(&db, &port, &exe, built)
 }
 
 // --- who is active ---
@@ -937,7 +951,9 @@ impl Client<'_> {
         };
         // A mock may show itself in many frames, or load one file many times: the browser asks again, and gets it only when it changed.
         let etag = format!("\"{:x}\"", Sha256::digest(&raw.1));
-        let headers = [sandbox, ("ETag", etag.as_str()), ("Cache-Control", "no-cache")];
+        let mut headers = vec![sandbox, ("ETag", etag.as_str()), ("Cache-Control", "no-cache")];
+        // A sandbox has no origin, and a browser loads a font only where the file allows it.
+        if kind(&raw.0).starts_with("font/") { headers.push(("Access-Control-Allow-Origin", "*")) }
         if r.header("If-None-Match").split(',').any(|t| t.trim().trim_start_matches("W/") == etag) { return Ok(self.send(304, b"", "", &headers)?) }
         Ok(self.send(200, &raw.1, kind(&raw.0), &headers)?)
     }

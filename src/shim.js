@@ -6,9 +6,13 @@ if(parent!==window)parent.postMessage({cowtreeScreen:d},'*');
 if(used&&(status||note||full[n])){full[n]=!!(status||note);later('m'+n,d)}}};
 addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='cowtree:apply')c.version=e.data.version});
 const later=(id,d)=>{clearTimeout(timers[id]?.[0]);timers[id]=[setTimeout(()=>{delete timers[id];post(d)},300),d]};
-const flush=()=>{for(const id in timers){clearTimeout(timers[id][0]);post(timers[id][1]);delete timers[id]}};
+const flush=()=>Promise.all(Object.keys(timers).map(id=>{const [t,d]=timers[id];clearTimeout(t);delete timers[id];return post(d)}));
+let typed=0;addEventListener('input',()=>typed=Date.now(),true);
+addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='cowtree:flush')setTimeout(()=>flush().then(()=>parent.postMessage({type:'cowtree:flushed',id:e.data.id},'*')),Math.max(0,typed+1000-Date.now()))});
 for(const e of ['pointerdown','keydown','input'])addEventListener(e,()=>used=true,true);
 addEventListener('pagehide',flush);addEventListener('focusout',flush,true);
+if(parent===window)addEventListener('DOMContentLoaded',()=>{const bar=document.createElement('p');bar.setAttribute('role','status');bar.textContent='Your notes are saved. To approve or send them, open this mock in cowtree, Design page.';
+bar.style.cssText='position:fixed;z-index:2147483647;left:0;right:0;bottom:0;margin:0;padding:10px 16px;background:#1a1917;color:#fff;font:14px sans-serif;text-align:center';document.body.append(bar)});
 try{window.localStorage.length}catch(_){
 const m=new Map(Object.entries(c.store));
 const put=(k,v)=>{if(used)later('k'+k,{key:k,value:v})};
