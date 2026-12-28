@@ -265,7 +265,8 @@ pub fn comment(db: &Connection, file: &Path, said: &Value) -> Res<()> {
 const HELP: &str = "cowtree design ls [project]
 cowtree design tree <file> [--page <name>] [--depth <n>]
 cowtree design export <file> --node <id> -o out.png
-cowtree design edit <file> --say \"what changes\" -c '<js with the figma plugin API>'
+cowtree design edit <file> --say \"what changes\" -c '<js with the figma plugin API; return what you want to see>'
+cowtree design marks <file>                    the screens the person marked: OK, Change, Look again
 cowtree design comments <file> [--all]         the open comments; --all also the done ones
 cowtree design answer <file> <comment id> \"what changed\" [--done]
 cowtree design import <page.html> <new.fig>     a new design from a page, in a mocks folder
@@ -290,16 +291,41 @@ const COMMENTS: &str = r#"return openpencil.getComments(ALL ? {} : { resolved: f
   ...c.replies.map((r) => `  ${r.author}: ${r.text}`)
 ].join('\n')).join('\n') || 'no comments'"#;
 
-fn comments(path: &Path, args: &[String]) -> Res<()> {
-    let all = match args { [] => "false", [a] if a == "--all" => "true", _ => return refused(HELP) };
-    let code = COMMENTS.replace("ALL", all);
+/// The marks of the person on screens, as `design/patch/marks.ts` writes them.
+const SCREENS: &str = r#"const marks = ['OK', 'Change', 'Look again'];
+const screens = (at) => at.children.flatMap((n) => (n.type === 'SECTION' ? screens(n) : n.type === 'FRAME' ? [n] : []));
+const marked = () => figma.root.children.flatMap((page) => screens(page).map((node) => ({ page, node, mark: openpencil.getStatus(node) }))).filter((s) => marks.includes(s.mark));
+"#;
+
+const MARKS: &str = r#"const all = marked();
+return marks.map((m) => { const some = all.filter((s) => s.mark === m); return [`${m}: ${some.length}`, ...(m === 'OK' ? [] : some.map((s) => `  ${s.page.name}, ${s.node.name} (${s.node.id})`))].join('\n') }).join('\n')"#;
+
+/// On the disk, the rule of `keepMarks` in the editor: a marked screen that changed asks for a new look, and a script sets no mark.
+fn kept(code: &str) -> String {
+    format!("return (async () => {{ {SCREENS}
+const look = (node) => JSON.stringify(node.toJSON());
+const before = new Map(marked().map((s) => [s.node.id, [s.mark, look(s.node)]]));
+const result = await (async () => {{ {code}
+}})();
+for (const {{ node }} of marked()) if (!before.has(node.id)) openpencil.setStatus(node, null);
+for (const [id, [mark, was]] of before) {{ const node = figma.getNodeById(id); if (node && !node.removed) openpencil.setStatus(node, look(node) === was ? mark : 'Look again') }}
+return result }})()")
+}
+
+fn read(path: &Path, code: String) -> Res<String> {
     let said = if open_now(path).is_some() { ask(path, &code, true)?["result"].clone() } else {
         let out = cli(&["eval".into(), path.to_string_lossy().into_owned(), "-c".into(), code])?.stderr(std::process::Stdio::inherit()).output()?;
         if !out.status.success() { return refused("the design tool failed; its words are above") }
         let Ok(said) = serde_json::from_slice::<Value>(&out.stdout) else { return refused("the design tool answered with no sense") };
         said
     };
-    println!("{}", said.as_str().unwrap_or(""));
+    Ok(said.as_str().unwrap_or("").into())
+}
+
+fn comments(path: &Path, args: &[String]) -> Res<()> {
+    let all = match args { [] => "false", [a] if a == "--all" => "true", _ => return refused(HELP) };
+    let code = COMMENTS.replace("ALL", all);
+    println!("{}", read(path, code)?);
     Ok(())
 }
 
@@ -349,13 +375,14 @@ fn run(args: &[String]) -> Res<()> {
     }
     match what {
         "comments" => comments(&path, &rest),
+        "marks" => { println!("{}", read(&path, format!("{SCREENS}{MARKS}"))?); Ok(()) }
         "answer" => reply(&db, &path, rest),
         "tree" | "export" => tool(&[vec![what.into(), file], rest].concat()),
         "edit" => {
             let Some(say) = say else { return refused("say what changes: --say \"bigger buttons\"") };
             if let ([flag, code], Some(_)) = (&rest[..], open_now(&path)) && flag == "-c" { return live(&db, &path, &say, code) }
             change(&db, &path, &say, |copy| match &rest[..] {
-                [flag, code] if flag == "-c" => tool(&["eval".into(), copy.into(), "-c".into(), code.clone(), "-w".into()]),
+                [flag, code] if flag == "-c" => tool(&["eval".into(), copy.into(), "-c".into(), kept(code), "-w".into()]),
                 _ => refused(HELP),
             })
         }

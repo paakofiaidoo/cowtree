@@ -12,6 +12,8 @@ import { getActiveEditorStore, type EditorStore } from '@/app/editor/active-stor
 import { toast } from '@/app/shell/ui'
 import { openFileInNewTab } from '@/app/tabs'
 
+import { keepMarks, onMarked } from './marks'
+
 const CHANGED = 'This file changed on disk. Reload it.'
 
 export async function openFromCowtree(): Promise<void> {
@@ -102,8 +104,22 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
   const known = new Set(written(store).map(({ said }) => said.id))
   let other = ''
   let clean = true
+  let timer = 0
 
-  /** Sends what the person wrote. A file with no other unsaved edits is saved with the comment in it. */
+  /** What the person says is saved a moment later, when the file had no other unsaved edits. */
+  const keepSoon = () => {
+    if (!clean && !timer) return
+    clearTimeout(timer)
+    timer = window.setTimeout(() => {
+      timer = 0
+      void store.saveFigFile().catch(() => false)
+    }, 1500)
+  }
+  onMarked((changed) => {
+    if (changed === store) keepSoon()
+  })
+
+  /** Sends what the person wrote. */
   const tell = async () => {
     let sent = false
     for (const { said, thread } of written(store)) {
@@ -123,15 +139,22 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
       if (!got || got.status === 404 || got.status >= 500) known.delete(said.id)
       else sent = true
     }
-    if (sent && clean) await store.saveFigFile().catch(() => false)
+    if (sent) keepSoon()
   }
   watch(useComments().threads, () => void tell())
 
+  // The editor loads a page when it is opened; the counts and the marks need all of them.
+  const loaded = (async () => {
+    for (const page of store.graph.getPages()) await store.loadPageNodes(page.id).catch(() => {})
+    store.requestRender()
+  })()
+
   const work = async ({ id, code, read }: Job) => {
+    await loaded
     const keep = !read && !holdsUnkeptEdits(store)
     try {
       const target = { store, pageId: store.state.currentPageId } as Parameters<typeof run>[0]
-      const out = (await run(target, { code })) as { result: unknown }
+      const out = (await keepMarks(store, () => run(target, { code }))) as { result: unknown }
       if (keep) await store.saveFigFile()
       await send('live', { id, ok: true, saved: keep, result: JSON.parse(JSON.stringify(out.result ?? null)) })
     } catch (error) {

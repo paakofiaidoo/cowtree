@@ -1,5 +1,13 @@
 # Changes
 
+## 0.41.0 — 2026-12-28
+
+- Select a screen in the design editor: a small bar marks it "This screen is OK" or "Change this screen"
+- Change opens an empty comment on the screen, so you can say what must change
+- The list of pages and sections shows how many screens are OK, to change, or to look at again
+- When an agent changes a screen you marked, the mark becomes "Look again"; a mark set by an agent's edit is taken back
+- `cowtree design marks <file>` shows the marks to agents
+
 ## 0.40.0 — 2026-12-27
 
 - A comment on a screen in the design editor stands in the chat with the screen name; "Show in Design" goes to that place
