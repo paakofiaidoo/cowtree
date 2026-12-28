@@ -15,11 +15,12 @@ edit('src/app/editor/fonts/index.ts', 'DEFAULT_ONLINE_FONTS = true', 'DEFAULT_ON
 edit('src/app/editor/fonts/index.ts', "'op-online-fonts-enabled'", "'cowtree-online-fonts'")
 edit('packages/core/src/text/font/bundled.ts', "  'Noto Naskh Arabic|Regular':", "  ...Object.fromEntries(INTER_WEIGHTS.map((weight) => [`Outfit|${weight}`, '/Outfit.woff2'])),\n  'Noto Naskh Arabic|Regular':")
 fs.appendFileSync('src/app.css', '\n[data-test-id="collab-share-button"], [data-test-id="properties-tab-ai"] { display: none !important; }\n')
-// the marks on screens: a bar on the canvas, and counts on the page and section rows
+// the marks on screens: a bar on the canvas, the history under the properties, and counts on the page and section rows
 const use = (file, name, from, to) => {
   edit(file, from, to)
   edit(file, '<script setup lang="ts">\n', `<script setup lang="ts">\nimport ${name} from '@/app/cowtree/${name}.vue'\n`)
 }
 use('src/components/EditorCanvas.vue', 'ScreenBar', '        <SelectionToolbar\n', '        <ScreenBar v-if="isActivePane && !drag" />\n        <SelectionToolbar\n')
+use('src/components/PropertiesPanel.vue', 'ScreenHistory', '    </TabsRoot>\n', '    </TabsRoot>\n    <ScreenHistory v-show="!commenting && !history" />\n')
 use('src/components/PagesPanel.vue', 'MarkCounts', '                      <PageIssueBadge', '                      <MarkCounts :id="pg.id" />\n                      <PageIssueBadge')
 use('src/components/LayerTree/LayerTreeNodeRow.vue', 'MarkCounts', '    <span ref="label"', '    <MarkCounts v-if="node.type === \'SECTION\'" :id="node.id" />\n    <span ref="label"')

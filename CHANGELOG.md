@@ -1,5 +1,11 @@
 # Changes
 
+## 0.42.0 — 2026-12-28
+
+- The bottom of the design editor's right panel shows the comments of the selected screen as one history, with the
+  answers of agents and the done ones; with nothing selected it shows the whole page
+- The OK and Change buttons are there too, and a box to write a new comment on the screen
+
 ## 0.41.0 — 2026-12-28
 
 - Select a screen in the design editor: a small bar marks it "This screen is OK" or "Change this screen"

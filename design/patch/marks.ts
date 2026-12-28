@@ -64,11 +64,23 @@ export const useMarks = createGlobalState(() => {
     const store = storeRef.value
     const ids = new Set<string>()
     for (const id of store?.state.selectedIds ?? []) {
-      const screen = store?.graph.closest(id, (node) => screens.value.has(node.id))
+      const screen = screenOf(id)
       if (screen) ids.add(screen.id)
     }
     return [...ids].flatMap((id) => store?.graph.getNode(id) ?? [])
   })
+
+  const name = computed(() =>
+    selected.value.length > 1 ? `${selected.value.length} screens` : (selected.value[0]?.name ?? '')
+  )
+  /** The mark they share. */
+  const now = computed(() => {
+    const all = new Set(selected.value.map((node) => node.status))
+    return all.size === 1 ? [...all][0] : null
+  })
+  const pageId = computed(() => storeRef.value?.state.currentPageId)
+  const screenOf = (id: string | null | undefined) =>
+    id ? storeRef.value?.graph.closest(id, (node) => screens.value.has(node.id)) : undefined
 
   function mark(status: Mark | null) {
     const store = storeRef.value
@@ -95,7 +107,16 @@ export const useMarks = createGlobalState(() => {
     useComments().startDraft({ pageId, ...at })
   }
 
-  return { counts, selected, mark }
+  /** Writes a comment on the selected screen, with no card on the canvas. */
+  function say(text: string) {
+    const store = storeRef.value
+    if (!store || selected.value.length !== 1) return
+    ask(store, selected.value[0])
+    useComments().addThread(text)
+    useComments().closeCard()
+  }
+
+  return { counts, selected, name, now, pageId, screenOf, mark, say }
 })
 
 /**
