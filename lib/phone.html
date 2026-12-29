@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Photos to {{name}}</title>
+<style nonce="{{nonce}}">
+:root{--bg:oklch(.985 .002 95);--fg:oklch(.19 .003 95);--card:#fff;--main:oklch(.21 .003 95);--on-main:oklch(.99 .002 95);--soft:oklch(.48 .006 95);--line:oklch(.8 .005 95);--bad:oklch(.52 .17 28)}
+@media (prefers-color-scheme:dark){:root{--bg:oklch(.21 .003 95);--fg:oklch(.95 .003 95);--card:oklch(.255 .003 95);--main:oklch(.95 .003 95);--on-main:oklch(.2 .003 95);--soft:oklch(.74 .005 95);--line:oklch(.46 .004 95);--bad:oklch(.73 .13 28)}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.4 system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:20px 16px 40px;display:flex;flex-direction:column;gap:16px}
+h1{font-size:24px;margin:0;overflow-wrap:anywhere}label{font-weight:600}
+input[type=text]{width:100%;font:inherit;margin-top:6px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
+.button{display:flex;gap:10px;align-items:center;justify-content:center;min-height:56px;font-size:18px;border:1px solid var(--line);border-radius:10px;background:var(--card);cursor:pointer}
+.main{min-height:72px;font-size:20px;background:var(--main);border-color:var(--main);color:var(--on-main)}
+.button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+input[type=file]:focus-visible+.button,input[type=text]:focus-visible,li button:focus-visible{outline:3px solid var(--soft);outline-offset:2px}
+ul{list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:8px}
+li{display:flex;gap:12px;align-items:center;background:var(--card);border:1px solid var(--line);padding:8px;border-radius:10px}
+li img{width:56px;height:56px;object-fit:cover;border-radius:6px;flex:none}li span{flex:1;min-width:0;overflow-wrap:anywhere}
+.bad{color:var(--bad)}li button{font:inherit;font-weight:600;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:none;color:inherit}
+[hidden]{display:none!important}
+</style></head><body><main>
+<h1>Photos to {{name}}</h1>
+<div id="form">
+<label for="note">What is it? (optional)</label><input id="note" type="text" maxlength="200" autocomplete="off">
+</div>
+<input id="camera" type="file" accept="image/*" capture="environment"><label class="button main" for="camera"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"/><circle cx="12" cy="13" r="3"/></svg>Take a photo</label>
+<input id="library" type="file" accept="image/*" multiple><label class="button" for="library">Choose photos</label>
+<p id="closed" class="bad" role="alert" hidden>This link is closed. Press Phone camera in the chat and scan the new code.</p>
+<ul id="list" aria-live="polite"></ul>
+</main><script nonce="{{nonce}}">
+const $ = (id) => document.getElementById(id), LIMIT = {{limit}}
+async function smaller(file, img) {
+  await img.decode()
+  const canvas = document.createElement('canvas')
+  for (const [side, quality] of [[2600, 0.88], [2000, 0.8], [1400, 0.7]]) {
+    const scale = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight))
+    canvas.width = Math.round(img.naturalWidth * scale); canvas.height = Math.round(img.naturalHeight * scale)
+    canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height)
+    const small = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', quality))
+    if (small && small.size <= LIMIT) return small
+  }
+  return file
+}
+async function send(file, note) {
+  const row = document.createElement('li'), img = new Image(), text = document.createElement('span'), again = document.createElement('button')
+  img.alt = ''; img.src = URL.createObjectURL(file); again.type = 'button'; again.textContent = 'Send again'
+  row.append(img, text); $('list').prepend(row)
+  const attempt = async () => {
+    again.remove(); text.className = ''; text.textContent = 'Sending'
+    try {
+      const body = await smaller(file, img).catch(() => file)
+      if (body.size > LIMIT) throw new Error('The photo is too big.')
+      const reply = await fetch(location.pathname, { method: 'POST', body, headers: { 'Content-Type': 'application/octet-stream', 'X-Note': encodeURIComponent(note) }, signal: AbortSignal.timeout(60000) })
+      const said = await reply.json()
+      if (reply.status === 404) { $('closed').hidden = false; throw new Error('The link is closed.') }
+      if (!reply.ok) throw new Error(said.error)
+      text.textContent = note ? 'Sent: ' + note : 'Sent'
+    } catch (e) {
+      text.className = 'bad'
+      text.textContent = e instanceof TypeError || e.name === 'TimeoutError' ? 'Not sent. Is the phone on the same WiFi, and is the link still open?' : 'Not sent. ' + e.message
+      row.append(again)
+    }
+  }
+  again.onclick = attempt
+  await attempt()
+}
+for (const id of ['camera', 'library']) $(id).onchange = async (e) => {
+  const files = [...e.target.files], note = $('note').value.trim()
+  e.target.value = ''; $('note').value = ''
+  for (const file of files) await send(file, note)
+}
+</script></body></html>

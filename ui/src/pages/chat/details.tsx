@@ -5,13 +5,13 @@ import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
 import { useTick } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { useHub } from "@/data/hub"
-import { agentOf, nameOf, nowText, openWork, people, presence, worksOn, type Presence } from "@/data/agents"
+import { agentOf, inProject, nameOf, nowText, openWork, people, presence, worksOn, type Presence } from "@/data/agents"
 import { cap, cut, hour, titleOf } from "@/lib/text"
 import { openChat, view } from "@/state/view"
 
 export function Details({ room, onLeave }: { room: string; onLeave?: () => void }) {
   useTick()
-  return room === "all" ? <WhoIsHere onLeave={onLeave} /> : <About name={room} onLeave={onLeave} />
+  return room === "all" || room.startsWith("#") ? <WhoIsHere project={room === "all" ? "" : room.slice(1)} onLeave={onLeave} /> : <About name={room} onLeave={onLeave} />
 }
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -22,8 +22,9 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 )
 const rowClass = "flex w-full items-center gap-3 rounded-lg px-2 py-2 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50"
 
-function WhoIsHere({ onLeave }: { onLeave?: () => void }) {
+function WhoIsHere({ project, onLeave }: { project: string; onLeave?: () => void }) {
   const s = useHub((x) => x)
+  const all = people(s).filter((a) => inProject(s, a.name, project))
   const groups: [Presence, string][] = [
     ["on", "Working now"],
     ["limit", "At their limit"],
@@ -32,8 +33,9 @@ function WhoIsHere({ onLeave }: { onLeave?: () => void }) {
   return (
     <>
       <h2 className="flex h-16 items-center border-b px-5 font-bold">Who is here</h2>
+      {!all.length && <p className="px-5 py-4 text-sm text-muted-foreground">No seat has work in this project now. A message here waits until one does.</p>}
       {groups.map(([state, title]) => {
-        const list = people(s).filter((a) => presence(a) === state)
+        const list = all.filter((a) => presence(a) === state)
         if (!list.length) return null
         return (
           <Part key={state} title={`${title} (${list.length})`}>

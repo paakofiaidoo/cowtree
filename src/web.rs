@@ -29,6 +29,7 @@ const MAX_BODY: usize = 20_000;
 const MAX_DRAFT: usize = 200_000;
 const MAX_FILE: u64 = 40 << 20;
 const MAX_CLIENTS: usize = 256;
+const MAX_PHONES: usize = 16;
 const IDLE: Duration = Duration::from_secs(120);
 const SLOW: Duration = Duration::from_secs(20);
 
@@ -110,7 +111,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY", "COWTREE_DESIGN", "COWTREE_DESIGN_PORT"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY", "COWTREE_DESIGN", "COWTREE_DESIGN_PORT", "COWTREE_PHONE_HOST"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });
@@ -215,7 +216,7 @@ fn serving() -> Res<()> {
     };
     hub::set_option(&db, "web_ready", &port)?;
     take_tickets();
-    let site = Arc::new(Site { port: number, editor: false, exe: exe.clone(), clients: AtomicUsize::new(0) });
+    let site = Arc::new(Site { port: number, serves: Serves::Hub, exe: exe.clone(), clients: AtomicUsize::new(0) });
     editor_up(number, &exe);
     std::thread::spawn(move || accept(&listener, &site));
     // The merge queue asks GitHub, which is slow, so it has a thread and a connection of its own.
@@ -399,7 +400,8 @@ fn state(db: &Connection) -> Res<Value> {
         }
     }
     let mut messages = rows(db, "select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m where id>(select coalesce(max(id),0)-400 from messages)
-      or id in (select id from messages where recipient='user' and ask=0 order by id desc limit 100) order by id", [])?;
+      or id in (select id from messages where recipient='user' and ask=0 order by id desc limit 100)
+      or id in (select id from messages where recipient like '#%' order by id desc limit 200) order by id", [])?;
     options(&mut messages);
     let mut asks = rows(db, "select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id", [])?;
     options(&mut asks);
@@ -451,6 +453,7 @@ fn state(db: &Connection) -> Res<Value> {
     if !today.tokens.is_empty() { out["tokens"] = today.tokens.into() }
     if !today.models.is_empty() { out["models"] = json!(today.models) }
     if !today.context.is_empty() { out["context"] = today.context.into() }
+    if let Some(phone) = crate::phone::state() { out["phone"] = phone }
     let quota = crate::care::quotas(db)?;
     if !quota.is_empty() { out["quota"] = quota.into() }
     Ok(out)
@@ -619,10 +622,17 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
     })
 }
 
+enum Serves {
+    Hub,
+    /// The design editor and its tickets, and nothing of the hub.
+    Editor,
+    /// The camera of a phone: the only one that the network reaches. It holds the address and the key of its link.
+    Phone(Ipv4Addr, String),
+}
+
 struct Site {
     port: u16,
-    /// The port of the design editor: it serves the editor and its tickets, and nothing of the hub.
-    editor: bool,
+    serves: Serves,
     exe: PathBuf,
     clients: AtomicUsize,
 }
@@ -638,13 +648,34 @@ fn accept(listener: &TcpListener, site: &Arc<Site>) {
             std::thread::sleep(Duration::from_millis(100));
             continue;
         };
-        let count = site.clients.fetch_add(1, Ordering::SeqCst);
-        let slot = Slot(site.clone());
-        if count >= MAX_CLIENTS { continue }
-        let _ = std::thread::Builder::new().spawn(move || {
-            let _ = Client { site: &slot.0, stream, buf: Vec::new(), head: false, close: false }.talk();
-        });
+        serve_one(stream, site, MAX_CLIENTS);
     }
+}
+
+fn serve_one(stream: TcpStream, site: &Arc<Site>, most: usize) {
+    let count = site.clients.fetch_add(1, Ordering::SeqCst);
+    let slot = Slot(site.clone());
+    if count >= most { return }
+    let _ = std::thread::Builder::new().spawn(move || {
+        let _ = Client { site: &slot.0, stream, buf: Vec::new(), head: false, close: false }.talk();
+    });
+}
+
+/// Serves the link of a phone until it is over, then gives the port back.
+fn phone_up(door: crate::phone::Door, exe: &Path) -> Res<()> {
+    let crate::phone::Door { listener, ip, key } = door;
+    let port = listener.local_addr()?.port();
+    let site = Arc::new(Site { port, serves: Serves::Phone(ip, key.clone()), exe: exe.to_path_buf(), clients: AtomicUsize::new(0) });
+    std::thread::spawn(move || {
+        while crate::phone::live(&key) {
+            match listener.accept() {
+                Ok((stream, _)) if stream.set_nonblocking(false).is_ok() => serve_one(stream, &site, MAX_PHONES),
+                _ => std::thread::sleep(Duration::from_millis(100)),
+            }
+        }
+        LIVE.bump();
+    });
+    Ok(())
 }
 
 struct Request {
@@ -719,7 +750,7 @@ impl Client<'_> {
         Ok(())
     }
 
-    fn one(&mut self, deadline: Instant) -> io::Result<()> {
+    fn one(&mut self, mut deadline: Instant) -> io::Result<()> {
         self.head = false;
         let end = loop {
             let end = [&b"\r\n\r\n"[..], b"\n\n"].iter().filter_map(|e| self.buf.windows(e.len()).position(|w| w == *e).map(|i| i + e.len())).min();
@@ -738,11 +769,17 @@ impl Client<'_> {
         let size = r.header("Content-Length");
         if r.times("Transfer-Encoding") > 0 || r.times("Content-Length") > 1 || !size.bytes().all(|b| b.is_ascii_digit()) { return self.reject(400, "the request is not right") }
         let size = if size.is_empty() { 0 } else { size.parse().unwrap_or(usize::MAX) };
-        let limit = match (self.site.editor, r.path.starts_with("/api/file?")) {
-            (true, _) => crate::design::MAX_DESIGN,
-            (false, true) => crate::files::MAX_FILE,
-            (false, false) if r.path.starts_with("/mock/") || r.path == "/api/mock" => MAX_DRAFT,
-            (false, false) => MAX_BODY,
+        let limit = match &self.site.serves {
+            Serves::Editor => crate::design::MAX_DESIGN,
+            Serves::Phone(_, key) => {
+                // Nobody without the link sends a byte more.
+                if !same(r.path.as_bytes(), format!("/{key}").as_bytes()) || !crate::phone::live(key) { return self.reject(404, "not found") }
+                deadline += SLOW * 2;
+                crate::files::MAX_FILE
+            }
+            Serves::Hub if r.path.starts_with("/api/file?") => crate::files::MAX_FILE,
+            Serves::Hub if r.path.starts_with("/mock/") || r.path == "/api/mock" => MAX_DRAFT,
+            Serves::Hub => MAX_BODY,
         };
         if size > limit { return self.reject(413, "too long") }
         if self.buf.len() < size && r.header("Expect").eq_ignore_ascii_case("100-continue") { self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")? }
@@ -757,10 +794,12 @@ impl Client<'_> {
     }
 
     fn guarded(&mut self, r: &Request, body: &[u8]) -> io::Result<()> {
-        let done = hub::connect(false).map_err(Fail::from).and_then(|db| match (self.site.editor, r.method == "POST") {
-            (true, _) => self.editor(&db, r, body),
-            (false, true) => self.post(&db, r, body),
-            (false, false) => self.get(&db, r),
+        let done = hub::connect(false).map_err(Fail::from).and_then(|db| match (&self.site.serves, r.method == "POST") {
+            (Serves::Editor, _) => self.editor(&db, r, body),
+            (Serves::Phone(_, key), true) => self.photo(&db, r, body, key),
+            (Serves::Phone(..), false) => self.phone_page(&db),
+            (Serves::Hub, true) => self.post(&db, r, body),
+            (Serves::Hub, false) => self.get(&db, r),
         });
         match done {
             Ok(()) => Ok(()),
@@ -798,7 +837,11 @@ impl Client<'_> {
     }
 
     fn hosts(&self) -> [String; 2] {
-        ["127.0.0.1", "localhost"].map(|h| format!("{h}:{}", self.site.port))
+        let names = match &self.site.serves {
+            Serves::Phone(ip, _) => [ip.to_string(), ip.to_string()],
+            _ => ["127.0.0.1".into(), "localhost".into()],
+        };
+        names.map(|h| format!("{h}:{}", self.site.port))
     }
 
     fn token<'r>(&self, r: &'r Request) -> &'r str {
@@ -896,6 +939,28 @@ impl Client<'_> {
             let said = pulls::act(db, &need("repo")?, whole(d.get("number"))?, &need("what")?, &d.get("head").map(words).unwrap_or_default())?;
             return self.json(&json!({"ok": true, "said": said}));
         }
+        if r.path == "/api/phone" {
+            if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
+            let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
+            return match need("what")?.as_str() {
+                "open" => {
+                    let room = hub::room(db, &need("room")?)?;
+                    let (code, new) = crate::phone::open(&room)?;
+                    if let Some(door) = new {
+                        hub::event(db, "user", "opened the phone camera", &room)?;
+                        phone_up(door, &self.site.exe)?;
+                    }
+                    LIVE.bump();
+                    self.json(&json!({"ok": true, "code": code}))
+                }
+                "stop" => {
+                    crate::phone::stop();
+                    LIVE.bump();
+                    self.json(&json!({"ok": true}))
+                }
+                _ => Err(Fail::Bad),
+            };
+        }
         if r.path == "/api/wake" {
             // It starts a program, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
@@ -914,6 +979,45 @@ impl Client<'_> {
         }));
         if bad { return Err(Fail::Bad) }
         self.json(&json!({"ok": true, "said": said?}))
+    }
+
+    fn phone_page(&mut self, db: &Connection) -> Answer<()> {
+        let Some(room) = crate::phone::link().as_ref().map(|l| l.room.clone()) else { return self.fail(404, "not found") };
+        // A link preview asks with HEAD; only a page that is shown counts.
+        if !self.head && crate::phone::seen() { LIVE.bump() }
+        let nonce = hub::token_urlsafe(16);
+        let csp = format!("default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'");
+        let html = crate::phone::page(&hub::room_name(db, &room)?, &nonce);
+        Ok(self.send(200, html.as_bytes(), "text/html", &[("Content-Security-Policy", &csp)])?)
+    }
+
+    /// One photo becomes one message of the person in the chat of the link.
+    fn photo(&mut self, db: &Connection, r: &Request, body: &[u8], key: &str) -> Answer<()> {
+        if r.header("Origin") != format!("http://{}", self.hosts()[0]) || r.header("Content-Type") != "application/octet-stream" { return self.fail(403, "wrong origin") }
+        if !crate::phone::is_photo(body) { return self.fail(400, "This is not a photo.") }
+        // Counted before it is kept, so many at once cannot pass the limit. The link may be closed since the first byte.
+        let room = match crate::phone::link().as_mut().filter(|l| l.key == key) {
+            Some(l) if l.sent < crate::phone::MAX_PHOTOS => {
+                l.sent += 1;
+                Some(l.room.clone())
+            }
+            Some(_) => None,
+            None => return self.fail(404, "not found"),
+        };
+        let Some(room) = room else { return self.fail(409, "This link sent its last photo. Scan a new code.") };
+        let note: String = hub::clean(&unquote(r.header("X-Note"))).trim().chars().take(crate::phone::MAX_NOTE).collect();
+        let stored = crate::files::save(body, "")?;
+        let said = Map::from_iter([("to".into(), json!(room)), ("text".into(), json!(note)), ("files".into(), json!([{"file": stored, "name": "Photo"}]))]);
+        let done = hub::write(db, |db| act(db, "say", &said).map_err(|e| match e {
+            Fail::Hub(e) => e,
+            _ => Error::Refused("the photo did not go in".into()),
+        }));
+        if let Err(e) = done {
+            if let Some(p) = crate::files::path(&stored) { let _ = std::fs::remove_file(p); }
+            return Err(e.into());
+        }
+        LIVE.bump();
+        self.json(&json!({"ok": true}))
     }
 
     fn shot(&mut self, db: &Connection, path: &str) -> Answer<()> {
@@ -1114,7 +1218,7 @@ fn editor_up(hub: u16, exe: &Path) {
     let Ok(port) = listener.local_addr().map(|a| a.port()) else { return };
     *held(&HUB_ORIGINS) = format!("http://127.0.0.1:{hub} http://localhost:{hub}");
     EDITOR.store(port, Ordering::SeqCst);
-    let site = Arc::new(Site { port, editor: true, exe: exe.to_path_buf(), clients: AtomicUsize::new(0) });
+    let site = Arc::new(Site { port, serves: Serves::Editor, exe: exe.to_path_buf(), clients: AtomicUsize::new(0) });
     std::thread::spawn(move || accept(&listener, &site));
 }
 

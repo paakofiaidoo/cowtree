@@ -784,6 +784,21 @@ fn master_awake(db: &Connection) -> Res<Option<String>> {
     one(db, "select name from agents where role='master' and status='active' and seen>?", [now() - AWAY], |r| r.get(0))
 }
 
+/// A chat the person can write in, as it is stored.
+pub fn room(db: &Connection, to: &str) -> Res<String> {
+    if to == "all" { return Ok(to.into()) }
+    if to.starts_with('#') { crate::rooms::channel(db, to) } else { Ok(known(db, to)?.name) }
+}
+
+/// The name of a chat as people say it.
+pub fn room_name(db: &Connection, room: &str) -> Res<String> {
+    match room.strip_prefix('#') {
+        Some(key) => Ok(crate::rooms::projects(db)?.remove(key).unwrap_or_else(|| room.into())),
+        None if room == "all" => Ok("everyone".into()),
+        None => find_name(db, room),
+    }
+}
+
 pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
     if to == "all" {
         tell(db, "user", "all", text)?;
@@ -797,7 +812,7 @@ pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
             n => format!("Sent to everyone. {n} agents are awake and may answer."),
         });
     }
-    let to = if to.starts_with('#') { crate::rooms::channel(db, to)? } else { known(db, to)?.name };
+    let to = room(db, to)?;
     Ok(format!("sent #{} to {to}", tell(db, "user", &to, text)?))
 }
 pub fn answer_question(db: &Connection, id: i64, text: &str) -> Res<String> {

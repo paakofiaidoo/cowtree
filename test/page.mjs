@@ -34,6 +34,18 @@ for (const name of ['Third', 'Second', 'First']) {
   await press('Design')
 }
 
+// a project channel opens as itself, takes a message, and shows the camera of a phone
+const typed = (text) => `(() => { const t = document.getElementById('say:#lykafrica'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })) })()`
+await js("location.hash = 'chat'; 1"); await until("document.querySelector('[data-chat=\"#lykafrica\"]')", 'no project in the chat list')
+await js("document.querySelector('[data-chat=\"#lykafrica\"]').click()"); await until("document.querySelector('header h2')?.innerText === 'Lykafrica gateway'", 'a click on a project opens another chat')
+await until("document.getElementById('say:#lykafrica')", 'no message box in the project channel'); await js(typed('hello project')); await press('Send')
+await until("[...document.querySelectorAll('[aria-label=\"Messages\"]')].some((e) => e.innerText.includes('hello project'))", 'a message to a project is not shown there')
+await press('Phone camera'); await until("document.querySelector('[aria-label=\"Code to scan\"] path')", 'no code to scan')
+await press('Cancel'); await until("!document.querySelector('[aria-label=\"Code to scan\"]')", 'the code stays')
+if (await js("fetch('/api/state').then((r) => r.json()).then((s) => !!s.phone)")) fail('the link is open after Cancel')
+await js("fetch('/api/phone', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what: 'open', room: '#lykafrica' }) }).then((r) => r.json()).then((d) => fetch(d.code.url, { mode: 'no-cors' })).catch(() => 0)")
+await js("location.hash = 'design'; 1")
+
 // with a note: it is written as the mock writes it, by its own address
 await js("fetch('/api/state').then((r) => r.json()).then((s) => { const m = s.mocks.find((x) => x.title === 'Second'); return fetch(`/mock/${m.id}/${m.token}/.draft`, { method: 'POST', body: JSON.stringify({ sid: 'home', screen: 'Home', status: 'ok', note: 'kept words', version: 1, at: Date.now() }) }) }).then((r) => r.ok)")
 await js('setTimeout(() => location.reload(), 50); 1'); await wait(500); await press('Second'); await until("document.body.innerText.includes('kept words')", 'the note is not shown')

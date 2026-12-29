@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
 import { SendHorizontalIcon } from "lucide-react"
 import { AttachButtons, Chosen, useFiles } from "@/components/attach"
+import { PhoneButton, PhoneOn } from "@/components/phone-camera"
 import { SendNote } from "@/components/send-note"
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group"
 import { Label } from "@/components/ui/label"
@@ -57,6 +58,7 @@ export function Compose({ room }: { room: string }) {
   return (
     <form noValidate onSubmit={go} className="shrink-0 px-3 pb-3 md:px-6 md:pb-5" data-form="say">
       <SendNote note={note} className="px-1 pb-2" />
+      <PhoneOn room={room} />
       <InputGroup className="rounded-2xl bg-card dark:bg-card">
         {(files.files.length > 0 || files.busy) && (
           <InputGroupAddon align="block-start" className="px-3">
@@ -82,7 +84,10 @@ export function Compose({ room }: { room: string }) {
           className="max-h-44 min-h-12 px-4 pt-3.5 pb-1 text-base md:text-base"
         />
         <InputGroupAddon align="block-end" className="flex-wrap justify-between gap-y-2 px-3 pb-2.5">
-          <AttachButtons files={files} />
+          <div className="flex items-center gap-1">
+            <AttachButtons files={files} />
+            <PhoneButton room={room} />
+          </div>
           {all && (
             <Label className="flex items-center gap-2.5 font-normal text-foreground">
               <Switch checked={everyone} onCheckedChange={setEveryone} />
