@@ -117,8 +117,9 @@ export function setHidden(hidden: string[]) {
   saved.set("widgets", hidden.join(","))
 }
 
-/** The room that is really there: an agent can leave while its chat is open. */
-export const roomOf = (room: string) => (room === "all" || agentOf(hub(), room)?.status === "active" ? room : "all")
+/** The room that is really there: an agent or a project can go while its chat is open. */
+export const roomOf = (room: string) =>
+  room === "all" || agentOf(hub(), room)?.status === "active" || hub().projects?.some((p) => "#" + p.key === room) ? room : "all"
 
 export function markRead() {
   const v = view.get()

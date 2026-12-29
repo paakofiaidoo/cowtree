@@ -79,6 +79,8 @@ export type HubState = {
   wakes?: Wake[]
   wake_stopped?: boolean
   projects?: { key: string; name: string }[]
+  /** The chat that a phone may send photos to now. */
+  phone?: { room: string; seen: boolean; sent: number }
   stopped?: number
   standin?: string
   backup?: { at?: number; files?: number; left?: string[]; error?: string | null }
@@ -177,7 +179,10 @@ export type Progress = { todo: boolean; tests: boolean; products: Product[]; run
 
 export type Hit = { kind: string; head: string; text: string; at: number | null }
 export type Me = { known: boolean; pin: boolean }
-export type Done = { ok: true; said?: string }
+export type Done = { ok: true; said?: string; code?: PhoneCode }
+
+/** A code to scan, as squares of an SVG path. */
+export type PhoneCode = { url: string; size: number; path: string }
 
 export type Actions = {
   answer: { id: number; text: string }
@@ -185,6 +190,7 @@ export type Actions = {
   give: { id: number; to: string }
   say: { text: string; to: string; everyone?: boolean; files?: Upload[] }
   order: { text: string; to: string }
+  phone: { what: "open"; room: string } | { what: "stop" }
   invite: { name: string; tool: string; lead: boolean }
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove" | "send"; text: string }
   remove: { name: string }

@@ -54,7 +54,7 @@ export function Room({ room, onDetails }: { room: string; onDetails: () => void 
               )}
               {!lines.length && !waits.length && (
                 <Marker className="justify-center">
-                  <MarkerContent>{all ? "No messages yet." : `No messages with ${nameOf(s, room)} yet.`}</MarkerContent>
+                  <MarkerContent>{all ? "No messages yet." : `No messages ${room.startsWith("#") ? "in" : "with"} ${nameOf(s, room)} yet.`}</MarkerContent>
                 </Marker>
               )}
               {lines.map(({ m, day, more }) => (

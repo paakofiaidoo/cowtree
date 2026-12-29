@@ -280,6 +280,10 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   that names another host or comes from another site.
 - **First names.** `alias Mara` gives an agent a name that people can say. The page shows it, and `send`, `ask`, `task`,
   `give` and the page reach the agent by either name.
+- **Phone camera.** The button "Phone camera" in a chat shows a code. Scan it, and each photo from the phone goes into that chat as
+  a message, with a few words if you like. The page itself still answers this computer only: the phone gets a second address on
+  your WiFi that takes photos for that one chat and shows nothing of the hub. It has a random link over plain HTTP, so use it on a
+  network you trust. It closes with Stop, after 8 hours, after 10 minutes when nobody scans it, and when cowtree is updated.
 - **Old notes stay useful.** `cowtree chat import NOTES.md` makes an old file searchable; run it again after the file changes.
 - **Waiting without polling.** `cowtree chat inbox --wait 3600` in the foreground, as the last command of a turn, ends when a message arrives.
 

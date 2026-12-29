@@ -1,5 +1,12 @@
 # Changes
 
+## 0.43.0 — 2026-12-29
+
+- Phone camera: a button in every chat shows a code; scan it, and photos from the phone go straight into that chat
+- The link takes photos for one chat only, works on the same WiFi, and closes with Stop or after 8 hours (10 minutes if nobody scans it)
+- A click on a project in the chat list opens its channel; before, it opened Everyone
+- A project channel shows who works there, and its last 200 messages stay on the page
+
 ## 0.41.0 — 2026-12-28
 
 - Select a screen in the design editor: a small bar marks it "This screen is OK" or "Change this screen"
