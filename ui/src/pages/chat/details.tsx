@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react"
 import { cn } from "cn"
 import { AgentName, Face } from "@/components/face"
 import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
+import { ProjectPick } from "@/components/project-pick"
 import { useTick } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { useHub } from "@/data/hub"
@@ -84,6 +85,7 @@ function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
           </div>
         ))}
       </dl>
+      <ProjectPick agent={a} />
       <Part title={`Open work (${jobs.length})`}>
         {jobs.map((t) => (
           <Button variant="ghost" size="row" key={t.id} className={cn(rowClass, "text-sm")} onClick={() => view.set({ task: t.id })}>

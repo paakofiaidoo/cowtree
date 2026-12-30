@@ -38,7 +38,9 @@ for (const name of ['Third', 'Second', 'First']) {
 const typed = (text) => `(() => { const t = document.getElementById('say:#lykafrica'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, ${JSON.stringify(text)}); t.dispatchEvent(new Event('input', { bubbles: true })) })()`
 await js("location.hash = 'chat'; 1"); await until("document.querySelector('[data-chat=\"#lykafrica\"]')", 'no project in the chat list')
 await js("document.querySelector('[data-chat=\"#lykafrica\"]').click()"); await until("document.querySelector('header h2')?.innerText === 'Lykafrica gateway'", 'a click on a project opens another chat')
-await until("document.getElementById('say:#lykafrica')", 'no message box in the project channel'); await js(typed('hello project')); await press('Send')
+await until("document.querySelector('[role=group][aria-label=\"No project yet\"] [data-chat=alice]')", 'a chat without a project is not shown');
+await js("fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'alice', project: 'lykafrica' }) }).then(() => 1)");
+await until("document.querySelector('[role=group][aria-label=\"Lykafrica gateway\"] [data-chat=alice]')", 'a linked chat is not in its project group'); await until("document.getElementById('say:#lykafrica')", 'no message box in the project channel'); await js(typed('hello project')); await press('Send')
 await until("[...document.querySelectorAll('[aria-label=\"Messages\"]')].some((e) => e.innerText.includes('hello project'))", 'a message to a project is not shown there')
 await press('Phone camera'); await until("document.querySelector('[aria-label=\"Code to scan\"] path')", 'no code to scan')
 await press('Cancel'); await until("!document.querySelector('[aria-label=\"Code to scan\"]')", 'the code stays')

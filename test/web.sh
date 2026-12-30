@@ -92,6 +92,10 @@ has "$(post /api/say '{"text":"<script>alert(1)</script>","to":"all"}')" "Sent t
 has "$(post /api/say '{"text":"","to":"all"}')" "empty" "empty text"
 has "$(post /api/say '{"text":"x","to":"nobody"}')" "no agent" "unknown agent"
 s=$(get /api/state); has "$s" '"alias": "Mara"' "alias in state"; has "$s" "make the report" "work in state"; hasnt "$s" key_hash "key hash leaves the hub"; hasnt "$s" ctk_ "a key leaves the hub"
+as M projects shop garden >/dev/null; hasnt "$(get /api/state)" '"project_by"' "a project nobody chose"
+has "$(post /api/project '{"name":"alice","project":"shop"}')" "alice belongs to #shop" "the person links a chat"; has "$(get /api/state)" '"project_by": "chosen"' "project in state"
+has "$(post /api/project '{"name":"alice","project":"nope"}')" "no channel" "unknown project"; post /api/project '{"name":"alice","project":""}' >/dev/null; hasnt "$(get /api/state)" '"project_by"' "the choice is taken back"
+as M projects shop >/dev/null
 has "$(get "/api/search?q=hi+first")" "hi by first name" search
 
 # add an agent from the page
