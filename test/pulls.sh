@@ -2,7 +2,7 @@
 # Merge, close and the merge queue on the page, against a stand-in for the gh tool.
 set -euo pipefail
 CT="$(cd "$(dirname "$0")/.." && pwd)/bin/cowtree"
-T=$(mktemp -d); export COWTREE_HUB="$T/hub" COWTREE_QUEUE_PAUSE=1 COWTREE_DEPLOY_GRACE=0
+T=$(mktemp -d); export COWTREE_HUB="$T/hub" COWTREE_QUEUE_PAUSE=1 COWTREE_SWEEP_PAUSE=1 COWTREE_DEPLOY_GRACE=0
 export COWTREE_WAKE=0
 unset CLAUDE_CODE_SESSION_ID CODEX_THREAD_ID GEMINI_SESSION_ID COWTREE_CHAT_KEY COWTREE_SESSION
 as() { local s=$1; shift; COWTREE_SESSION=$s "$CT" chat "$@"; }
@@ -121,6 +121,9 @@ has "$(q x/y#13 --head 4444444 --proof p --hold)" "marked hold" hold
 has "$(as Sbob queue pass x/y#13 checked 2>&1 || true)" "only" "pass of a hand hold"
 has "$(as Sbob queue read x/y#13 looks safe)" "beside the button" read; has "$(get /api/state)" "bob: looks safe" "verdict on the page"
 sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off"
+pr 17 9999999 SUCCESS 0; q x/y#17 --head 9999999 --proof p >/dev/null; sed -i.b 's/"OPEN"/"MERGED"/' "$T/gh/17"
+for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#17 was merged or closed outside the queue" <<<"$in" && break; sleep 0.5; done
+has "$in" "x/y#17 was merged or closed outside the queue" "a merge by hand leaves a queue that is off"
 as M queue on x/y >/dev/null
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
 has "$in" "x/y#10 is merged." "message at the end"

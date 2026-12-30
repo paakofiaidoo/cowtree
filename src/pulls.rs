@@ -424,6 +424,7 @@ pub fn step(db: &Connection) -> Res<()> {
         q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)?, agent: r.get(6)?, url: r.get(7)?, task: r.get(8)?, proof: r.get(9)? }))?.collect::<Result<_, _>>()?
     };
     heal(db)?;
+    sweep(db)?;
     for e in firsts {
         let merged = matches!(e.state.as_str(), "deploys" | "follows");
         let done = if merged { deploy(db, &e) } else { advance(db, &e) };
@@ -520,6 +521,28 @@ fn heal(db: &Connection) -> Res<()> {
             Ok(())
         })?;
     }
+    Ok(())
+}
+
+/// Entries that no step looks at (the queue is off, or it waits for a yes) leave when their pull request is no longer open.
+fn sweep(db: &Connection) -> Res<()> {
+    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let (now, every) = (hub::now() as u64, std::env::var("COWTREE_SWEEP_PAUSE").ok().and_then(|s| s.parse().ok()).unwrap_or(120));
+    if now.saturating_sub(LAST.load(std::sync::atomic::Ordering::Relaxed)) < every { return Ok(()) }
+    LAST.store(now, std::sync::atomic::Ordering::Relaxed);
+    let rows: Vec<Entry> = {
+        let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at, agent, url, task, proof from merge_queue where state in ('waits','hold','stopped')")?;
+        q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)?, agent: r.get(6)?, url: r.get(7)?, task: r.get(8)?, proof: r.get(9)? }))?.collect::<Result<_, _>>()?
+    };
+    let mut gone = false;
+    for e in rows {
+        let Ok(seen) = look(&e.full, e.number) else { continue };
+        if seen.open { continue }
+        tell(db, &e, "was merged or closed outside the queue.")?;
+        db.execute("delete from merge_queue where id=?", [e.id])?;
+        gone = true;
+    }
+    if gone { board::forget_pulls(); }
     Ok(())
 }
 
