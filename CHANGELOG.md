@@ -1,5 +1,9 @@
 # Changes
 
+## 0.53.2 — 2026-12-30
+
+- The merge queue goes on by itself. Before, one red run after a merge turned the queue of that repository off until the master turned it on again by hand. Now it waits only until the newest run on that branch is green, then it merges the next one and tells the master
+
 ## 0.53.1 — 2026-12-30
 
 - A message to an agent on the chat page is only a message. Before, "Keep as an order" was on by itself in every chat with an agent, so each message also became open work. It is off now, and goes off again after an order was sent

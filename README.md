@@ -142,7 +142,7 @@ cowtree chat lock phone --line              # one word is a thing that all share
 cowtree chat unlock phone                   # let it go, or leave the line; who holds what: cowtree chat locks
 cowtree chat watch done                     # runs that ended; `watch` alone shows only those that run
 cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
-cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository
+cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository, once; after a red run on a merge it waits and goes on by itself when the branch is green
 cowtree chat listen all                     # plain messages to all end your wait too; the usual is: listen less
 cowtree chat alias Mara                     # a first name people can say; messages reach the agent by it too
 cowtree chat ask user "Which one first?" --option Web --option App   # only the person knows it

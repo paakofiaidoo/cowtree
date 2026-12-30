@@ -41,6 +41,8 @@ elif a[:2] == ["pr", "view"]:
     print(json.dumps(dict(state=p["state"], headRefOid=p["head"], baseRefName="main", mergeable="CONFLICTING" if p["check"] == "CONFLICT" else "MERGEABLE", mergeStateStatus="CLEAN" if p["check"] == "SUCCESS" else "BLOCKED", isDraft=False,
                           statusCheckRollup=[dict(status="COMPLETED", conclusion=p["check"])])))
 elif a[:2] == ["pr", "diff"]: print("+++ b/a.txt\n+x")
+elif a[:2] == ["run", "list"] and "--branch" in a:
+    print(json.dumps([dict(status="completed", conclusion=open(D + "/branch").read().strip() if os.path.exists(D + "/branch") else "failure", event="push", headSha="h")]))
 elif a[:2] == ["run", "list"]:
     print(json.dumps([dict(status="completed", conclusion=load(a[a.index("--commit") + 1][1:]).get("deploy", "success"), name="deploy")]))
 elif a[:2] in (["pr", "merge"], ["pr", "close"], ["pr", "update-branch"]):
@@ -133,7 +135,12 @@ sleep 2
 has "$(get /api/state)" '"agent": "bob"' "who merged"
 has "$(q x/y#11 --head 2222222 --proof p)" "merges by itself" "add to a queue that is on"
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "the run failed" <<<"$in" && break; sleep 0.5; done
-has "$in" "The queue of x/y is off now" "a failed deploy stops the repository"
+has "$in" "waits until the newest run on main is green" "a failed deploy stops the repository"
+pr 16 8888888 SUCCESS 0; has "$(q x/y#16 --head 8888888 --proof p)" "the last merge left main red" "add to a queue that waits"
+sleep 3; grep -q "pr merge 16" "$T/calls" && fail "merged while the branch is red"
+echo success >"$T/branch"
+for _ in $(seq 30); do grep -q "pr merge 16" "$T/calls" && break; sleep 0.5; done; grep -q "pr merge 16" "$T/calls" || fail "the queue did not go on by itself when the branch was green"
+has "$(as M inbox 2>&1)" "goes on again" "the master hears that it goes on"
 has "$(q x/y#14 --head 5555555 --proof p)" "never merges" "still never"
 has "$(as Sbob queue drop x/y#13 2>&1)" "out of the queue" drop
 

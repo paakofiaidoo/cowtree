@@ -76,6 +76,9 @@ fn never(db: &Connection, full: &str, branch: &str) -> Res<bool> {
 
 fn on_key(full: &str) -> String { format!("queue_on:{full}") }
 
+/// The branch that a merge left red. The queue of the repository waits until its newest run is green.
+fn red_key(full: &str) -> String { format!("queue_red:{full}") }
+
 /// What a seat says about its pull request.
 pub struct Ready<'a> {
     pub head: &'a str,
@@ -114,6 +117,7 @@ pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Rea
         let next = if for_a_lead(held) { format!("It waits for the PASS of a lead: {held}. A lead runs: cowtree chat queue pass <link> \"what was checked\".") }
             else if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
             else if hub::option(db, &on_key(full))?.is_empty() { "The master has not turned the queue on for this repository yet: cowtree chat queue on <owner/repo>.".into() }
+            else if !hub::option(db, &red_key(full))?.is_empty() { format!("It waits: the last merge left {} red. The queue goes on by itself when the newest run there is green.", hub::option(db, &red_key(full))?) }
             else { "It merges by itself.".into() };
         Ok(format!("{full}#{number} is in the queue. {next}\nOne message comes to you at the end. Do not ask GitHub yourself."))
     })
@@ -159,6 +163,7 @@ fn read_key(url: &str, head: &str) -> String {
 pub fn switch_repo(db: &Connection, full: &str, on: bool, site: &str) -> Res<String> {
     if !site.is_empty() && !(site.starts_with("https://") || site.starts_with("http://")) { return refused("the site is a link: https://...") }
     hub::set_option(db, &on_key(full), if !on { "" } else if site.is_empty() { "-" } else { site })?;
+    hub::set_option(db, &red_key(full), "")?;
     Ok(format!("the queue is {} for {full}", if on { "on" } else { "off" }))
 }
 
@@ -414,9 +419,11 @@ pub fn step(db: &Connection) -> Res<()> {
     ensure(db)?;
     let firsts: Vec<Entry> = {
         let mut q = db.prepare("select id, owner||'/'||repo, number, head, state, at, agent, url, task, proof from merge_queue where state='follows' or id in (select id from (select id, row_number() over (partition by owner, repo order by state in ('merges','deploys') desc, id) n from merge_queue q
-            where state not in ('stopped','hold','follows') and (agent='' or state in ('merges','deploys') or exists(select 1 from settings where key='queue_on:'||q.owner||'/'||q.repo and value<>''))) where n=1)")?;
+            where state not in ('stopped','hold','follows') and (agent='' or state in ('merges','deploys') or (exists(select 1 from settings where key='queue_on:'||q.owner||'/'||q.repo and value<>'')
+              and not exists(select 1 from settings where key='queue_red:'||q.owner||'/'||q.repo and value<>'')))) where n=1)")?;
         q.query_map([], |r| Ok(Entry { id: r.get(0)?, full: r.get(1)?, number: r.get(2)?, head: r.get(3)?, state: r.get(4)?, at: r.get(5)?, agent: r.get(6)?, url: r.get(7)?, task: r.get(8)?, proof: r.get(9)? }))?.collect::<Result<_, _>>()?
     };
+    heal(db)?;
     for e in firsts {
         let merged = matches!(e.state.as_str(), "deploys" | "follows");
         let done = if merged { deploy(db, &e) } else { advance(db, &e) };
@@ -492,15 +499,44 @@ fn deploy(db: &Connection, e: &Entry) -> Res<()> {
     Ok(())
 }
 
-/// A merge that did not come up well stops its repository until the master turns the queue on again.
+/// A repository that a merge left red goes on by itself when the newest run on that branch is green.
+fn heal(db: &Connection) -> Res<()> {
+    let red: Vec<(String, String)> = {
+        let mut q = db.prepare("select substr(key, 11), value from settings where key like 'queue_red:%' and value<>''")?;
+        q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?
+    };
+    for (full, branch) in red {
+        let Ok(runs) = gh_json(&["run", "list", "-R", &full, "--branch", &branch, "--limit", "20", "--json", "status,conclusion,event,headSha"]) else { continue };
+        let mut runs = runs.as_array().cloned().unwrap_or_default();
+        runs.retain(|r| r["event"] != "workflow_dispatch");
+        let Some(newest) = runs.first().map(|r| r["headSha"].clone()) else { continue };
+        runs.retain(|r| r["headSha"] == newest);
+        let green = runs.iter().all(|r| r["status"] == "completed" && matches!(r["conclusion"].as_str(), Some("success" | "skipped" | "neutral")))
+            && runs.iter().any(|r| r["conclusion"] == "success");
+        if !green { continue }
+        hub::write(db, |db| {
+            hub::set_option(db, &red_key(&full), "")?;
+            if let Some(m) = hub::master(db)? { hub::tell(db, "system", &m.name, &format!("QUEUE of {full} goes on again: the newest run on {branch} is green."))?; }
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+/// A merge that did not come up well stops its repository until the newest run on that branch is green again.
 fn failed(db: &Connection, e: &Entry, why: &str) -> Res<()> {
+    let branch = gh_json(&["pr", "view", &e.number.to_string(), "-R", &e.full, "--json", "baseRefName"]).ok().and_then(|v| v["baseRefName"].as_str().map(str::to_string)).filter(|b| !b.is_empty());
     hub::write(db, |db| {
         db.execute("update merged_by set deploy=? where url=?", params![format!("FAILED: {why}"), e.url])?;
         db.execute("delete from merge_queue where id=?", [e.id])?;
-        hub::set_option(db, &on_key(&e.full), "")?;
-        tell(db, e, &format!("is merged, but {why}. The queue of {} is off now.", e.full))?;
+        // Without the name of the branch nothing can say when it is green again, so the master turns it on.
+        let waits = match &branch {
+            Some(b) => { hub::set_option(db, &red_key(&e.full), b)?; format!("The queue of {} waits until the newest run on {b} is green, then it goes on by itself.", e.full) }
+            None => { hub::set_option(db, &on_key(&e.full), "")?; format!("The queue of {} is off now.", e.full) }
+        };
+        tell(db, e, &format!("is merged, but {why}. {waits}"))?;
         if let Some(m) = hub::master(db)? && m.name != e.agent {
-            hub::tell(db, "system", &m.name, &format!("QUEUE of {} is off: #{} is merged, but {why}.", e.full, e.number))?;
+            hub::tell(db, "system", &m.name, &format!("QUEUE of {}: #{} is merged, but {why}. {waits}", e.full, e.number))?;
         }
         Ok(())
     })
