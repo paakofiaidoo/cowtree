@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react"
 import { createStore } from "./store"
 
 export type DesignFile = { path: string; size: number; at: number; mocks: number[] }
-export type Designs = { installed: boolean; files: DesignFile[]; changes: { who: string; what: string; at: number }[] }
+/** `failed`: there was no answer yet; the page asks again by itself. */
+export type Designs = { failed?: boolean; installed: boolean; files: DesignFile[]; changes: { who: string; what: string; at: number }[] }
 
 /** The open editor: the file and its address with a ticket. */
 export type Spot = { thread: string; node: string }
@@ -17,7 +18,7 @@ async function ask<T>(path: string, data?: object): Promise<T> {
 
 export function useDesigns() {
   const [designs, setDesigns] = useState<Designs | null>(null)
-  const load = useCallback(() => void ask<Designs>("/api/design").then(setDesigns, () => {}), [])
+  const load = useCallback(() => void ask<Designs>("/api/design").then(setDesigns, () => setDesigns((d) => d ?? { failed: true, installed: false, files: [], changes: [] })), [])
   useEffect(() => {
     load()
     const timer = setInterval(() => document.hidden || load(), 5000)
@@ -29,8 +30,8 @@ export function useDesigns() {
 /** Goes to a comment. The open file stays open, so its unsaved edits stay too. */
 export async function openSpot(file: string, { thread, node }: Spot) {
   const now = editing.get().file
-  if (now && now !== file) throw new Error(`${fileName(now)} is open. Save it and close it with "Design" first.`)
-  if (now) return editing.set({ spot: { thread, node } })
+  if (now && now !== file && (await hasUnsaved())) throw new Error(`${fileName(now)} has edits that are not saved. Save it first.`)
+  if (now === file) return editing.set({ spot: { thread, node } })
   const { url } = await ask<{ url: string }>("/api/design/open", { path: file })
   editing.set({ file, url: `${url}&${new URLSearchParams({ thread, node })}`, spot: null })
 }
@@ -40,11 +41,34 @@ export async function openDesign(file: string, mock = 0) {
   editing.set({ file, url, spot: null, mock })
 }
 
-/** Shows the design of a mock. The open file stays open, so its unsaved edits stay too. */
+/** Asks the open editor. Undefined: no answer in time. */
+function askEditor(what: "unsaved" | "save", most: number): Promise<boolean | undefined> {
+  const frame = document.querySelector<HTMLIFrameElement>("iframe[data-design]")?.contentWindow
+  const { url } = editing.get()
+  if (!frame || !url) return Promise.resolve(undefined)
+  return new Promise((done) => {
+    const end = (yes?: boolean) => {
+      clearTimeout(timer)
+      removeEventListener("message", on)
+      done(yes)
+    }
+    const on = (e: MessageEvent) => e.source === frame && e.data?.cowtree === what && end(!!e.data.yes)
+    const timer = setTimeout(end, most)
+    addEventListener("message", on)
+    frame.postMessage({ cowtree: what }, new URL(url).origin)
+  })
+}
+/** No answer counts as no edits: the editor still loads. */
+export const hasUnsaved = async () => !!(await askEditor("unsaved", 1000))
+/** Only a clear answer counts: an older editor does not know the question. */
+export const isSaved = async () => (await askEditor("unsaved", 5000)) === false
+export const saveOpen = async () => !!(await askEditor("save", 60000))
+
+/** Shows the design of a mock. An open file with unsaved edits stays open. */
 export async function openMockDesign(file: string, mock: number) {
   const now = editing.get().file
-  if (now && now !== file) throw new Error(`${fileName(now)} is open. Save it and close it with "Design" first.`)
-  if (now) return editing.set({ mock })
+  if (now && now !== file && (await hasUnsaved())) throw new Error(`${fileName(now)} has edits that are not saved. Save it first.`)
+  if (now === file) return editing.set({ mock })
   await openDesign(file, mock)
 }
 

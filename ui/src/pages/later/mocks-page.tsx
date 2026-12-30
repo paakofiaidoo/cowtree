@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
 import { MockDecide } from "@/components/mock-decide"
 import { NewVersion, SendScreen } from "@/components/mock-live"
-import { Drafts } from "@/components/mock-drafts"
+import { Drafts, unsent } from "@/components/mock-drafts"
 import { MockPreview, mockAddress } from "@/components/mock-preview"
 import { Ago } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
@@ -57,9 +57,9 @@ function MockCard({ mock: m }: { mock: Mock }) {
         </p>
         <Badge variant={STATUS[m.status][1]}>{STATUS[m.status][0]}</Badge>
         <Answered mock={m} />
-        {m.drafts && (
+        {unsent(m) > 0 && (
           <Button variant="link" className="h-auto justify-start p-0" onClick={() => view.set({ mock: m.id })}>
-            See your notes ({m.drafts.length})
+            {unsent(m)} of your notes {unsent(m) === 1 ? "is" : "are"} not sent
           </Button>
         )}
         {m.status === "open" && <MockDecide mock={m} />}

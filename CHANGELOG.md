@@ -1,5 +1,22 @@
 # Changes
 
+## 0.50.1 — 2026-12-30
+
+- After an update the page loads again by itself, also with an open design, when the design has nothing to save. An open editor kept its old Play until a press on Reload
+- Play shows a wide or very long mock at the width of a browser window, and you scroll in it. Before, it was a thin strip with no picture
+- A picture of a phone can say its width in the app (`design/FORK.md`), so Play shows it at the size of a phone
+
+## 0.50.0 — 2026-12-30
+
+- A card follows its pull request. The link on the card, or a branch named `T12-topic`, says which one. Open: waits for a check. Merged: needs testing. A clash or a red check: back to work, and the agent hears it once
+- `cowtree chat state`: your work in short. `cowtree chat show 12` and `show '#345'`: one task with its log, or one message. `start` lists 12 tasks at most and counts the rest
+- `cowtree chat lock phone`: one word locks a thing that all share. `--line` waits in the line; the lock goes to the next one by itself, with a message. Tests that need the phone wait while another agent holds it
+- The design editor asks before it closes or reloads a file with edits that are not saved: save, drop, or go on
+- Another mock opens at once when the open design has nothing to save
+- Notes on a mock say if they were sent, and only the others count as waiting. An answer that was sent does not come back in the box
+- "Approved" stays on the screen after the press. A design list that cannot be read says so
+- The line at the bottom of the menu says "what changed"
+
 ## 0.49.0 — 2026-12-30
 
 - Play in the design editor shows one screen as the app shows it. A tap on a linked part goes to the next screen; Back, the list "Goes to" and the arrow keys move on

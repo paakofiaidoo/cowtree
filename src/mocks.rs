@@ -141,6 +141,12 @@ pub fn sent(db: &Connection, id: i64, only: &str) -> Res<()> {
     Ok(())
 }
 
+/// The words of the answer box went out with the answer.
+pub fn answered(db: &Connection, id: i64) -> Res<()> {
+    db.execute("delete from mock_drafts where mock=? and screen=?", params![id, ANSWER])?;
+    Ok(())
+}
+
 /// The script that goes into a mock page: a sandbox has no storage of its own, so the hub is its storage.
 pub fn keeper(db: &Connection, id: i64, url: &str) -> Res<String> {
     let version = one(db, "select version from mocks where id=?", [id], |r| r.get::<_, i64>(0))?.unwrap_or(0);
@@ -165,6 +171,7 @@ pub fn disapprove(db: &Connection, id: i64, agent: &str, version: i64, note: &st
     let notes = unsent(db, id, version, &note, "")?;
     let n = tell(db, "user", agent, &format!("mock {id} v{version} disapproved{more}{notes}"))?;
     sent(db, id, "")?;
+    answered(db, id)?;
     Ok(format!("sent #{n} to {agent}"))
 }
 
@@ -208,7 +215,11 @@ pub fn fill(db: &Connection, m: &mut Map<String, Value>) -> Res<()> {
         }
     }
     if !past.is_empty() { m.insert("past".into(), past.into()); }
-    let mut drafts: Vec<Value> = screens(db, id)?.into_iter().map(|(v, screen, status, note)| json!({"version": v, "screen": screen, "status": status, "note": note})).collect();
+    let told: std::collections::HashSet<(i64, String, String)> = rows(db, "select version, screen, note from mock_sent where mock=?", [id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.into_iter().collect();
+    let mut drafts: Vec<Value> = screens(db, id)?.into_iter().map(|(v, screen, status, note)| {
+        let sent = told.contains(&(v, screen.clone(), format!("{status}\n{note}")));
+        json!({"version": v, "screen": screen, "status": status, "note": note, "sent": sent})
+    }).collect();
     let answer = rows(db, "select version, note from mock_drafts where mock=? and screen=? order by version desc", params![id, ANSWER], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     drafts.extend(answer.into_iter().map(|(v, note)| json!({"version": v, "screen": ANSWER, "status": "", "note": note})));
     if !drafts.is_empty() { m.insert("drafts".into(), drafts.into()); }

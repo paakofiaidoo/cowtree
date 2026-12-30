@@ -110,6 +110,7 @@ pub fn submit(db: &Connection, agent: &str, full: &str, number: i64, ready: &Rea
             db.execute("update merge_queue set head=?, state=?, why='', at=?, task=?, proof=?, hold=?, ok_at=0, rerun=0 where id=?", params![seen.head, if held.is_empty() { "waits" } else { "hold" }, hub::now(), task, proof, held, id])?;
         }
         hub::event(db, agent, "pull queue", &format!("{full}#{number}"))?;
+        db.execute("update tasks set link=? where id=? and link=''", params![url, task])?;
         let next = if for_a_lead(held) { format!("It waits for the PASS of a lead: {held}. A lead runs: cowtree chat queue pass <link> \"what was checked\".") }
             else if !held.is_empty() { format!("It waits for the yes of the person on the page: {held}.") }
             else if hub::option(db, &on_key(full))?.is_empty() { "The master has not turned the queue on for this repository yet: cowtree chat queue on <owner/repo>.".into() }
@@ -298,6 +299,11 @@ pub fn entries(db: &Connection) -> Res<Vec<Value>> {
         "state": r.get::<_, String>(4)?, "why": r.get::<_, String>(5)?, "at": r.get::<_, f64>(6)?, "agent": r.get::<_, String>(7)?, "task": r.get::<_, i64>(8)?,
         "proof": r.get::<_, String>(9)?, "hold": r.get::<_, String>(10)?, "head": r.get::<_, String>(11)?, "full": r.get::<_, String>(12)?})))?.collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// The queue tells its agent by itself.
+pub fn queued(db: &Connection, url: &str) -> Res<bool> {
+    Ok(has_table(db)? && hub::one(db, "select 1 from merge_queue where url=?", [url], |_| Ok(()))?.is_some())
 }
 
 fn record(db: &Connection, what: &str, full: &str, number: i64) -> Res<()> {

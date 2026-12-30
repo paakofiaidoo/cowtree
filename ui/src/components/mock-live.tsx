@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react"
+import { unsent } from "@/components/mock-drafts"
 import { mockAddress } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
@@ -62,7 +63,7 @@ export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
       openFrame = null
     }
   }, [frame])
-  const all = m.drafts?.filter((d) => d.screen !== "Answer box").length ?? 0
+  const all = unsent(m)
   const filled = open && (open.status || open.note.trim())
   if (!filled && !all) return null
   async function one(pressed: Screen) {

@@ -18,15 +18,18 @@ post() { curl -sS -m 40 -b "$J" -c "$J" -H "Origin: $U" -H 'Content-Type: applic
 mkdir -p "$T/bin" "$T/gh"
 cat >"$T/bin/gh" <<'G'
 #!/usr/bin/env python3
-import json, os, sys
+import datetime, json, os, sys
 D = os.environ["HOME"]; a = sys.argv[1:]
 open(D + "/calls", "a").write(" ".join(x for x in a if not x.startswith("query=")) + "\n")
 load = lambda n: json.load(open("%s/gh/%s" % (D, n)))
 def save(n, v): json.dump(v, open("%s/gh/%s" % (D, n), "w"))
 if a[:2] == ["api", "graphql"]:
-    nodes = [dict(number=int(n), title="T" + n, url="https://github.com/x/y/pull/" + n, isDraft=False, updatedAt="2026", mergedAt=None, mergeable="MERGEABLE", headRefName="b" + n, baseRefName="main", headRefOid=load(n)["head"],
+    nodes = [dict(number=int(n), title="T" + n, url="https://github.com/x/y/pull/" + n, isDraft=False, updatedAt="2026", mergedAt=None, mergeable="CONFLICTING" if load(n).get("clash") else "MERGEABLE", headRefName=load(n).get("branch", "b" + n), baseRefName="main", headRefOid=load(n)["head"],
                   repository=dict(name="y", nameWithOwner="x/y"), commits=dict(nodes=[])) for n in sorted(os.listdir(D + "/gh")) if load(n)["state"] == "OPEN"]
-    print(json.dumps(dict(data=dict(open=dict(issueCount=len(nodes), nodes=nodes), merged=dict(issueCount=0, nodes=[])))))
+    now = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    done = [dict(number=int(n), title="T" + n, url="https://github.com/x/y/pull/" + n, mergedAt=now, headRefName=load(n)["branch"], headRefOid=load(n)["head"], repository=dict(name="y", nameWithOwner="x/y"), commits=dict(nodes=[]))
+            for n in sorted(os.listdir(D + "/gh")) if load(n)["state"] == "MERGED" and load(n).get("branch")]
+    print(json.dumps(dict(data=dict(open=dict(issueCount=len(nodes), nodes=nodes), merged=dict(issueCount=len(done), nodes=done)))))
 elif a[:2] == ["pr", "view"]:
     p = load(a[2])
     if "files" in a[-1]:
@@ -153,6 +156,17 @@ has "$(as Scarol queue pass x/y#16 read the diff)" "passed" "lead pass"
 for _ in $(seq 30); do grep -q "pr merge 16" "$T/calls" && break; sleep 0.5; done
 grep -q "pr merge 16" "$T/calls" || fail "a passed row did not merge"
 
+# a card follows its pull request, found by the branch name; the owner hears of a clash once
+F=$(as Sbob task bob "the blue gate" | grep -oE '[0-9]+' | head -1)
+stage() { get /api/state | python3 -c "import json,sys; print([t['stage'] for t in json.load(sys.stdin)['work'] if t['id']==$F][0])"; }
+follows() { for _ in $(seq 30); do post /api/pull '{"repo":"y","number":99,"what":"close","head":""}' >/dev/null; s=$(stage); [ "$s" = "$1" ] && return; sleep 0.5; done; fail "$2: $s"; }
+again() { rm -f "$T"/gh/*.b; as M page --stop >/dev/null; as M page --port "$PORT" >/dev/null; : >"$J"; post /api/pin '{"pin":"4321"}' >/dev/null; }
+echo "{\"state\":\"OPEN\",\"head\":\"9999991\",\"check\":\"SUCCESS\",\"behind\":0,\"branch\":\"T$F-gate\"}" >"$T/gh/20"; again; follows check "an open one waits for a check"
+has "$(as Sbob show "$F")" "pull/20" "the link comes by itself"; has "$(as Sbob state)" "pull request: open" "state shows it"
+sed -i.b 's/}$/,"clash":true}/' "$T/gh/20"; again; follows progress "a clash goes back to work"; again; sleep 2
+[ "$(as Sbob inbox | grep -c "TASK $F: the pull request clashes")" = 1 ] || fail "the owner hears of the clash once"
+sed -i.b 's/OPEN/MERGED/' "$T/gh/20"; again; follows needtest "a merged one needs a test"
+
 # the list stays when GitHub is away, also after a restart of the page
 get /api/pulls >/dev/null; as M page --stop >/dev/null; mv "$T/bin/gh" "$T/bin/gh.away"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
 as M page --port "$PORT" >/dev/null; : >"$J"; post /api/pin '{"pin":"4321"}' >/dev/null; sleep 2
@@ -164,4 +178,4 @@ as M invite alice >/dev/null
 has "$(post /api/alias '{"name":"alice","alias":"Mara"}')" '"ok": true' alias
 has "$(post /api/alias '{"name":"boss","alias":"Mara"}')" "Mara is taken" "alias taken"
 has "$(post /api/alias '{"name":"boss","alias":"x y"}')" "one word" "bad alias"
-echo "PASS pulls: merge only what was seen and is green, close, queue with update, failed check, new code, first name"
+echo "PASS pulls: merge only what was seen and is green, close, queue with update, failed check, new code, first name, cards follow"

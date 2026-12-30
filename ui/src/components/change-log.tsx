@@ -14,13 +14,13 @@ const VERSIONS = log
 export function ChangeLog({ version, className }: { version: string; className?: string }) {
   return (
     <Dialog>
-      <DialogTrigger render={<Button variant="link" size="sm" className={className} />}>Version {version}</DialogTrigger>
+      <DialogTrigger render={<Button variant="link" size="sm" className={className} />}>Version {version}, what changed</DialogTrigger>
       <DialogContent nestedOverlay className="flex max-h-[85dvh] flex-col">
         <DialogHeader>
           <DialogTitle>What changed</DialogTitle>
           <DialogDescription>Every version, newest first.</DialogDescription>
         </DialogHeader>
-        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto" tabIndex={0} role="region" aria-label="Versions">
+        <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-1 pr-3" tabIndex={0} role="region" aria-label="Versions">
           {VERSIONS.map((v) => (
             <section key={v.version}>
               <h3 className="font-semibold">

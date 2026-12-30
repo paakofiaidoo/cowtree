@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react"
+import { unsent } from "@/components/mock-drafts"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -70,7 +71,7 @@ function ChangesButton({ mock }: { mock: Mock }) {
   const box = `mock${mock.id}-text`
   const [text, setText] = useDraft(box, "")
   const { note, sending, say, send } = useSend(`mock${mock.id}-changes`)
-  const notes = mock.drafts?.some((d) => d.screen !== "Answer box")
+  const notes = unsent(mock) > 0
   const close = () => {
     say(null)
     setOpen(false)

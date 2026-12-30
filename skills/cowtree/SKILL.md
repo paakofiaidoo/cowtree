@@ -42,6 +42,8 @@ env `COWTREE_<KEY>` overrides files. The branch↔worktree link is also in git: 
 - Write only when somebody must act or decide. No greetings, thanks, progress messages or repeats. Look before you ask: `search <words>`.
 - The user asks you for something: `order "<their words>"`, also when it is not your work. Then it is not lost.
 - Work: `claim <id>`; `progress <id> "done: …; next: …"` at each step so that another can go on; `card <id> --stage mocking|approval|questions|progress|needtest|testing|blocked --title "<short>" --product <name> --link <pull request> --percent <n>` keeps your card on the board of the person right; `done <id> "<proof>"` after you ran it. `lock <path>` before you edit what others may edit.
+- Short looks: `state` (your work), `show <id>` (one task), `show '#<n>'` (one message). Name your branch `T<id>-<topic>`: the card then follows the pull request by itself; do not move it by hand.
+- A phone, a simulator or a staging site that others use too: `lock phone --line`, then `unlock phone` when you are done.
 - How things stand: `remember state <topic> "…"`. What you found out: `remember learning <topic> "…"`.
 - Test with scripts, not by hand: list each script in `TEST.md` in the main folder of the project (`cowtree chat test guide`), then `cowtree chat test run <project> "<test>"`. A message comes with the result; read it with `cowtree chat test report <id>`. A new command: the person runs it once on the Tests page first
 - A GitHub run or the checks of a pull request: `cowtree chat watch <link> --then "<your next step>"`, then do other work. One message comes when it ends. Do not poll GitHub and do not run `gh run watch`.

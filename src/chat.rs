@@ -521,9 +521,13 @@ fn commands() -> Vec<Cmd> {
     ]);
     c("claim", claim, "take a free task; only one agent gets it", &[ID]);
     c("give", give, "master, lead: move a task to an agent", &[ID, arg("agent")]);
-    c("lock", lock, "hold a file or folder so that no other agent edits it", &[arg("path"), int("--minutes")]);
-    c("unlock", unlock, "let it go", &[arg("path")]);
-    c("locks", locks, "who holds what", &[]);
+    c("lock", lock, "hold a file or folder so that no other agent edits it, or a thing that all share, by one word: lock phone", &[
+        arg("path"), int("--minutes"), flag("--line", "when another agent holds it: wait in the line; a message comes when it is yours"),
+    ]);
+    c("unlock", unlock, "let it go, or leave the line", &[arg("path")]);
+    c("locks", locks, "who holds what, and who waits for it", &[]);
+    c("state", cmd_state, "your work in short: open tasks with their pull request, what waits for a test, what you wait for", &[]);
+    c("show", cmd_show, "one task with its log, or one message: show 12, show '#345'", &[arg("what")]);
     c("request", request, "ask the person for a yes before something risky", &[TEXT]);
     c("requests", requests, "requests that wait for the person", &[flag("--all", "")]);
     c("approve", |a| answer_request(a, "approved"), "person at a terminal: yes", &[ID]);
@@ -1573,6 +1577,11 @@ fn quiet(db: &Connection) -> Res<Vec<(String, Option<f64>, i64)>> {
     rows(db, sql, [now() - QUIET], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
 }
 
+/// Lines of the work list at the start; the rest is a count.
+const OWN: usize = 12;
+const FREE: usize = 5;
+const OTHERS: usize = 12;
+
 fn start(a: &Args) -> Res<()> {
     let db = connect(false)?;
     let mut tool = String::new();
@@ -1610,7 +1619,16 @@ fn start(a: &Args) -> Res<()> {
         let has_work = work.iter().any(|t| t.agent == *name);
         if !work.is_empty() {
             let line = |t: &Task| format!("  {} {}{} · {}: {}", t.id, if t.giver == "user" { "ORDER OF THE USER · " } else { "" }, or(&t.agent, "FREE, claim it"), t.status, short(&t.text, 140));
-            o.push(format!("WORK\n{}", list(work.iter().map(line).collect())));
+            let mut lines: Vec<String> = work.iter().filter(|t| t.agent == *name).take(OWN).map(line).collect();
+            let own = work.iter().filter(|t| t.agent == *name).count();
+            if own > OWN { lines.push(format!("  and {} more of yours: cowtree chat state", own - OWN)) }
+            let free: Vec<&Task> = work.iter().filter(|t| t.agent.is_empty()).collect();
+            lines.extend(free.iter().take(FREE).copied().map(line));
+            if free.len() > FREE { lines.push(format!("  and {} more that are free: cowtree chat tasks", free.len() - FREE)) }
+            let others = work.iter().filter(|t| t.agent != *name && !t.agent.is_empty()).count();
+            if others > OTHERS { lines.push(format!("  and {others} with other agents: cowtree chat tasks")) }
+            else { lines.extend(work.iter().filter(|t| t.agent != *name && !t.agent.is_empty()).map(line)) }
+            o.push(format!("WORK, one task in full: cowtree chat show <id>\n{}", list(lines)));
         }
         if !lead && !has_work {
             let how = if work.is_empty() {
@@ -1833,63 +1851,89 @@ fn score(_: &Args) -> Res<()> {
     out(&format!("{lines}\nfirst-time accept +{FIRST}, later accept +{LATER}, honest report or help +{HONEST}, false proof {FALSE} and its points back"))
 }
 
+fn whole(db: &Connection, t: &Task) -> Res<()> {
+    out(&format!("task {} · {} · {} · from {} · {}\n{}", t.id, or(&t.agent, "FREE"), t.status, t.giver, when(Some(t.at)), show(&t.text)))?;
+    let steps = rows(db, "select at, actor, what, text from task_log where task=? order by id", [t.id], |r| {
+        Ok(format!("  {} {} · {}\n{}\n", when(r.get(0)?), r.get::<_, String>(1)?, r.get::<_, String>(2)?, show(&r.get::<_, String>(3)?)))
+    })?;
+    out(&steps.concat())
+}
+
+fn cmd_show(a: &Args) -> Res<()> {
+    let (db, what) = (connect(false)?, a.text("what"));
+    let who = me(&db, &[])?;
+    if let Some(id) = what.strip_prefix(['#', 'm']) {
+        let Ok(id) = id.parse() else { return refused("give the number of a message: cowtree chat show '#345'") };
+        return show_all(&db, &[visible(&db, &who, id)?], "");
+    }
+    let Ok(id) = what.strip_prefix(['T', 't']).unwrap_or(what).parse() else { return refused("give a task or a message: cowtree chat show 12, cowtree chat show '#345'") };
+    let t = get_task(&db, id)?;
+    whole(&db, &t)?;
+    let link: String = db.query_row("select link from tasks where id=?", [id], |r| r.get(0))?;
+    if link.is_empty() { Ok(()) } else { out(&format!("  link {link}")) }
+}
+
+fn cmd_state(_: &Args) -> Res<()> {
+    let db = connect(false)?;
+    let who = me(&db, &[])?;
+    let name = &who.name;
+    let mut parts = vec![];
+    let mut add = |head: &str, lines: Vec<String>| if !lines.is_empty() { parts.push(format!("{head}\n{}", lines.iter().map(|l| format!("  {l}")).collect::<Vec<_>>().join("\n"))) };
+    let mut open: Vec<(String, String)> = vec![];
+    for t in board::tasks(&db)?.iter().filter(|t| t["agent"] == **name && t["status"] != "accepted") {
+        let s = |k: &str| t[k].as_str().unwrap_or("");
+        let what = if s("title").is_empty() { s("text") } else { s("title") };
+        let pull = board::state_of(&db, t["id"].as_i64().unwrap_or_default())?.map_or(String::new(), |p| format!(" · pull request: {p}"));
+        open.push((s("stage").into(), format!("{} {}{pull}", t["id"], short(&clean(what), 90))));
+    }
+    for (stage, label) in board::STAGES {
+        add(&label.to_uppercase(), open.iter().filter(|o| o.0 == stage).map(|o| o.1.clone()).collect());
+    }
+    add("PULL QUEUE", crate::pulls::list(&db)?.iter().filter(|q| q["agent"] == **name).map(|q| format!("{} {} {}", q["url"].as_str().unwrap_or(""), q["state"].as_str().unwrap_or(""), q["why"].as_str().unwrap_or("")).trim().into()).collect());
+    add("RUNS YOU WATCH", crate::runs::list(&db)?.iter().filter(|w| w["agent"] == **name && w["ended"].is_null()).map(|w| format!("{} {}", w["id"], w["title"].as_str().unwrap_or(""))).collect());
+    let asks = "select id, sender, text from messages where ask=1 and closed=0 and ";
+    let line = |r: &rusqlite::Row| Ok(format!("#{} {}: {}", r.get::<_, i64>(0)?, r.get::<_, String>(1)?, short(&r.get::<_, String>(2)?, 90)));
+    add("QUESTIONS FOR YOU", rows(&db, &format!("{asks} recipient=?"), [name], line)?);
+    add("YOU WAIT FOR AN ANSWER", rows(&db, &format!("{asks} sender=?"), [name], line)?);
+    add("LOCKS", crate::locks::list(&db)?.into_iter().filter(|l| l.split(" · ").skip(1).any(|p| p == name || p.contains(name.as_str()) && p.starts_with("then "))).collect());
+    let unread: i64 = db.query_row(&format!("select count(*) from messages m where {UNREAD}"), named_params! {":n": name, ":s": who.since}, |r| r.get(0))?;
+    if unread > 0 { parts.push(format!("{unread} new messages: cowtree chat inbox")) }
+    out(or(&parts.join("\n"), "nothing open"))
+}
+
 fn tasks(a: &Args) -> Res<()> {
     let db = connect(false)?;
     me(&db, &[])?;
     let who = if a.text("agent").is_empty() { String::new() } else { known(&db, a.text("agent"))?.name };
     let all = rows(&db, "select * from tasks where (?1 or status<>'accepted') and (?2='' or agent=?2) order by id", params![a.flag("all"), who], Task::from_row)?;
-    for t in &all {
-        out(&format!("task {} · {} · {} · from {} · {}\n{}", t.id, or(&t.agent, "FREE"), t.status, t.giver, when(Some(t.at)), show(&t.text)))?;
-        let steps = rows(&db, "select at, actor, what, text from task_log where task=? order by id", [t.id], |r| {
-            Ok(format!("  {} {} · {}\n{}\n", when(r.get(0)?), r.get::<_, String>(1)?, r.get::<_, String>(2)?, show(&r.get::<_, String>(3)?)))
-        })?;
-        out(&steps.concat())?;
-    }
+    for t in &all { whole(&db, t)? }
     if all.is_empty() { out("no open tasks") } else { Ok(()) }
 }
 
 // --- locks, requests ---
 
+/// The name of a shared thing, or the full path of a file or folder.
+fn place(a: &Args) -> String {
+    crate::locks::thing(a.text("path")).unwrap_or_else(|| realpath(&expand_user(a.text("path"))))
+}
+
 fn lock(a: &Args) -> Res<()> {
-    let (path, minutes) = (realpath(&expand_user(a.text("path"))), a.number("minutes").unwrap_or(60));
     let db = connect(false)?;
-    write(&db, |db| {
-        let who = worker(db)?;
-        db.execute("delete from locks where until<?", [now()])?;
-        let inside = |a: &str, b: &str| a.starts_with(&format!("{}/", b.trim_end_matches('/')));
-        for (held, agent, until) in rows(db, "select path, agent, until from locks where agent<>?", [&who.name], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get(2)?)))? {
-            if path == held || inside(&path, &held) || inside(&held, &path) {
-                return refused(format!("{agent} holds {held} until {}", when(until)));
-            }
-        }
-        db.execute("insert or replace into locks values(?,?,?)", params![path, who.name, now() + minutes as f64 * 60.0])?;
-        Ok(())
-    })?;
-    out(&format!("locked {path} for {minutes} minutes"))
+    out(&write(&db, |db| crate::locks::take(db, &worker(db)?.name, &place(a), a.number("minutes").unwrap_or(60), a.flag("line")))?)
 }
 
 fn unlock(a: &Args) -> Res<()> {
-    let path = realpath(&expand_user(a.text("path")));
     let db = connect(false)?;
-    write(&db, |db| {
+    out(&write(&db, |db| {
         let who = me(db, &[])?;
-        let Some(owner) = one(db, "select agent from locks where path=?", [&path], |r| r.get::<_, String>(0))? else { return refused(format!("no lock on {path}")) };
-        if owner != who.name && who.role != "master" {
-            return refused(format!("the lock belongs to {owner}"));
-        }
-        db.execute("delete from locks where path=?", [&path])?;
-        Ok(())
-    })?;
-    out(&format!("unlocked {path}"))
+        crate::locks::free(db, &who.name, who.role == "master", &place(a))
+    })?)
 }
 
 fn locks(_: &Args) -> Res<()> {
     let db = connect(false)?;
     me(&db, &[])?;
-    let all = rows(&db, "select path, agent, until from locks where until>? order by path", [now()], |r| {
-        Ok(format!("{} · {} · until {}", r.get::<_, String>(0)?, r.get::<_, String>(1)?, when(r.get(2)?)))
-    })?;
-    out(or(&all.join("\n"), "no locks"))
+    out(or(&crate::locks::list(&db)?.join("\n"), "no locks"))
 }
 
 fn request(a: &Args) -> Res<()> {

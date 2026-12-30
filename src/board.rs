@@ -382,6 +382,88 @@ pub fn pulls_page(db: &Connection) -> Res<String> {
     Ok(crate::web::dumps(&PULLS.lock().unwrap_or_else(PoisonError::into_inner).data))
 }
 
+const FOLLOWS: &str = "create table if not exists task_pulls(task integer primary key, url text not null, state text not null, head text not null, told text not null default '')";
+/// A merge that is older than this when the hub first sees it moves no card.
+const FRESH: f64 = 86400.0;
+
+struct Pull {
+    url: String,
+    state: String,
+    head: String,
+    title: String,
+    /// Merged long before the hub looked.
+    old: bool,
+    branch: String,
+}
+
+fn known_pulls() -> Vec<Pull> {
+    let p = PULLS.lock().unwrap_or_else(PoisonError::into_inner);
+    let of = |k: &str| p.data[k].as_array().cloned().unwrap_or_default();
+    of("open").iter().chain(&of("merged")).map(|x| {
+        let s = |k: &str| x[k].as_str().unwrap_or("").to_string();
+        let at = chrono::DateTime::parse_from_rfc3339(&s("at")).map_or(0.0, |d| d.timestamp() as f64);
+        Pull { url: s("url"), state: s("state"), head: s("head"), title: s("title"), old: s("state") == "merged" && hub::now() - at > FRESH, branch: s("branch") }
+    }).collect()
+}
+
+/// The task that a branch names: T123-topic.
+fn task_of(branch: &str) -> Option<i64> {
+    let digits = branch.strip_prefix('T')?.split('-').next()?;
+    digits.parse().ok()
+}
+
+/// What the pull request of a task was at the last look.
+pub fn state_of(db: &Connection, id: i64) -> Res<Option<String>> {
+    if hub::one(db, "select 1 from sqlite_master where type='table' and name='task_pulls'", [], |_| Ok(()))?.is_none() { return Ok(None) }
+    hub::one(db, "select state, url from task_pulls where task=?", [id], |r| Ok(format!("{} {}", said_of(&r.get::<_, String>(0)?), r.get::<_, String>(1)?)))
+}
+
+fn said_of(state: &str) -> &str {
+    match state { "conflict" => "clashes with its base branch", "bad" => "a check failed", "runs" => "checks run", "ready" => "green", s => s }
+}
+
+/// A card follows its pull request: open waits for a check, merged needs a test, and a clash or a red check
+/// goes back to work. The owner hears of a clash or a red check once.
+pub fn follow(db: &Connection) -> Res<()> {
+    load(db)?;
+    let pulls = known_pulls();
+    if pulls.is_empty() { return Ok(()) }
+    hub::write(db, |db| {
+        db.execute(FOLLOWS, [])?;
+        for t in rows(db, "select id, link, status, stage from tasks where status in ('open','back') and stage<>'backlog'", [])? {
+            let (id, link, stage) = (t["id"].as_i64().unwrap_or(0), text(&t, "link").trim_end_matches('/'), text(&t, "stage"));
+            let linked = pulls.iter().find(|p| p.url == link);
+            let named = || pulls.iter().find(|p| !p.old && task_of(&p.branch) == Some(id));
+            // The next pull request of the same task takes the place of a merged one.
+            let Some(p) = (match linked { Some(l) if l.state != "merged" => Some(l), Some(l) => named().or(Some(l)), None if link.is_empty() => named(), None => None }) else { continue };
+            if p.url != link { db.execute("update tasks set link=? where id=?", params![p.url, id])?; }
+            let seen = hub::one(db, "select state, head, told from task_pulls where task=? and url=?", params![id, p.url], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
+            if seen.as_ref().is_some_and(|s| s.0 == p.state && s.1 == p.head) { continue }
+            let (was, head, mut told) = seen.clone().unwrap_or_default();
+            let to = match p.state.as_str() {
+                "merged" if (!p.old || seen.is_some()) && matches!(stage, "" | "todo" | "progress" | "check") => "needtest",
+                "conflict" | "bad" if stage == "check" => "progress",
+                "ready" | "open" | "runs" if (head != p.head || was == "draft") && matches!(stage, "" | "todo" | "progress") => "check",
+                _ => "",
+            };
+            if let Some(name) = label(to) {
+                db.execute("update tasks set stage=? where id=?", params![to, id])?;
+                hub::log_task(db, id, "system", &format!("moved to {name}"), &format!("pull request: {} {}", said_of(&p.state), p.url))?;
+            }
+            let mark = format!("{} {}", p.state, p.head);
+            if matches!(p.state.as_str(), "conflict" | "bad") && told != mark {
+                told = mark;
+                let owner = hub::one(db, "select t.agent from tasks t join agents a on a.name=t.agent and a.status='active' where t.id=?", [id], |r| r.get::<_, String>(0))?;
+                if let Some(owner) = owner.filter(|_| !crate::pulls::queued(db, &p.url).unwrap_or(false)) {
+                    hub::tell(db, "system", &owner, &format!("TASK {id}: the pull request {}. {} {}", said_of(&p.state), hub::short(&hub::clean(&p.title), 90), p.url))?;
+                }
+            }
+            db.execute("insert or replace into task_pulls values(?,?,?,?,?)", params![id, p.url, p.state, p.head, told])?;
+        }
+        Ok(())
+    })
+}
+
 // --- progress ---
 
 static ROW: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^\s*[-*] \[([ ~tTxX!])\] (.*)$").expect("a fixed pattern"));

@@ -355,6 +355,11 @@ has "$said" "NOTES, not an approval" "a note looks like an approval"; has "$said
 has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "to alice" "send all"
 has "$(get /api/state)" "x end" "a long note is cut"
 has "$(post /api/mock '{"id":'"$M"',"what":"send","text":""}')" "nothing new" "sent twice"
+has "$(field "all(x['sent'] for x in [m for m in d['mocks'] if m['id']==$M][0]['drafts'] if x['version']==2)" <<<"$(get /api/state)")" "True" "a sent note still waits"
+# the answer box is empty after the answer, and one version is approved once
+keep "$TOK" '{"version":2,"at":7,"screen":"Answer box","note":"kept answer"}' >/dev/null; has "$(get /api/state)" "kept answer" "the box is not kept"
+post /api/mock '{"id":'"$M"',"what":"comment","text":"box words"}' >/dev/null; hasnt "$(get /api/state)" "kept answer" "a sent answer comes back"
+post /api/mock '{"id":'"$M"',"what":"approve","text":""}' >/dev/null; has "$(post /api/mock '{"id":'"$M"',"what":"approve","text":""}')" "approved already" "approved twice"
 keep "$TOK" '{"version":1,"at":9e12,"sid":"blank","screen":"Blank","status":"change","note":" "}' >/dev/null
 for t in Blank ""; do has "$(post /api/mock '{"id":'"$M"',"what":"send","text":"'"$t"'"}')" "write what must change on Blank" "a change with no words is sent"; done
 keep "$TOK" '{"version":1,"at":9e12,"sid":"blank","screen":"Blank","status":"","note":""}' >/dev/null

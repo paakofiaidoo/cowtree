@@ -91,7 +91,7 @@ function Now() {
   return (
     <>
       <Part
-        title="Files held by an agent"
+        title="Files and devices held by an agent"
         none="None."
         rows={s.locks.map((l) => (
           <Row
