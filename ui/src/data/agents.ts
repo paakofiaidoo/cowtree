@@ -17,7 +17,8 @@ export function nameOf(s: HubState, name: string) {
 }
 export const people = (s: HubState) => s.agents.filter((a) => a.status === "active")
 export const presence = (a: Agent): Presence => (a.status === "invited" ? "new" : a.limit ? "limit" : a.active ? "on" : "quiet")
-export const openWork = (s: HubState, name: string) => s.work.filter((t) => t.agent === name && t.status !== "done")
+/** What the agent must still do. A card that waits for a check is not its work now. */
+export const openWork = (s: HubState, name: string) => s.work.filter((t) => t.agent === name && t.status !== "done" && t.stage !== "check")
 
 export function nowText(a: Agent) {
   const p = presence(a)

@@ -160,6 +160,8 @@ has "$(as M rule "$R1")" "off the board" rule
 R2=$(as A2 order "add a map to the trip page" | grep -oE '[0-9]+' | head -1)
 has "$(as M double "$R2" "$U")" "off the board" double
 no "closed already" as M double "$R2" "$U"
+R3=$(as M order "thanks, that is good" | grep -oE 'order [0-9]+' | tr -dc 0-9)
+has "$(as M talk "$R3")" "off the board" "a message is not work"; hasnt "$(as M tasks)" "thanks, that is good" "the card is gone"
 as M give "$O" alice >/dev/null; has "$(as A2 tasks --agent alice)" "old app" give
 no "only master or lead" as A2 give "$O" bob
 # locks

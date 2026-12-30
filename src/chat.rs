@@ -508,6 +508,7 @@ fn commands() -> Vec<Cmd> {
     c("keep", cmd_keep, "open tasks that each awake agent holds; the hub gives free ones by itself. master: a number or off", &[arg("number").nargs('?')]);
     c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost; --title: the work in 8 words at most", &[TEXT, AGAIN, arg("--title")]);
     c("rule", rule, "master, lead: an order that is a rule, with no work; it leaves the board", &[ID]);
+    c("talk", talk, "master, lead: a card that is only a message of the person, with no work; it leaves the board and stays in the chat", &[ID]);
     c("double", double, "master, lead: <id> <into>, a card that says the same as another; it leaves the board", &[ID, arg("into")]);
     c("watch", watch, "GitHub runs: give a link and go on with other work; a message comes when the run ends. Without a link: what runs now; done: what ended. watch off <id> ends one", &[
         Arg { nargs: '*', ..arg("what") }, Arg { help: "a note that comes back with the result: what you do next", ..arg("--then") },
@@ -1444,6 +1445,10 @@ fn retitle(db: &Connection, id: i64, title: &str) -> Res<()> {
 
 fn rule(a: &Args) -> Res<()> {
     out(&close_without_work(a.id(), "rule", "a rule, no work")?)
+}
+
+fn talk(a: &Args) -> Res<()> {
+    out(&close_without_work(a.id(), "talk", "a message, no work")?)
 }
 
 fn double(a: &Args) -> Res<()> {

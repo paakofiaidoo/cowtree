@@ -25,7 +25,7 @@ export function Compose({ room }: { room: string }) {
   const box = "say:" + room
   const name = useHub((s) => nameOf(s, room))
   const [text, setText] = useDraft(box, "")
-  const [order, setOrder] = useDraft("order:" + room, !all)
+  const [order, setOrder] = useDraft("order:" + room, false)
   const { note, sending, say, send } = useSend("say")
   const show = view.use((v) => v.show)
   const [everyone, setEveryone] = useState(false)
@@ -48,7 +48,7 @@ export function Compose({ room }: { room: string }) {
     }
     if (files.busy) return
     // A file goes with a plain message; an order is words only.
-    if (order && !channel && !reply && !files.files.length) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
+    if (order && !channel && !reply && !files.files.length) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box, "order:" + room])
     else
       {
       const first = reply ? hub().messages.find((m) => m.id === reply) : undefined
