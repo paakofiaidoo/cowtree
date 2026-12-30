@@ -215,6 +215,7 @@ fn serving() -> Res<()> {
         }
     };
     hub::set_option(&db, "web_ready", &port)?;
+    if let Err(e) = crate::rooms::tag_old(&db) { println!("project tags: {e}") }
     take_tickets();
     let site = Arc::new(Site { port: number, serves: Serves::Hub, exe: exe.clone(), clients: AtomicUsize::new(0) });
     editor_up(number, &exe);
@@ -407,7 +408,7 @@ fn state(db: &Connection) -> Res<Value> {
     }
     let mut messages = rows(db, "select m.*, exists(select 1 from reads r where r.msg=m.id) read from messages m where id>(select coalesce(max(id),0)-400 from messages)
       or id in (select id from messages where recipient='user' and ask=0 order by id desc limit 100)
-      or id in (select id from messages where recipient like '#%' order by id desc limit 200) order by id", [])?;
+      or id in (select id from (select id, row_number() over (partition by project order by id desc) n from messages where project<>'') where n<=150) order by id", [])?;
     options(&mut messages);
     let mut asks = rows(db, "select id, sender agent, text, options, at from messages where recipient='user' and ask=1 and closed=0 order by id", [])?;
     options(&mut asks);

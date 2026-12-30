@@ -51,7 +51,12 @@ export type ReadTo = Record<string, number>
 export const fresh = (s: HubState, readTo: ReadTo, name?: string) =>
   s.messages.filter((m) => m.recipient === "user" && !m.ask && (!name || m.sender === name) && m.id > (readTo[m.sender] ?? 0))
 
-export const inRoom = (m: Message, room: string) =>
+/** The project of a message. One from before its seat had a project gets the one of now. */
+export const projectIn = (s: HubState, m: Message) => m.project || agentOf(s, m.sender)?.project || agentOf(s, m.recipient)?.project || ""
+
+/** A project shows its channel and every message from or to its seats. */
+export const inRoom = (s: HubState, m: Message, room: string) =>
+  room.startsWith("#") ? (m.sender !== "system" || !!m.pin) && ("#" + projectIn(s, m) === room || "#" + agentOf(s, m.recipient)?.project === room) :
   room === "all" ? m.sender !== "system" || m.recipient === "all" || !!m.pin : (m.sender !== "system" || !!m.pin) && (m.sender === room || m.recipient === room)
 
 export const holder = (s: HubState, t: Task) => (t.agent ? agentOf(s, t.agent) : undefined)

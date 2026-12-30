@@ -49,6 +49,37 @@ pub fn of_seat(db: &Connection, name: &str) -> Res<Option<(String, &'static str)
     Ok(get("select product from tasks where agent=? and product<>'' order by id desc limit 1")?.map(|k| (k, "work")))
 }
 
+/// The project a message belongs to: its channel, else the project of the seat that writes, else of the seat that gets it.
+pub fn of_message(db: &Connection, sender: &str, to: &str) -> Res<String> {
+    if let Some(key) = to.strip_prefix('#') { return Ok(key.into()) }
+    for seat in [sender, to] {
+        if let Some((key, _)) = of_seat(db, seat)? { return Ok(key) }
+    }
+    Ok(String::new())
+}
+
+fn tag(db: &Connection, name: &str, key: &str) -> Res<()> {
+    db.execute("update messages set project=?1 where project='' and (sender=?2 or recipient=?2)", [key, name])?;
+    Ok(())
+}
+
+/// Once: messages from before the tag get the project that their seat has now.
+pub fn tag_old(db: &Connection) -> Res<()> {
+    if !option(db, "messages_tagged")?.is_empty() { return Ok(()) }
+    crate::hub::write(db, |db| {
+        db.execute("update messages set project=substr(recipient,2) where project='' and recipient like '#%'", [])?;
+        let seats = rows(db, "select name from agents", [], |r| r.get::<_, String>(0))?;
+        let known = seats.iter().map(|n| Ok((n, of_seat(db, n)?))).collect::<Res<Vec<_>>>()?;
+        for (name, of) in &known {
+            if let Some((key, _)) = of { db.execute("update messages set project=?1 where project='' and sender=?2", [key, *name])?; }
+        }
+        for (name, of) in &known {
+            if let Some((key, _)) = of { tag(db, name, key)?; }
+        }
+        set_option(db, "messages_tagged", "1")
+    })
+}
+
 /// Links the chat of a seat to a project; an empty project gives the choice back to cowtree.
 pub fn link(db: &Connection, by: &str, name: &str, project: &str) -> Res<String> {
     let k = if project.is_empty() { String::new() } else { channel(db, project)?[1..].to_string() };
@@ -56,7 +87,9 @@ pub fn link(db: &Connection, by: &str, name: &str, project: &str) -> Res<String>
         return refused(format!("no agent {name}"));
     }
     event(db, by, &format!("project {}", if k.is_empty() { "automatic" } else { &k }), name)?;
-    Ok(match of_seat(db, name)? {
+    let now = of_seat(db, name)?;
+    if let Some((k, _)) = &now { tag(db, name, k)?; }
+    Ok(match now {
         Some((k, _)) => format!("{name} belongs to #{k} now"),
         None => format!("{name} has no project yet"),
     })

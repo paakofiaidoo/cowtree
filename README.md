@@ -150,6 +150,9 @@ cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at 
 cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
+
+Every message carries a project: its channel, else the project of the agent that writes, else of the one that gets it. On the
+page a project shows all messages of its agents, and Everyone shows the project of each message as a tag.
 A card follows its pull request, by the link on the card or by a branch named `T12-topic`: open is "waiting for a check", merged is "needs testing", and a clash or a red check puts it back to work and tells its agent once.
 
 The queue merges one pull request per repository at a time, waits (with `--site`) for the run on the merge and for a 200 of the site, and stops the repository when one fails. A change about money, sign-in or security waits for the PASS of a lead who is not its author (`queue pass <link> "what was checked"`). Data that is dropped or rewritten, live payment keys, a store release and `--hold` wait for the yes of the person on the page. `cowtree chat queue never owner/repo main` keeps a branch out of the queue.
