@@ -111,7 +111,7 @@ fn spawn() -> Res<()> {
     let log = File::options().write(true).create(true).truncate(true).mode(0o600).open(hub::hub_dir().join("web.log"))?;
     let mut cmd = Command::new(std::env::current_exe()?);
     cmd.arg("serve").stdin(Stdio::null()).stdout(log.try_clone()?).stderr(log);
-    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY", "COWTREE_DESIGN", "COWTREE_DESIGN_PORT", "COWTREE_PHONE_HOST"])?;
+    small_env(&mut cmd, &["PATH", "HOME", "LANG", "XDG_DATA_HOME", "CLAUDE_CONFIG_DIR", "COWTREE_QUEUE_PAUSE", "COWTREE_SWEEP_PAUSE", "COWTREE_WATCH_PAUSE", "COWTREE_TEST_PAUSE", "SHELL", "USER", "LOGNAME", "TMPDIR", "COWTREE_WAKE", "COWTREE_WAKE_PAUSE", "COWTREE_NOTIFY", "COWTREE_DESIGN", "COWTREE_DESIGN_PORT", "COWTREE_PHONE_HOST"])?;
     // SAFETY: setsid is safe to call between fork and exec.
     unsafe {
         cmd.pre_exec(|| if libc::setsid() < 0 { Err(io::Error::last_os_error()) } else { Ok(()) });

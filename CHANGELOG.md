@@ -1,5 +1,9 @@
 # Changes
 
+## 0.53.3 — 2026-12-30
+
+- A pull request that was merged or closed by hand leaves the queue also when the queue of its repository is off or the entry waits for a yes. Before, it stayed on the page as "In the queue"
+
 ## 0.53.2 — 2026-12-30
 
 - The merge queue goes on by itself. Before, one red run after a merge turned the queue of that repository off until the master turned it on again by hand. Now it waits only until the newest run on that branch is green, then it merges the next one and tells the master
