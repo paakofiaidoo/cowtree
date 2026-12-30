@@ -69,7 +69,7 @@ export async function openFromCowtree(): Promise<void> {
 }
 
 /** Goes to a comment, or to its screen when the thread is done or not in the file. */
-async function show(store: EditorStore, at: { thread?: unknown; node?: unknown }): Promise<void> {
+export async function show(store: EditorStore, at: { thread?: unknown; node?: unknown }): Promise<void> {
   if (getActiveEditorStore() !== store) return
   const comments = useComments()
   const thread = comments.threads.value.find((entry) => entry.id === at.thread && !entry.deleted)
@@ -105,15 +105,23 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
   let other = ''
   let clean = true
   let timer = 0
+  let keeping: Promise<unknown> | null = null
 
   /** What the person says is saved a moment later, when the file had no other unsaved edits. */
   const keepSoon = () => {
-    if (!clean && !timer) return
+    if (!clean && !timer && !keeping) return
     clearTimeout(timer)
-    timer = window.setTimeout(() => {
-      timer = 0
-      void store.saveFigFile().catch(() => false)
-    }, 1500)
+    timer = window.setTimeout(() => void keepNow(), 1500)
+  }
+  const keepNow = async () => {
+    clearTimeout(timer)
+    const due = timer > 0
+    timer = 0
+    await keeping
+    if (!due) return
+    keeping = store.saveFigFile().catch(() => false)
+    await keeping
+    keeping = null
   }
   onMarked((changed) => {
     if (changed === store) keepSoon()
@@ -151,6 +159,7 @@ async function listen(store: EditorStore, ticket: string, opened: () => string |
 
   const work = async ({ id, code, read }: Job) => {
     await loaded
+    await keepNow()
     const keep = !read && !holdsUnkeptEdits(store)
     try {
       const target = { store, pageId: store.state.currentPageId } as Parameters<typeof run>[0]

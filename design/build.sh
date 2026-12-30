@@ -22,7 +22,7 @@ for p in packages/*/package.json; do
   done
 done
 git checkout -q -- src packages/core/src
-mkdir -p src/app/cowtree && cp "$HERE/patch/cowtree.ts" src/app/cowtree/design.ts && cp "$HERE"/patch/{marks.ts,ScreenBar.vue,MarkCounts.vue} src/app/cowtree/
+mkdir -p src/app/cowtree && cp "$HERE/patch/cowtree.ts" src/app/cowtree/design.ts && cp "$HERE"/patch/{marks.ts,MarkButtons.vue,ScreenBar.vue,ScreenHistory.vue,MarkCounts.vue} src/app/cowtree/
 # one line in boot.ts; the build stops when its place is gone
 node -e 'const fs=require("fs"),f="src/boot.ts",at="  // Component errors after boot";let s=fs.readFileSync(f,"utf8");if(!s.includes("openFromCowtree")){if(!s.includes(at))throw new Error("boot.ts changed: see design/FORK.md");fs.writeFileSync(f,s.replace(at,"  void import(\"@/app/cowtree/design\").then((m) => m.openFromCowtree())\n"+at))}'
 node "$HERE/patch/trim.mjs"

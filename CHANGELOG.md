@@ -1,5 +1,11 @@
 # Changes
 
+## 0.44.0 — 2026-12-30
+
+- The bottom of the design editor's right panel shows the comments of the selected screen as one history, with the
+  answers of agents and the done ones; with nothing selected it shows the whole page
+- The OK and Change buttons are there too, and a box to write a new comment on the screen
+
 ## 0.43.0 — 2026-12-29
 
 - Phone camera: a button in every chat shows a code; scan it, and photos from the phone go straight into that chat
