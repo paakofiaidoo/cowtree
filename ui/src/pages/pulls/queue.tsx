@@ -1,23 +1,34 @@
 import { cn } from "cn"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
+import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
+import { Switch } from "@/components/ui/switch"
 import { nameOf } from "@/data/agents"
 import { useHub } from "@/data/hub"
-import { actPull, pullName, QUEUE_STATE, forALead } from "@/data/pulls"
-import type { Queued } from "@/data/types"
+import { actPull, pullName, QUEUE_STATE, forALead, switchQueue } from "@/data/pulls"
+import type { Queued, QueueRepo } from "@/data/types"
 import { useSend } from "@/state/forms"
 
 const NONE: Queued[] = []
+const NO_REPOS: QueueRepo[] = []
 
 export function Queue() {
   const list = useHub((s) => s.queue ?? NONE)
+  const repos = useHub((s) => s.queues ?? NO_REPOS)
   return (
     <section aria-labelledby="queue" className="flex flex-col gap-2">
       <h2 id="queue" className="text-lg font-bold">
         Merge queue
       </h2>
       <p className="text-sm text-muted-foreground">{list.length ? "They merge one after the other, first to last." : "Empty. Add a pull request: agents add theirs, and they merge by themselves."}</p>
+      {repos.length > 0 && (
+        <ul aria-label="Queue of each repository" className="flex flex-col gap-2 border-y py-3">
+          {repos.map((r) => (
+            <Repo key={r.repo} r={r} />
+          ))}
+        </ul>
+      )}
       {list.length > 0 && (
         <ol className="flex flex-col">
           {list.map((q, i) => (
@@ -26,6 +37,24 @@ export function Queue() {
         </ol>
       )}
     </section>
+  )
+}
+
+function Repo({ r }: { r: QueueRepo }) {
+  const { note, sending, send } = useSend("queue:" + r.repo)
+  const name = r.repo.split("/")[1] ?? r.repo
+  const says = !r.on ? "Off. Nothing merges by itself." : r.red ? `Waits: ${r.red} is red. It goes on by itself when it is green.` : "On"
+  return (
+    <li data-queue-repo={r.repo} className="flex flex-col gap-1">
+      <Label className="flex items-center justify-between gap-3 font-normal text-foreground">
+        <span className="flex min-w-0 flex-col">
+          <span className="truncate font-medium">{name}</span>
+          <span className={cn("text-sm text-muted-foreground", r.on && r.red && "text-destructive")}>{says}</span>
+        </span>
+        <Switch checked={r.on} disabled={sending} aria-label={`Queue of ${name}`} onCheckedChange={(on) => void send(() => switchQueue(r.repo, on))} />
+      </Label>
+      <SendNote note={note} />
+    </li>
   )
 }
 

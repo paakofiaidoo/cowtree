@@ -80,5 +80,13 @@ export async function actPull(p: One & { head?: string }, what: "merge" | "close
   }
 }
 
+export async function switchQueue(repo: string, on: boolean) {
+  try {
+    return await api.act("queue", { repo, on })
+  } finally {
+    await load()
+  }
+}
+
 /** A money or sign-in hold waits for a lead's check, not for the person. */
 export const forALead = (q: Queued) => q.hold === "money" || q.hold === "sign-in or security"

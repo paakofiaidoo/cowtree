@@ -167,6 +167,27 @@ pub fn switch_repo(db: &Connection, full: &str, on: bool, site: &str) -> Res<Str
     Ok(format!("the queue is {} for {full}", if on { "on" } else { "off" }))
 }
 
+/// Every repository the queue knows, with its switch, for the page of the person.
+pub fn repos(db: &Connection) -> Res<Vec<Value>> {
+    let sql = if has_table(db)? { "select substr(key, 10) from settings where key like 'queue_on:%' union select owner||'/'||repo from merge_queue order by 1" }
+        else { "select substr(key, 10) from settings where key like 'queue_on:%' order by 1" };
+    let names: Vec<String> = db.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+    names.into_iter().map(|full| Ok(json!({"on": !hub::option(db, &on_key(&full))?.is_empty(), "red": hub::option(db, &red_key(&full))?, "repo": full}))).collect()
+}
+
+/// The person turns the queue of a repository on or off on the page. The link of its site stays.
+pub fn switch_by_person(db: &Connection, full: &str, on: bool) -> Res<String> {
+    hub::write(db, |db| {
+        if !repos(db)?.iter().any(|r| r["repo"] == full) { return refused("the queue does not know this repository") }
+        let was_key = format!("queue_was:{full}");
+        let now = hub::option(db, &on_key(full))?;
+        if !on && now.starts_with("http") { hub::set_option(db, &was_key, &now)?; }
+        let site = if on { hub::option(db, &was_key)? } else { String::new() };
+        hub::event(db, "user", if on { "queue on" } else { "queue off" }, full)?;
+        switch_repo(db, full, on, &site)
+    })
+}
+
 pub fn add_never(db: &Connection, full: &str, branch: &str) -> Res<String> {
     let mut all = hub::option(db, "queue_never")?;
     if !never(db, full, branch)? {

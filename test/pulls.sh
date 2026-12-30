@@ -129,7 +129,11 @@ for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#18 did not merge: 
 has "$in" "x/y#18 did not merge: conflict" "one that clashes hears it before its turn"
 has "$(as Sbob queue | tail -1)" "T18" "a stopped one is last in the list"
 as Sbob queue drop x/y#18 >/dev/null; as Sbob queue drop x/y#19 >/dev/null
-as M queue on x/y >/dev/null
+[ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -b "$J" -H "Origin: $U" -H 'Authorization: Bearer x' -H 'Content-Type: application/json' -d '{"repo":"x/y","on":true}' "$U/api/queue")" = 403 ] || fail "an agent key turned the queue on"
+has "$(post /api/queue '{"repo":"a/b","on":true}')" "does not know" "switch of a strange repository"
+has "$(post /api/queue '{"repo":"x/y","on":false}')" "the queue is off for x/y" "the person turns it off"
+has "$(post /api/queue '{"repo":"x/y","on":true}')" "the queue is on for x/y" "the person turns it on"
+has "$(get /api/state)" '"on": true' "the switch is in the state"
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
 has "$in" "x/y#10 is merged." "message at the end"
 for _ in $(seq 20); do s=$(get /api/state | state); grep -q "(10," <<<"$s" || break; sleep 0.5; done
