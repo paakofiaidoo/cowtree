@@ -217,7 +217,13 @@ export type Actions = {
   move: { id: number; stage: Stage; before: number | null }
   add: { text: string; stage: Stage; product: string }
   health: Record<string, never>
+  term: { name: string; id: number }
   wake: { name: string; what: "text" | "show" | "now" | "on" | "off" | "allow" | "set" | "reset" | "stop" | "go"; command?: string }
 }
+
+/** A piece of a line and its colour. */
+export type Piece = [text: string, colour: "" | "who" | "ok" | "bad" | "warn" | "info" | "dim"]
+export type Terminal = { name: string; id: number; agent: string; command: string; rc: string; at: number; ended: number | null }
+export type Terminals = { tmux: boolean; list: Terminal[]; name: string; lines: Piece[][] }
 
 export type Upload = { file: string; name: string }

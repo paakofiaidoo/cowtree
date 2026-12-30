@@ -313,8 +313,9 @@ cowtree term attach main                    # person: watch, type, sign in; leav
 
 `cowtree term` (needs `tmux`) keeps terminals open, so a login, an `ssh` connection or a `cd` is there for the next
 command. `run` prints the output and returns the exit code; one command runs at a time, `wait` picks up a long one,
-`stop` sends Ctrl-C, `show` and `ls` look, `close` ends it. Another name makes another terminal. Every command is on
-the page with the name of the agent; output is not kept. **Whoever may use a shared terminal has every login in it, and
+`stop` sends Ctrl-C, `show` and `ls` look, `close` ends it. Another name makes another terminal. The page
+(Agents, Terminals) shows each open terminal live, with the name of the agent; there you watch, and you can stop the
+command that runs. Output is not kept. **Whoever may use a shared terminal has every login in it, and
 your agent tool sees only `cowtree term run`, not the command inside: do not put `cowtree term` on an allow list.**
 
 ## Configuration
