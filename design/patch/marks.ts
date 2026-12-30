@@ -116,7 +116,7 @@ export const useMarks = createGlobalState(() => {
     useComments().closeCard()
   }
 
-  return { counts, selected, name, now, pageId, screenOf, mark, say }
+  return { screens, counts, selected, name, now, pageId, screenOf, mark, say }
 })
 
 /**
@@ -133,7 +133,7 @@ export async function keepMarks<T>(store: EditorStore, run: () => Promise<T>): P
   }
   const stop = graph.onNodeEvents({
     created: (node) => touch(node.id),
-    updated: (id, changes) => Object.keys(changes).some((key) => key !== 'status') && touch(id),
+    updated: (id, changes) => Object.keys(changes).some((key) => key !== 'status' && key !== 'pluginData') && touch(id),
     deleted: (_id, parent) => touch(parent),
     reparented: (id, from, to) => [id, from, to].forEach(touch),
     reordered: (id) => touch(id)

@@ -1,5 +1,11 @@
 # Changes
 
+## 0.49.0 — 2026-12-30
+
+- Play in the design editor shows one screen as the app shows it. A tap on a linked part goes to the next screen; Back, the list "Goes to" and the arrow keys move on
+- In Play a screen can be marked OK, or changed with a comment
+- Links are data on a screen (`design/FORK.md`); data that nobody sees does not ask for a new look at a marked screen
+
 ## 0.48.0 — 2026-12-30
 
 - The profile of an agent shows its type (Claude Code, Codex), its model, the tokens of today and the size of its context now

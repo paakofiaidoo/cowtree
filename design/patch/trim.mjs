@@ -21,6 +21,7 @@ const use = (file, name, from, to) => {
   edit(file, '<script setup lang="ts">\n', `<script setup lang="ts">\nimport ${name} from '@/app/cowtree/${name}.vue'\n`)
 }
 use('src/components/EditorCanvas.vue', 'ScreenBar', '        <SelectionToolbar\n', '        <ScreenBar v-if="isActivePane && !drag" />\n        <SelectionToolbar\n')
+use('src/components/EditorCanvas.vue', 'ScreenPlayer', '        <ScreenBar v-if', '        <ScreenPlayer v-if="isActivePane" />\n        <ScreenBar v-if')
 use('src/components/PropertiesPanel.vue', 'ScreenHistory', '    </TabsRoot>\n', '    </TabsRoot>\n    <ScreenHistory v-show="!commenting && !history" />\n')
 use('src/components/PagesPanel.vue', 'MarkCounts', '                      <PageIssueBadge', '                      <MarkCounts :id="pg.id" />\n                      <PageIssueBadge')
 use('src/components/LayerTree/LayerTreeNodeRow.vue', 'MarkCounts', '    <span ref="label"', '    <MarkCounts v-if="node.type === \'SECTION\'" :id="node.id" />\n    <span ref="label"')

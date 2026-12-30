@@ -7,6 +7,8 @@
 - `patch/cowtree.ts`: one new file. It opens the file of `?design=<ticket>`, saves it back through cowtree and says when the file changed on disk.
 - `patch/marks.ts`, `MarkButtons.vue`, `ScreenBar.vue`, `ScreenHistory.vue` and `MarkCounts.vue`: new files for the marks on screens (the editor's own statuses). `trim.mjs`
   puts the bar in `EditorCanvas.vue`, the comment history at the bottom of `PropertiesPanel.vue` and the counts in `PagesPanel.vue` and `LayerTreeNodeRow.vue`.
+- `patch/play.ts` and `ScreenPlayer.vue`: Play shows one screen as the app shows it. A screen can carry `links` (plugin data, JSON:
+  `[{"to": "<screen id>", "at": [left, top, width, height]}]`, the place as parts of the shown layer), and the layer to show carries `view`.
 - `build.sh` adds one line to `src/boot.ts` that loads it.
 - `patch/trim.mjs` takes out the AI chat, the Share and Join room buttons (they join rooms over public relays) and fonts from the web, and
   adds the Outfit font of `fonts/` (SIL Open Font License). It stops the build when a place it edits is gone.
