@@ -1,5 +1,10 @@
 # Changes
 
+## 0.46.0 — 2026-12-30
+
+- A mock can have its own Submit button (`cowtree.submit()`): cowtree shows what goes out, and one press sends it
+- The buttons below a mock are named Submit this screen and Submit all
+
 ## 0.45.0 — 2026-12-30
 
 - Every chat belongs to a project: the chat list shows each project with its chats below it, and chats without a project on top

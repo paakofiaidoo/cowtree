@@ -55,9 +55,14 @@ await js('setTimeout(() => location.reload(), 50); 1'); await wait(500); await p
 // Send right after the last letter: the mock itself tells of them 400 ms later
 const click = async (x, y) => { const at = await js(`(() => { const r = ${frame}.getBoundingClientRect(); return [r.x + ${x}, r.y + ${y}] })()`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'left', clickCount: 1 }) }
 await wait(800); await click(50, 220); await until("document.body.innerText.includes('Write what must change')", 'a change with no words says nothing')
-await press('Send this note'); await until("document.body.innerText.includes('Write what must change on Pay first')", 'a change with no words is sent')
-await click(50, 130); await send('Input.insertText', { text: 'the last ' }); await wait(600); await send('Input.insertText', { text: 'letters' }); await press('Send this note')
+await press('Submit this screen'); await until("document.body.innerText.includes('Write what must change on Pay first')", 'a change with no words is sent')
+await click(50, 130); await send('Input.insertText', { text: 'the last ' }); await wait(600); await send('Input.insertText', { text: 'letters' }); await press('Submit this screen')
 await until("document.body.innerText.includes('It is in your chat')", 'the note is not sent')
+
+// the mock asks with its own Submit button: nothing goes out until the person presses Submit in cowtree
+const asked = "document.querySelector('[role=dialog]')?.innerText.includes('Submit this screen?')"
+await click(50, 130); await send('Input.insertText', { text: ' and more' }); await wait(600); await click(50, 280)
+await until(asked, 'Submit in the mock does not ask'); await press('Submit'); await until(`!(${asked})`, 'the question stays after Submit')
 
 // an update: the page loads again by itself, with the mock and the typed text
 const box = "[...document.querySelectorAll('textarea')].find((t) => t.offsetParent)"

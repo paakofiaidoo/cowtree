@@ -3,7 +3,7 @@ const post=d=>fetch(c.url,{method:'POST',mode:'no-cors',body:JSON.stringify({ver
 const full={};let named=false;
 window.cowtree={note:({screen,name,status=null,note=''}={})=>{if(!screen)return;named=true;const n=String(name||screen).slice(0,120),d={sid:String(screen),screen:n,status,note:String(note).slice(0,20000)};
 if(parent!==window)parent.postMessage({cowtreeScreen:d},'*');
-if(used&&(status||note||full[n])){full[n]=!!(status||note);later('m'+n,d)}}};
+if(used&&(status||note||full[n])){full[n]=!!(status||note);later('m'+n,d)}},submit:()=>{if(parent!==window)parent.postMessage({cowtreeSubmit:true},'*')}};
 addEventListener('message',e=>{if(e.source===parent&&e.data?.type==='cowtree:apply')c.version=e.data.version});
 const later=(id,d)=>{clearTimeout(timers[id]?.[0]);timers[id]=[setTimeout(()=>{delete timers[id];post(d)},300),d]};
 const flush=()=>Promise.all(Object.keys(timers).map(id=>{const [t,d]=timers[id];clearTimeout(t);delete timers[id];return post(d)}));

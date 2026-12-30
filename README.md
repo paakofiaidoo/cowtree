@@ -237,6 +237,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   sees it at phone, tablet or full width and approves it, asks for changes or comments; the answer goes to the inbox of
   the agent. The same file again is a new version and waits again. A mock runs in a sandbox: it cannot answer as the person. It can fill the note box of the open mock
   (`parent.postMessage({cowtreeMockNote: "text"}, "*")`); only the person sends it.
+  A mock can note one screen (`cowtree.note({screen, name, status: "ok" | "change", note})`) and have its own Submit button
+  (`cowtree.submit()`): cowtree then shows what goes out, and the person presses Submit.
 - **Design.** `cowtree design install` adds a design editor ([OpenPencil](design/FORK.md), MIT; 61 MB to download,
   277 MB on disk). The Design page lists every `.fig` beside a mock, opens it and saves it; a file that changed on disk is
   never overwritten. Agents use `cowtree design ls | tree | export | edit | marks | comments | answer | import` (Node 22.12 or newer), and every
