@@ -32,10 +32,10 @@ export async function openFromCowtree(): Promise<void> {
 
   const save = async (data: Blob) => {
     saving = true
-    const sent = await fetch(address, { method: 'POST', headers: { 'X-Cowtree-Opened': version }, body: data })
-    const said = (await sent.json()) as { version?: string; error?: string }
+    const sent = await fetch(address, { method: 'POST', headers: { 'X-Cowtree-Opened': version }, body: data }).catch(() => null)
+    const said = (await sent?.json().catch(() => null) ?? {}) as { version?: string; error?: string }
     saving = false
-    if (!sent.ok || !said.version) {
+    if (!sent?.ok || !said.version) {
       toast.error(said.error ?? 'The file was not saved.')
       throw new Error(said.error ?? 'The file was not saved.')
     }
@@ -64,7 +64,12 @@ export async function openFromCowtree(): Promise<void> {
   void listen(store, ticket, () => (saving ? null : version))
   await show(store, { thread: asked.get('thread'), node: asked.get('node') })
   addEventListener('message', (event) => {
-    if (event.source === parent && event.data?.cowtree === 'show') void show(store, event.data)
+    if (event.source !== parent) return
+    const what = event.data?.cowtree
+    const answer = (yes: boolean) => parent.postMessage({ cowtree: what, yes }, event.origin)
+    if (what === 'show') void show(store, event.data)
+    if (what === 'unsaved') answer(holdsUnkeptEdits(store))
+    if (what === 'save') void store.saveFigFile().then(() => answer(!holdsUnkeptEdits(store)), () => answer(false))
   })
 }
 

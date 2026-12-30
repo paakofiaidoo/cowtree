@@ -199,6 +199,7 @@ create table if not exists notes(id integer primary key autoincrement, kind text
   text text not null, author text not null, at real not null, replaced_by integer, file text);
 create table if not exists acks(agent text not null, ref text not null, primary key(agent, ref));
 create table if not exists locks(path text primary key, agent text not null, until real not null);
+create table if not exists lock_waits(path text not null, agent text not null, minutes integer not null, at real not null, primary key(path, agent));
 create table if not exists approvals(id integer primary key autoincrement, agent text not null, what text not null, status text not null default 'open', at real not null);
 create table if not exists waiters(kind text not null, item integer not null, agent text not null, primary key(kind,item,agent));
 create table if not exists usage(agent text primary key, wrote integer not null default 0, read integer not null default 0);
@@ -867,6 +868,9 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
         return Ok(format!("sent #{n} to {agent}"));
     }
     let notes = crate::mocks::unsent(db, id, version, text, "")?;
+    if what == "approve" && text.is_empty() && notes.is_empty() && one(db, "select 1 from mocks where id=? and status='approved'", [id], |_| Ok(()))?.is_some() {
+        return refused("this version is approved already");
+    }
     if what != "approve" && text.is_empty() && notes.is_empty() {
         return refused(if what == "changes" { "write what must change" } else { "the text is empty" });
     }
@@ -878,6 +882,7 @@ pub fn mock_say(db: &Connection, id: i64, what: &str, text: &str) -> Res<String>
     let more = if text.is_empty() { String::new() } else { format!(". {text}") };
     let n = tell(db, "user", &agent, &format!("Mock {id} \"{title}\" (version {version}): {head}{more}{notes}"))?;
     crate::mocks::sent(db, id, "")?;
+    crate::mocks::answered(db, id)?;
     Ok(format!("sent #{n} to {agent}"))
 }
 
@@ -1141,6 +1146,7 @@ pub fn remove(db: &Connection, actor: &str, name: &str) -> Res<String> {
     db.execute("update agents set status='removed', alias='', role='agent', grants='' where name=?", [name])?;
     db.execute("update invites set used=1 where name=?", [name])?;
     db.execute("delete from locks where agent=?", [name])?;
+    db.execute("delete from lock_waits where agent=?", [name])?;
     free_tasks(db, name, "", &format!("{name} was removed"))?;
     event(db, actor, "remove", name)?;
     Ok(format!("removed {name}; its key and its invites no longer work, and its open work is free"))

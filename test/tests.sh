@@ -170,6 +170,9 @@ touch "$P/shop/go-cloud"; until_state "$(new "$C1")" "('passed', 'AWS')"; until_
 until_state "$(new "$S1")" "('runs', 'This computer')"
 touch "$P/shop/go-cloud2"; until_state "$(new "$C2")" "('passed', 'aws')"; post /api/test "{\"what\":\"stop\",\"id\":$(new "$S1")}" >/dev/null
 
+# an agent that locked the thing of a line keeps the tests of others waiting
+as A lock aws >/dev/null; L1=$(run shop Cloud '[]' | grep -oE '[0-9]+' | head -1); sleep 3; has "$(state "$L1")" waits "a test starts on a locked thing"
+as A unlock aws >/dev/null; for i in $(seq 40); do [[ "$(state "$L1")" == *waits* ]] || break; [ "$i" -lt 40 ] || fail "the test never starts after unlock"; sleep 0.5; done; post /api/test '{"what":"stop","id":'"$L1"'}' >/dev/null
 # a hub from before the lines gets the column, and its waiting run still runs
 as M page --stop >/dev/null
 python3 - "$T/hub/hub.db" "$P/shop" <<'Y'

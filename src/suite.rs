@@ -516,6 +516,8 @@ pub fn step(db: &Connection) -> Res<()> {
     }
     for r in runs(db, "where state='waits' order by id")? {
         if busy.iter().any(|l| r.same_line(l)) { continue }
+        // An agent that locked the phone keeps it: the tests of others wait.
+        if crate::locks::holder(db, &r.line.to_lowercase(), &r.who)?.is_some() { continue }
         match begin(&r) {
             Ok(pid) => {
                 db.execute("update test_runs set state='runs', pid=?, started=? where id=? and state='waits'", params![pid, now(), r.id])?;

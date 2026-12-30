@@ -5,6 +5,7 @@ import { Page, PageHead } from "@/components/page-head"
 import { SendNote } from "@/components/send-note"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
@@ -13,7 +14,7 @@ import { AllMocks, Big, ToApprove } from "../later/mocks-page"
 import { open } from "./open"
 import { view, type DesignTab } from "@/state/view"
 import { nameOf } from "@/data/agents"
-import { designOf, editing, fileName, folderName, openMockDesign, submitDesign, useDesigns } from "@/data/design"
+import { designOf, editing, fileName, folderName, hasUnsaved, openMockDesign, saveOpen, submitDesign, useDesigns } from "@/data/design"
 import { useHub } from "@/data/hub"
 import type { Mock } from "@/data/types"
 import { useSend } from "@/state/forms"
@@ -46,6 +47,46 @@ function Answer({ mock: m, file }: { mock: Mock; file: string }) {
   )
 }
 
+type Leave = "close" | "reload"
+
+/** Edits that are not in the file are never dropped without a word. */
+function Unsaved({ name, open, onStay, onLeave }: { name: string; open: boolean; onStay: () => void; onLeave: () => void }) {
+  const { note, sending, say, send } = useSend("design-leave")
+  const stay = () => {
+    say(null)
+    onStay()
+  }
+  async function save() {
+    const saved = await send(async () => {
+      if (!(await saveOpen())) throw new Error("The file was not saved. Look at the editor.")
+      return true
+    })
+    if (saved) onLeave()
+  }
+  return (
+    <Dialog open={open} onOpenChange={(on) => !on && stay()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Save your edits?</DialogTitle>
+          <DialogDescription>{name} has edits that are not saved.</DialogDescription>
+        </DialogHeader>
+        <SendNote note={note} />
+        <DialogFooter>
+          <Button variant="outline" disabled={sending} onClick={stay}>
+            Go on editing
+          </Button>
+          <Button variant="destructive" disabled={sending} onClick={onLeave}>
+            Drop the edits
+          </Button>
+          <Button disabled={sending} onClick={() => void save()}>
+            {sending ? "Saving" : "Save"}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 /** Stays mounted on every page while a file is open, so it keeps its edits and takes agent changes. */
 export function Editor({ file, shown }: { file: string; shown: boolean }) {
   const url = editing.use((e) => e.url)
@@ -55,30 +96,48 @@ export function Editor({ file, shown }: { file: string; shown: boolean }) {
   const designs = useDesigns()
   const beside = designs?.files.find((f) => f.path === file)?.mocks
   const mock = useHub((s) => s.mocks.find((m) => m.id === id) ?? s.mocks.filter((m) => m.status === "open" && beside?.includes(m.id)).sort((a, b) => b.id - a.id)[0])
+  // The answer stays on the screen after it was given.
+  const answered = mock?.id ?? 0
+  useEffect(() => {
+    if (!id && answered) editing.set({ mock: answered })
+  }, [id, answered])
+  const [leave, setLeave] = useState<Leave | null>(null)
+  const go = (to: Leave) => (to === "close" ? editing.set({ file: "", url: "", spot: null, mock: 0 }) : void open(file, answered))
+  const ask = async (to: Leave) => ((await hasUnsaved()) ? setLeave(to) : go(to))
   useEffect(() => {
     if (spot) frame.current?.contentWindow?.postMessage({ cowtree: "show", ...spot }, new URL(url).origin)
   }, [spot, url])
   return (
     <div className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       <div className="flex flex-wrap items-center gap-2 p-2">
-        <Button variant="ghost" onClick={() => editing.set({ file: "", url: "", spot: null, mock: 0 })}>
+        <Button variant="ghost" onClick={() => void ask("close")}>
           <ArrowLeftIcon data-icon="inline-start" />
           Design
         </Button>
         <h1 className="min-w-24 flex-1 truncate text-lg font-bold">{mock ? mock.title : fileName(file)}</h1>
         {mock && <Answer key={mock.id} mock={mock} file={file} />}
-        <Button variant="outline" onClick={() => void open(file)}>
+        <Button variant="outline" onClick={() => void ask("reload")}>
           Reload from disk
         </Button>
       </div>
       <iframe
         ref={frame}
+        data-design
         key={url}
         src={url}
         title={"Design editor: " + fileName(file)}
         sandbox="allow-scripts allow-same-origin allow-downloads allow-popups allow-modals"
         allow="clipboard-read; clipboard-write; local-fonts"
         className="min-h-0 w-full flex-1 border-t bg-white"
+      />
+      <Unsaved
+        name={fileName(file)}
+        open={!!leave}
+        onStay={() => setLeave(null)}
+        onLeave={() => {
+          setLeave(null)
+          if (leave) go(leave)
+        }}
       />
     </div>
   )
@@ -96,7 +155,13 @@ function MockView({ mock }: { mock: Mock }) {
       (e: Error) => setError(e.message),
     )
   }, [path, mock.id])
-  if (designs && !path) return <Big mock={mock} />
+  if (designs && !designs.failed && !path) return <Big mock={mock} />
+  if (designs?.failed)
+    return (
+      <Page>
+        <PageHead title={mock.title} text="The design files could not be read. Trying again." />
+      </Page>
+    )
   if (!error)
     return (
       <Page>
@@ -150,6 +215,8 @@ function Files() {
     <>
       {!designs ? (
         <Skeleton className="h-40 w-full" />
+      ) : designs.failed ? (
+        <p className="text-sm text-muted-foreground">The design files could not be read. Trying again.</p>
       ) : !designs.installed ? (
         <Empty>
           <EmptyHeader>

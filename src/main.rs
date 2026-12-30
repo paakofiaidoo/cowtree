@@ -7,6 +7,7 @@ mod design;
 mod files;
 mod hub;
 mod keep;
+mod locks;
 mod mcp;
 mod mocks;
 mod owned;

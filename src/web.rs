@@ -223,6 +223,7 @@ fn serving() -> Res<()> {
     std::thread::spawn(|| loop {
         if let Err(e) = hub::connect(false).and_then(|db| pulls::step(&db)) { println!("merge queue: {e}") }
         if let Err(e) = hub::connect(false).and_then(|db| board::pulls_refresh(&db)) { println!("pull requests: {e}") }
+        if let Err(e) = hub::connect(false).and_then(|db| board::follow(&db)) { println!("cards follow: {e}") }
         std::thread::sleep(Duration::from_secs(pause("COWTREE_QUEUE_PAUSE", 15)));
     });
     std::thread::spawn(|| loop {
@@ -357,7 +358,7 @@ fn watch(db: &Connection, port: &str, exe: &Path, built: Option<f64>) -> Res<()>
         }
         if changed { LIVE.bump() }
         if every(&mut boxes, 1.5) { hub::fileboxes(db)? }
-        if every(&mut ticked, 3.0) && hub::tick(db)? { LIVE.bump() }
+        if every(&mut ticked, 3.0) && (hub::tick(db)? | crate::locks::tick(db)?) { LIVE.bump() }
         if every(&mut swept, 60.0) {
             let now = hub::now();
             let limited: HashSet<String> = held(&LIVE.seen).iter().filter(|(_, (_, end))| end.is_some_and(|e| e > now)).map(|(k, _)| k.clone()).collect();

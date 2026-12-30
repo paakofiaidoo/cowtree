@@ -136,6 +136,10 @@ cowtree chat backup [now|off]                   # the last run; run it now; swit
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
 cowtree chat queue read <link> "verdict"    # what you found in a held one; shows beside the person's button
 cowtree chat send user "..." --order <id>  # master or lead: a note on the card of the person's order
+cowtree chat state                          # your work in short: tasks with their pull request, runs, questions, locks
+cowtree chat show 12                        # one task with its log; one message: show '#345'
+cowtree chat lock phone --line              # one word is a thing that all share: hold it, or wait in the line; a message comes when it is yours
+cowtree chat unlock phone                   # let it go, or leave the line; who holds what: cowtree chat locks
 cowtree chat watch done                     # runs that ended; `watch` alone shows only those that run
 cowtree chat queue                          # the queue; take yours out with: cowtree chat queue drop <link>
 cowtree chat queue on owner/repo --site https://…   # master: turn the queue on for a repository
@@ -146,6 +150,8 @@ cowtree chat mock ./mocks/home/index.html "Home screen"   # the person looks at 
 cowtree chat mock changing 3 "bigger buttons"   # the person told you in a chat: the mock stops waiting for them until your next version
 cowtree chat page --open                    # the live page for people: http://127.0.0.1:8377
 ```
+A card follows its pull request, by the link on the card or by a branch named `T12-topic`: open is "waiting for a check", merged is "needs testing", and a clash or a red check puts it back to work and tells its agent once.
+
 The queue merges one pull request per repository at a time, waits (with `--site`) for the run on the merge and for a 200 of the site, and stops the repository when one fails. A change about money, sign-in or security waits for the PASS of a lead who is not its author (`queue pass <link> "what was checked"`). Data that is dropped or rewritten, live payment keys, a store release and `--hold` wait for the yes of the person on the page. `cowtree chat queue never owner/repo main` keeps a branch out of the queue.
 
 

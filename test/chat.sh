@@ -162,6 +162,19 @@ no "only master or lead" as A2 give "$O" bob
 # locks
 as A2 lock "$T/src" >/dev/null; no "alice holds" as B lock "$T/src/a.txt"; no "alice holds" as B lock "$T"
 no "belongs to alice" as B unlock "$T/src"; as A2 unlock "$T/src" >/dev/null; as B lock "$T/src/a.txt" >/dev/null
+# a thing that all share: one holds it, the others stand in a line and hear when it is theirs
+has "$(as A2 lock Phone)" "locked phone for 60" "lock a thing"; no "alice holds phone" as B lock phone
+has "$(as B lock phone --line --minutes 30)" "number 1 in the line" "stand in the line"; has "$(as M lock phone --line)" "number 2" "second in the line"
+has "$(as M locks)" "then bob, boss" "the line in the list"
+as A2 unlock phone >/dev/null; has "$(as M locks)" "phone · bob" "the first in the line has it"
+has "$(as B inbox)" "LOCK: phone is yours for 10 minutes" "it is yours"; has "$(as B lock phone --minutes 30)" "for 30 minutes" "take it"
+has "$(as M unlock phone)" "unlocked phone" "the master frees it"; has "$(as M inbox)" "LOCK: phone is yours" "the next one"; as M unlock phone >/dev/null
+# one task, one message, and the work in short
+S1=$(as A2 task alice "paint the gate" | grep -oE '[0-9]+' | head -1)
+has "$(as A2 show "$S1")" "paint the gate" "show a task"; has "$(as A2 show "T$S1")" "task $S1" "show T.."
+no "no task" as A2 show 99999; no "give a task" as A2 show gate
+S2=$(as A2 send bob "the gate is blue now" | grep -oE '#[0-9]+'); has "$(as A2 show "$S2")" "gate is blue" "show a message"
+has "$(as A2 state)" "paint the gate" "my state"
 # keys of other services stay out of the chat; a word that only looks near one goes through
 for k in AKIA''ABCDEFGHIJKLMNOP "ghp_$(printf 'a%.0s' $(seq 36))" "-----BEGIN RSA ""PRIVATE KEY-----"; do no "password-like key" as M send bob "use $k now"; done
 as M send bob "the AKIA prefix marks a key, sk-ant too" >/dev/null || fail "a harmless text was refused"

@@ -58,6 +58,7 @@ await wait(800); await click(50, 220); await until("document.body.innerText.incl
 await press('Submit this screen'); await until("document.body.innerText.includes('Write what must change on Pay first')", 'a change with no words is sent')
 await click(50, 130); await send('Input.insertText', { text: 'the last ' }); await wait(600); await send('Input.insertText', { text: 'letters' }); await press('Submit this screen')
 await until("document.body.innerText.includes('It is in your chat')", 'the note is not sent')
+await until("document.body.innerText.includes('1 not sent yet')", 'a sent note still counts as waiting')
 
 // the mock asks with its own Submit button: nothing goes out until the person presses Submit in cowtree
 const asked = "document.querySelector('[role=dialog]')?.innerText.includes('Submit this screen?')"
