@@ -215,13 +215,14 @@ create table if not exists mocks(id integer primary key autoincrement, agent tex
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 ";
-const LATER_COLUMNS: [(&str, &str); 14] = [
+const LATER_COLUMNS: [(&str, &str); 15] = [
     ("messages", "pin"),
     ("messages", "options"),
     ("agents", "alias"),
     ("agents", "session"),
     ("agents", "model"),
     ("agents", "own"),
+    ("agents", "project"),
     ("tasks", "stage"),
     ("tasks", "pos"),
     ("tasks", "title"),
@@ -1475,7 +1476,7 @@ pub fn tick(db: &Connection) -> Res<bool> {
 
 // --- agents that can only read and write files ---
 
-pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s) or (recipient like '#%' and id>:s and recipient in (select '#'||lower(substr(product,1,instr(replace(replace(replace(product,'-',' '),'_',' '),'.',' ')||' ',' ')-1)) from tasks where agent=:n and product<>'' and status<>'accepted' union select recipient from messages where sender=:n and recipient like '#%'))) and m.options<>'[\"card\"]' and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
+pub const UNREAD: &str = "sender<>:n and (recipient=:n or (recipient='all' and id>:s) or (recipient like '#%' and id>:s and recipient in (select '#'||lower(substr(product,1,instr(replace(replace(replace(product,'-',' '),'_',' '),'.',' ')||' ',' ')-1)) from tasks where agent=:n and product<>'' and status<>'accepted' union select '#'||case when project<>'' then project else substr(name,1,instr(name||'-','-')-1) end from agents where name=:n union select recipient from messages where sender=:n and recipient like '#%'))) and m.options<>'[\"card\"]' and not exists(select 1 from reads r where r.msg=m.id and r.agent=:n)";
 
 pub fn mark_read(db: &Connection, name: &str, msgs: &[Msg]) -> Res<()> {
     for m in msgs {

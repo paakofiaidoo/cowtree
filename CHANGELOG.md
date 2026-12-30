@@ -1,5 +1,12 @@
 # Changes
 
+## 0.45.0 — 2026-12-30
+
+- Every chat belongs to a project: the chat list shows each project with its chats below it, and chats without a project on top
+- The details of a chat show its project; pick another one there. Without a choice cowtree takes it from the work or the seat name
+- `cowtree chat project <name>` links your own chat; the master or a lead links another with `--agent`
+- A message in a project channel reaches every chat of that project
+
 ## 0.44.0 — 2026-12-30
 
 - The bottom of the design editor's right panel shows the comments of the selected screen as one history, with the

@@ -10,7 +10,7 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "@/data/api"
 import { useHub } from "@/data/hub"
-import { firstLine, fresh, inProject, nameOf, needs, people, presence, worksOn } from "@/data/agents"
+import { agentOf, firstLine, fresh, nameOf, needs, people, presence, worksOn } from "@/data/agents"
 import type { HubState } from "@/data/types"
 import { cut } from "@/lib/text"
 import { openChat, view, type ListTab } from "@/state/view"
@@ -46,15 +46,36 @@ function rowsOf(s: HubState, tab: ListTab, onlyWaiting: boolean, readTo: Record<
     .sort((a, b) => Number(!!b.wait) - Number(!!a.wait) || Number(!!b.fresh) - Number(!!a.fresh) || b.at - a.at)
 }
 
+type Group = { key: string; name: string; at: number; line: string; rows: Row[] }
+
+/** Each project with its chats. Chats without a project come first, projects without chats last. */
+function groupsOf(s: HubState, rows: Row[], project: string, empty: boolean): Group[] {
+  const all = s.projects ?? []
+  const known = new Set(all.map((p) => p.key))
+  const of = (r: Row) => agentOf(s, r.name)?.project ?? ""
+  const groups = all
+    .filter((p) => !project || p.key === project)
+    .map((p) => {
+      const last = s.messages.findLast((m) => m.recipient === "#" + p.key)
+      return { key: p.key, name: p.name, at: last?.at ?? 0, line: last ? `${nameOf(s, last.sender)}: ${firstLine(s, last, 70)}` : "Project channel", rows: rows.filter((r) => of(r) === p.key) }
+    })
+    .filter((g) => empty || g.rows.length)
+  const news = (g: Group) => Math.max(g.at, ...g.rows.map((r) => r.at))
+  groups.sort((a, b) => Number(!!b.rows.length) - Number(!!a.rows.length) || news(b) - news(a))
+  const loose = rows.filter((r) => !known.has(of(r)))
+  return loose.length ? [{ key: "", name: all.length ? "No project yet" : "Chats", at: 0, line: "", rows: loose }, ...groups] : groups
+}
+
 export function ChatList({ className, current }: { className?: string; current: string }) {
   const s = useHub((x) => x)
   const forYou = view.use((v) => v.page === "you")
   const tab = view.use((v) => v.listTab)
   const readTo = view.use((v) => v.readTo)
   const project = view.use((v) => v.project)
-  const rows = useMemo(() => rowsOf(s, tab, forYou, readTo).filter((r) => forYou || inProject(s, r.name, project)), [s, tab, forYou, readTo, project])
-  const channels = (s.projects ?? []).filter((p) => !project || p.key === project)
+  const rows = useMemo(() => rowsOf(s, tab, forYou, readTo).filter((r) => forYou || !project || agentOf(s, r.name)?.project === project), [s, tab, forYou, readTo, project])
+  const groups = useMemo(() => (forYou ? [] : groupsOf(s, rows, project, tab === "all")), [s, rows, project, forYou, tab])
   const everyone = s.messages.at(-1)
+  const row = (r: Row) => <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} current={current === r.name} />
 
   return (
     <section aria-label="Chats" className={cn("flex min-h-0 flex-col bg-card", className)}>
@@ -84,15 +105,17 @@ export function ChatList({ className, current }: { className?: string; current: 
             All chats between seats
           </Button>
         )}
-        {!forYou &&
-          tab === "all" &&
-          channels.map((p) => {
-            const last = s.messages.findLast((m) => m.recipient === "#" + p.key)
-            return <ChatRow key={p.key} name={"#" + p.key} at={last?.at ?? 0} wait="" fresh={0} current={current === "#" + p.key} line={last ? `${nameOf(s, last.sender)}: ${firstLine(s, last, 70)}` : "Project channel"} />
-          })}
-        {rows.map((r) => (
-          <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} current={current === r.name} />
+        {groups.map((g) => (
+          <div key={g.key} role="group" aria-label={g.name} className="flex flex-col gap-0.5 pt-2">
+            {g.key ? (
+              <ChatRow name={"#" + g.key} at={g.at} wait="" fresh={0} current={current === "#" + g.key} line={g.line} />
+            ) : (
+              <h2 className="px-3 py-2 text-base font-semibold">{g.name}</h2>
+            )}
+            <div className="flex flex-col gap-0.5 pl-6">{g.rows.map(row)}</div>
+          </div>
         ))}
+        {forYou && rows.map(row)}
         {forYou && <HeldMerges />}
         {!rows.length && !(forYou && s.queue?.some((q) => q.state === "hold" && !forALead(q))) && <p className="px-3 py-6 text-sm text-muted-foreground">{tab === "on" && !forYou ? "Nobody works now." : "Nothing waits for you."}</p>}
         {forYou && <AnsweredList />}

@@ -471,6 +471,7 @@ fn commands() -> Vec<Cmd> {
     c("invite", cmd_invite, "master: make a code for one agent (again for a new key)", &[NAME, arg("--role").choices(ROLES), arg("--tool")]);
     c("join", join, "join: with --name and no code, as an ordinary agent; or with a code from the master", &[arg("code").nargs('?'), arg("--name"), arg("--tool")]);
     c("alias", alias, "give yourself a first name that people can say, like Mara; messages reach you by it too", &[NAME]);
+    c("project", project, "the project your chat belongs to; the master or a lead: also for another agent, --agent", &[arg("name").nargs('?'), arg("--agent")]);
     c("remove", cmd_remove, "master: stop the key of an agent", &[NAME]);
     c("confirm", confirm_agent, "master: an agent that joined by itself gets the rights of every other agent", &[NAME]);
     c("role", role, "master: make an agent a lead, or an agent again", &[NAME, arg("role").choices(ROLES)]);
@@ -772,6 +773,9 @@ fn join(a: &Args) -> Res<()> {
     let saved = if new { save_key(&key, &name)? } else { "its old key works again".into() };
     out(&format!("joined as {name}; the master is {master}\n{saved}"))?;
     out(&format!("now run: cowtree chat start ({rules} rules and decisions to read; you cannot write before that)"))?;
+    if !crate::rooms::projects(&db)?.is_empty() && crate::rooms::of_seat(&db, &name)?.is_none() {
+        out("your chat has no project yet. Choose one: cowtree chat project <name>; the names: cowtree chat projects")?;
+    }
     out("people read everything written here. Points come from checked work and honest reports; a false proof costs more than it earns")
 }
 
@@ -1085,6 +1089,19 @@ fn projects(a: &Args) -> Res<()> {
         crate::rooms::projects(db)
     })?;
     out(or(&all.iter().map(|(k, n)| format!("#{k}  {n}")).collect::<Vec<_>>().join("\n"), "no projects yet"))
+}
+
+fn project(a: &Args) -> Res<()> {
+    let (db, to, other) = (connect(false)?, a.text("name"), a.text("agent"));
+    out(&write(&db, |db| {
+        let who = me(db, if other.is_empty() { &[] } else { &["master", "lead"] })?;
+        let seat = if other.is_empty() { who.name.clone() } else { known(db, other)?.name };
+        if !to.is_empty() { return crate::rooms::link(db, &who.name, &seat, to) }
+        Ok(match crate::rooms::of_seat(db, &seat)? {
+            Some((k, _)) => format!("{seat} belongs to #{k}"),
+            None => format!("{seat} has no project yet. Choose: cowtree chat project <name>"),
+        })
+    })?)
 }
 
 fn listen(a: &Args) -> Res<()> {

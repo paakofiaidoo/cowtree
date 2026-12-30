@@ -61,6 +61,6 @@ export const firstLine = (s: HubState, m: Message, n: number) => {
 }
 
 export const keyOf = (name: string) => projectOf(name.trim().split(" ")[0])
-/** An agent belongs to a project while it has work there, or after it wrote in the channel. */
+/** Who is in a project: the chats that belong to it, who has work there, and who wrote in its channel. */
 export const inProject = (s: HubState, name: string, project: string) =>
-  !project || s.work.some((t) => t.agent === name && keyOf(t.product) === project) || s.messages.some((m) => m.sender === name && m.recipient === "#" + project)
+  !project || agentOf(s, name)?.project === project || s.work.some((t) => t.agent === name && keyOf(t.product) === project) || s.messages.some((m) => m.sender === name && m.recipient === "#" + project)

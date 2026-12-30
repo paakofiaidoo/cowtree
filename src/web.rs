@@ -386,6 +386,11 @@ fn state(db: &Connection) -> Res<Value> {
         let live = held(&LIVE.seen);
         for a in &mut agents {
             let key = a.shift_remove("key_hash");
+            let name = text(a, "name").to_string();
+            if let Some((project, why)) = crate::rooms::of_seat(db, &name)? {
+                a.insert("project".into(), project.into());
+                a.insert("project_by".into(), why.into());
+            }
             let (wrote, end) = key.as_ref().and_then(Value::as_str).and_then(|k| live.get(k)).copied().unwrap_or((0.0, None));
             let seen = a["seen"].as_f64().unwrap_or(0.0).max(wrote);
             let s = score.get(text(a, "name")).cloned().unwrap_or_default();
@@ -601,6 +606,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
         "mock" => hub::mock_say(db, num()?, &need("what")?, &hub::clean(&maybe("text")).trim().chars().take(crate::mocks::MOST_TEXT).collect::<String>())?,
         "remove" => hub::remove(db, "user", &need("name")?)?,
         "alias" => crate::chat::rename(db, &need("name")?, &need("alias")?)?,
+        "project" => crate::rooms::link(db, "user", &need("name")?, &maybe("project"))?,
         "confirm" => hub::confirm(db, "user", &need("name")?)?,
         "role" => hub::give_role(db, &need("name")?, &need("role")?)?,
         "stop" => crate::care::set_stop(db, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?,

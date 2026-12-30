@@ -1,5 +1,5 @@
 //! Projects and their channels. A channel is a message to "#<first word of the project>"; no master passes it on.
-use crate::hub::{Res, clean, option, refused, rows, set_option, short};
+use crate::hub::{Res, clean, event, option, refused, rows, set_option, short};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -37,4 +37,27 @@ pub fn channel(db: &Connection, to: &str) -> Res<String> {
         return Ok(format!("#{k}"));
     }
     refused(format!("no channel {to}. There are: {}", all.keys().map(|k| format!("#{k}")).collect::<Vec<_>>().join(", ")))
+}
+
+/// The project of a seat: the one that was chosen, else the newest open work, the seat name, the newest work of all.
+pub fn of_seat(db: &Connection, name: &str) -> Res<Option<(String, &'static str)>> {
+    let all = projects(db)?;
+    let get = |sql: &str| -> Res<Option<String>> { Ok(rows(db, sql, [name], |r| r.get::<_, String>(0))?.first().map(|p| key(p)).filter(|k| all.contains_key(k))) };
+    if let Some(k) = get("select project from agents where name=?")? { return Ok(Some((k, "chosen"))) }
+    if let Some(k) = get("select product from tasks where agent=? and product<>'' and status='open' order by id desc limit 1")? { return Ok(Some((k, "work"))) }
+    if let Some(k) = Some(key(name)).filter(|k| all.contains_key(k)) { return Ok(Some((k, "name"))) }
+    Ok(get("select product from tasks where agent=? and product<>'' order by id desc limit 1")?.map(|k| (k, "work")))
+}
+
+/// Links the chat of a seat to a project; an empty project gives the choice back to cowtree.
+pub fn link(db: &Connection, by: &str, name: &str, project: &str) -> Res<String> {
+    let k = if project.is_empty() { String::new() } else { channel(db, project)?[1..].to_string() };
+    if db.execute("update agents set project=?1 where name=?2 and status<>'removed'", [&k, name])? == 0 {
+        return refused(format!("no agent {name}"));
+    }
+    event(db, by, &format!("project {}", if k.is_empty() { "automatic" } else { &k }), name)?;
+    Ok(match of_seat(db, name)? {
+        Some((k, _)) => format!("{name} belongs to #{k} now"),
+        None => format!("{name} has no project yet"),
+    })
 }

@@ -40,6 +40,9 @@ as B send all "a lead writes to everyone" >/dev/null; has "$(as A inbox)" "a lea
 no "no agent carol" as A send carol hi
 printf 'line one\nline two\n' | as A send bob - >/dev/null; has "$(as B inbox)" "  | line two" stdin
 has "$(as M projects cowtree "Lykafrica gateway")" "#lykafrica" projects; no "no channel" as A send "#nope" hi
+has "$(as A project)" "no project yet" "seat without project"; no "no channel" as A project nope
+has "$(as A project cowtree)" "alice belongs to #cowtree" "seat picks a project"; no "" as A project lykafrica --agent bob
+has "$(as M project lykafrica --agent bob)" "bob belongs to #lykafrica" "master links a seat"
 as A send "#cowtree" "build is green" >/dev/null; has "$(as M inbox)" "no new" "channel only for its people"
 as B send "#cowtree" "seen" >/dev/null; has "$(as A inbox)" "seen" "channel to who wrote there"; as B inbox >/dev/null
 as A request "drop the old test table" >/dev/null; has "$(as B request "Drop the old  test table")" "request 1 waits" "one yes"

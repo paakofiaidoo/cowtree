@@ -5,6 +5,9 @@ export type Agent = {
   name: string
   alias: string
   role: string
+  /** The project this chat belongs to, and how it got it. */
+  project?: string
+  project_by?: "chosen" | "work" | "name"
   tool: string
   model: string
   status: "active" | "invited"
@@ -195,6 +198,7 @@ export type Actions = {
   mock: { id: number; what: "approve" | "changes" | "comment" | "disapprove" | "send"; text: string }
   remove: { name: string }
   alias: { name: string; alias: string }
+  project: { name: string; project: string }
   pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix" | "yes"; head: string }
   test:
     | { what: "run"; project: string; name: string; parts: string[]; seen: string }
