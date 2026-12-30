@@ -1,5 +1,9 @@
 # Changes
 
+## 0.52.1 — 2026-12-30
+
+- Stop on the Terminals page: an agent whose terminal runs bash also hears that the person stopped the command. Before, it got only the code 130
+
 ## 0.52.0 — 2026-12-30
 
 - A project in the chat list shows every message of its agents, as Everyone does for all: between agents, to you, from you, and in the project channel

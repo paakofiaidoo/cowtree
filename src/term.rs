@@ -134,6 +134,11 @@ fn set_rc(db: &Connection, id: i64, rc: &str) -> Res<()> {
 
 const STOPPED: &str = "stopped by the person";
 
+/// There while the person stops the command: bash ends it with a code of its own, and the agent must still hear who did it.
+fn halt_file(i: i64) -> PathBuf {
+    dir().join(format!("{i}.halt"))
+}
+
 /// (output, exit code), or (output so far, None) while the command runs.
 fn result(i: i64) -> (String, Option<i32>) {
     let Ok(bytes) = fs::read(&files(i)[2]) else { return (String::new(), None) };
@@ -170,12 +175,15 @@ fn finish(db: &Connection, n: &str, i: i64, timeout: f64) -> Res<i32> {
     let end = hub::now() + timeout;
     let (out, rc) = loop {
         let (out, rc) = result(i);
-        if rc.is_some() || hub::now() > end {
-            break (out, rc);
-        }
+        // the file first: it goes only after the hub has the word
+        let halted = halt_file(i).exists();
         let said: String = db.query_row("select rc from term_log where id=?", [i], |r| r.get(0))?;
+        let said = if halted && rc.is_some() { STOPPED.to_owned() } else { said };
         if said.starts_with("stopped") {
             return refused(format!("the command was {said}\n{}", tail(&plain(&out)?).0.trim_end()));
+        }
+        if rc.is_some() || hub::now() > end {
+            break (out, rc);
         }
         if !exists(n)? {
             set_rc(db, i, "terminal closed")?;
@@ -488,6 +496,14 @@ pub fn stop_seen(db: &Connection, name: &str, id: i64) -> Res<String> {
     if !exists(name)? {
         return refused("this terminal is closed");
     }
+    fs::write(halt_file(id), "")?;
+    let done = halt(db, name, &r);
+    let _ = fs::remove_file(halt_file(id));
+    done
+}
+
+fn halt(db: &Connection, name: &str, r: &Last) -> Res<String> {
+    let id = r.id;
     tmux(&["send-keys", "-t", name, "C-c"], false)?;
     for _ in 0..10 {
         sleep(Duration::from_millis(300));
