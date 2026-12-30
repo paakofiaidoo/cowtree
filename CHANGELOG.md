@@ -1,5 +1,9 @@
 # Changes
 
+## 0.53.4 — 2026-12-30
+
+- A pull request that stopped (conflict, failed check, new code) goes to the end of the merge queue, so the list starts with the ones that can merge. One that clashes hears it at once, not only when its turn comes
+
 ## 0.53.3 — 2026-12-30
 
 - A pull request that was merged or closed by hand leaves the queue also when the queue of its repository is off or the entry waits for a yes. Before, it stayed on the page as "In the queue"
