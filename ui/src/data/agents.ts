@@ -64,3 +64,14 @@ export const keyOf = (name: string) => projectOf(name.trim().split(" ")[0])
 /** Who is in a project: the chats that belong to it, who has work there, and who wrote in its channel. */
 export const inProject = (s: HubState, name: string, project: string) =>
   !project || agentOf(s, name)?.project === project || s.work.some((t) => t.agent === name && keyOf(t.product) === project) || s.messages.some((m) => m.sender === name && m.recipient === "#" + project)
+
+const TOOLS: Record<string, string> = { claude: "Claude Code", "claude-code": "Claude Code", codex: "Codex", gemini: "Gemini CLI", kiro: "Kiro", cursor: "Cursor", files: "Files only" }
+/** Which program the agent is. An agent that did not say it can still be known by its model. */
+export const typeOf = (a: Agent) => (a.tool ? (TOOLS[a.tool.toLowerCase()] ?? a.tool) : a.model.startsWith("claude-") ? "Claude Code" : "Not known")
+
+/** "claude-opus-5-6" is "Opus 5.6"; a name of another shape stays as it is. */
+export function modelOf(a: Agent) {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(a.model)
+  if (!m) return a.model || "Not known"
+  return `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}${m[3] ? "." + m[3] : ""}`
+}

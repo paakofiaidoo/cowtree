@@ -455,6 +455,10 @@ fn state(db: &Connection) -> Res<Value> {
     let mut q = db.prepare("select name, session from agents where status='active' and session<>''")?;
     let sessions: Vec<(String, String)> = q.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
     let today = usage::today(&sessions);
+    // What the session log says is newer than what the agent once said.
+    for a in out["agents"].as_array_mut().into_iter().flatten() {
+        if let Some(model) = today.model.get(a["name"].as_str().unwrap_or("")) { a["model"] = model.as_str().into() }
+    }
     if !today.tokens.is_empty() { out["tokens"] = today.tokens.into() }
     if !today.models.is_empty() { out["models"] = json!(today.models) }
     if !today.context.is_empty() { out["context"] = today.context.into() }

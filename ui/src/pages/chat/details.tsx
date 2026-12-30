@@ -6,7 +6,7 @@ import { ProjectPick } from "@/components/project-pick"
 import { useTick } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { useHub } from "@/data/hub"
-import { agentOf, inProject, nameOf, nowText, openWork, people, presence, worksOn, type Presence } from "@/data/agents"
+import { agentOf, inProject, nameOf, nowText, modelOf, openWork, people, presence, typeOf, worksOn, type Presence } from "@/data/agents"
 import { cap, cut, hour, titleOf } from "@/lib/text"
 import { openChat, view } from "@/state/view"
 
@@ -69,7 +69,9 @@ function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
   const [ask, setAsk] = useState<"alias" | "delete" | null>(null)
   if (!a) return null
   const jobs = openWork(s, name)
-  const facts: [string, ReactNode][] = [["Now", nowText(a)], ["Role", cap(a.role)], ...(a.tool ? [["Tool", a.tool] as [string, ReactNode]] : []), ["Points", a.points]]
+  const used = s.tokens?.[name]
+  const context = s.context?.[name]
+  const facts: [string, ReactNode][] = [["Now", nowText(a)], ["Type", typeOf(a)], ["Model", modelOf(a)], ["Tokens today", used?.toLocaleString() ?? (typeOf(a) === "Claude Code" && a.model ? "None" : "Not known")], ...(context ? [["Context now", context.toLocaleString() + " tokens"] as [string, ReactNode]] : []), ["Role", cap(a.role)], ["Points", a.points]]
   return (
     <>
       <div className="flex flex-col items-center gap-1 px-5 pt-8 pb-5 text-center">
@@ -77,7 +79,7 @@ function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
         <h2 className="pt-2 text-lg leading-tight font-bold">{nameOf(s, name)}</h2>
         <p className="text-sm text-muted-foreground">{a.name}</p>
       </div>
-      <dl className="grid grid-cols-[4.5rem_1fr] gap-y-2 border-y px-5 py-4 text-sm">
+      <dl className="grid grid-cols-[6.5rem_1fr] gap-y-2 border-y px-5 py-4 text-sm">
         {facts.map(([k, v]) => (
           <div key={k} className="contents">
             <dt className="text-muted-foreground">{k}</dt>

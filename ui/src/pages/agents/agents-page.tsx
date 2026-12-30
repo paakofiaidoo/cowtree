@@ -20,7 +20,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { agentOf, nameOf, nowText, openWork, people, presence, worksOn } from "@/data/agents"
+import { agentOf, modelOf, nameOf, nowText, openWork, people, presence, typeOf, worksOn } from "@/data/agents"
 import { act, useHub } from "@/data/hub"
 import type { Agent, HubState } from "@/data/types"
 import { plural } from "@/lib/text"
@@ -36,7 +36,7 @@ const columnsOf = (s: HubState): SortColumn<Agent>[] => [
   { id: "name", name: "Name", value: (a) => nameOf(s, a.name).toLowerCase() },
   { id: "now", name: "Now", value: (a) => RANK[presence(a)] * 1e11 + (a.seen ?? 0), down: true, className: "max-md:hidden" },
   ...(s.health ? [{ id: "health", name: "Health check", value: (a: Agent) => ((a.seen ?? 0) >= s.health ? 1 : 0), down: true, className: MID }] : []),
-  { id: "tool", name: "Tool and role", value: (a) => (a.tool || "~") + a.role, className: MID },
+  { id: "tool", name: "Type and model", value: (a) => typeOf(a) + modelOf(a), className: MID },
   { id: "open", name: "Open work", value: (a) => openWork(s, a.name).length, down: true, right: true, className: "max-md:hidden" },
   { id: "tokens", name: "Tokens today", value: (a) => s.tokens?.[a.name] ?? -1, down: true, right: true, className: MID },
   { id: "points", name: "Points", value: (a) => a.points, down: true, right: true, className: MID },
@@ -144,8 +144,10 @@ function Row({ agent: a, s, onAsk }: { agent: Agent; s: HubState; onAsk: (what: 
       <TableCell className="max-md:hidden">{now}</TableCell>
       {s.health > 0 && <TableCell className={MID}>{joined && <Badge variant={answered ? "ok" : "destructive"}>{answered ? "Answered" : "No answer"}</Badge>}</TableCell>}
       <TableCell className={MID}>
-        <span className="block">{a.tool || "Not known"}</span>
-        <span className="block text-xs text-muted-foreground">{a.role}</span>
+        <span className="block">{typeOf(a)}</span>
+        <span className="block text-xs text-muted-foreground">
+          {modelOf(a)}, {a.role}
+        </span>
       </TableCell>
       <TableCell className="text-right max-md:hidden">{openWork(s, a.name).length}</TableCell>
       <TableCell className={`text-right ${MID}`}>{s.tokens?.[a.name]?.toLocaleString() ?? <span className="text-muted-foreground">Not known</span>}</TableCell>

@@ -16,6 +16,8 @@ struct Count {
     models: HashMap<String, u64>,
     /// What the last answer read: the size of the session's context now.
     context: u64,
+    /// The model of the last answer, also of an earlier day.
+    model: String,
     /// A log repeats the numbers of one answer on several lines.
     seen: HashSet<String>,
 }
@@ -36,6 +38,8 @@ fn count(path: &Path, c: &mut Count) -> std::io::Result<()> {
         let Some(d) = hub::loads(&line) else { continue };
         let today = d["timestamp"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).is_some_and(|t| t.with_timezone(&Local).date_naive() == c.day);
         let usage = &d["message"]["usage"];
+        // A subagent can run on another model than its session.
+        if let Some(model) = d["message"]["model"].as_str().filter(|m| !m.starts_with('<') && d["isSidechain"] != true) { c.model = model.into() }
         if !today || !usage.is_object() || d["message"]["id"].as_str().is_some_and(|id| !c.seen.insert(id.into())) { continue }
         let add = |keys: &[&str]| keys.iter().filter_map(|k| usage[*k].as_u64()).sum::<u64>();
         let n = add(&["input_tokens", "output_tokens", "cache_creation_input_tokens"]);
@@ -51,6 +55,8 @@ pub struct Today {
     pub tokens: Map<String, Value>,
     pub models: std::collections::BTreeMap<String, u64>,
     pub context: Map<String, Value>,
+    /// By agent: the model it runs on.
+    pub model: HashMap<String, String>,
 }
 
 /// Tokens of today by agent and by model, for the agents whose session has a log on this machine.
@@ -69,7 +75,33 @@ pub fn today(agents: &[(String, String)]) -> Today {
         if count(&path, c).is_err() { continue }
         if c.used > 0 { out.tokens.insert(name.clone(), c.used.into()); }
         if c.context > 0 { out.context.insert(name.clone(), c.context.into()); }
+        if !c.model.is_empty() { out.model.insert(name.clone(), c.model.clone()); }
         for (model, n) in &c.models { *out.models.entry(model.clone()).or_default() += n }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_tells_the_model_and_the_tokens_of_today() {
+        let now = Local::now().to_rfc3339();
+        let line = |id: &str, at: &str, model: &str, side: bool| serde_json::json!({"type": "assistant", "timestamp": at, "isSidechain": side,
+            "message": {"id": id, "model": model, "usage": {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000, "cache_creation_input_tokens": 100}}}).to_string();
+        let file = std::env::temp_dir().join(format!("cowtree-usage-{}.jsonl", std::process::id()));
+        let read = |lines: &[String]| {
+            std::fs::write(&file, lines.join("\n") + "\n").unwrap();
+            let mut c = Count { day: Local::now().date_naive(), ..Count::default() };
+            count(&file, &mut c).unwrap();
+            (c.model, c.used, c.context)
+        };
+        let old = line("a", "2020-01-01T00:00:00Z", "claude-opus-5-6", false);
+        assert_eq!(read(&[old.clone()]), ("claude-opus-5-6".into(), 0, 0));
+        // One answer on two lines counts once; a subagent does not change the model of the session.
+        let new = line("b", &now, "claude-sonnet-5-6", false);
+        assert_eq!(read(&[old, new.clone(), new, line("c", &now, "claude-haiku-5-5", true)]), ("claude-sonnet-5-6".into(), 230, 1110));
+        std::fs::remove_file(&file).unwrap();
+    }
 }
