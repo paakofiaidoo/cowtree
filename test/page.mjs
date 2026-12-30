@@ -42,6 +42,12 @@ await until("document.querySelector('[role=group][aria-label=\"No project yet\"]
 await js("fetch('/api/project', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'alice', project: 'lykafrica' }) }).then(() => 1)");
 await until("document.querySelector('[role=group][aria-label=\"Lykafrica gateway\"] [data-chat=alice]')", 'a linked chat is not in its project group'); await until("document.getElementById('say:#lykafrica')", 'no message box in the project channel'); await js(typed('hello project')); await press('Send')
 await until("[...document.querySelectorAll('[aria-label=\"Messages\"]')].some((e) => e.innerText.includes('hello project'))", 'a message to a project is not shown there')
+// a project shows the chats of its agents, and Everyone shows the project on each
+execFileSync(process.env.CT, ['chat', 'send', 'boss', 'from a seat of the project'], { env: { ...process.env, COWTREE_SESSION: 'A' } })
+const shown = "[...document.querySelectorAll('[data-from=alice]')].find((e) => e.innerText.includes('from a seat of the project'))"
+await until(shown, 'the chat of an agent is not shown in its project')
+await js("document.querySelector('[data-chat=all]').click()"); await until(`${shown}?.innerText.includes('Lykafrica gateway')`, 'a message in Everyone has no project')
+await js("document.querySelector('[data-chat=\"#lykafrica\"]').click()")
 await press('Phone camera'); await until("document.querySelector('[aria-label=\"Code to scan\"] path')", 'no code to scan')
 await press('Cancel'); await until("!document.querySelector('[aria-label=\"Code to scan\"]')", 'the code stays')
 if (await js("fetch('/api/state').then((r) => r.json()).then((s) => !!s.phone)")) fail('the link is open after Cancel')

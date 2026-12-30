@@ -216,7 +216,8 @@ create table if not exists mocks(id integer primary key autoincrement, agent tex
 create table if not exists web_sessions(token_hash text primary key, at real not null);
 create table if not exists events(id integer primary key autoincrement, actor text not null, action text not null, target text not null, at real not null);
 ";
-const LATER_COLUMNS: [(&str, &str); 16] = [
+const LATER_COLUMNS: [(&str, &str); 17] = [
+    ("messages", "project"),
     ("term_log", "ended"),
     ("messages", "pin"),
     ("messages", "options"),
@@ -732,8 +733,9 @@ pub fn count(db: &Connection, name: &str, wrote: usize, read: usize) -> Res<()> 
 pub fn post(db: &Connection, sender: &str, to: &str, text: &str, ask: bool, reply_to: Option<i64>, options: &[String]) -> Res<i64> {
     count(db, sender, text.chars().count(), 0)?;
     let options = if options.is_empty() { String::new() } else { dumps(&json!(options)) };
-    let sql = "insert into messages(sender,recipient,text,ask,reply_to,at,options) values(?,?,?,?,?,?,?)";
-    db.execute(sql, params![sender, to, text, ask, reply_to, now(), options])?;
+    let project = crate::rooms::of_message(db, sender, to)?;
+    let sql = "insert into messages(sender,recipient,text,ask,reply_to,at,options,project) values(?,?,?,?,?,?,?,?)";
+    db.execute(sql, params![sender, to, text, ask, reply_to, now(), options, project])?;
     Ok(db.last_insert_rowid())
 }
 /// A plain message.

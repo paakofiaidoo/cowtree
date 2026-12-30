@@ -95,6 +95,13 @@ s=$(get /api/state); has "$s" '"alias": "Mara"' "alias in state"; has "$s" "make
 as M projects shop garden >/dev/null; hasnt "$(get /api/state)" '"project_by"' "a project nobody chose"
 has "$(post /api/project '{"name":"alice","project":"shop"}')" "alice belongs to #shop" "the person links a chat"; has "$(get /api/state)" '"project_by": "chosen"' "project in state"
 has "$(post /api/project '{"name":"alice","project":"nope"}')" "no channel" "unknown project"; post /api/project '{"name":"alice","project":""}' >/dev/null; hasnt "$(get /api/state)" '"project_by"' "the choice is taken back"
+# every message carries its project: from a linked seat, to it, in a channel; an old one gets it when the seat is linked
+tags() { get /api/state | field "[m['project'] for m in d['messages'] if 'tag $1' in m['text']]"; }
+as A send boss "tag one" >/dev/null; [ "$(tags one)" = "['']" ] || fail "a tag from nowhere: $(tags one)"
+post /api/project '{"name":"alice","project":"garden"}' >/dev/null; [ "$(tags one)" = "['garden']" ] || fail "an old message has no project: $(tags one)"
+as A send boss "tag two" >/dev/null; as M send alice "tag three" >/dev/null; as M send '#shop' "tag four" >/dev/null
+[ "$(tags two)$(tags three)$(tags four)" = "['garden']['garden']['shop']" ] || fail "tags: $(tags two)$(tags three)$(tags four)"
+post /api/project '{"name":"alice","project":""}' >/dev/null
 as M projects shop >/dev/null
 has "$(get "/api/search?q=hi+first")" "hi by first name" search
 

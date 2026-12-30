@@ -2,13 +2,14 @@ import { memo } from "react"
 import { cn } from "cn"
 import { AgentName, Face, useHue } from "@/components/face"
 import { ChatFiles } from "@/components/chat-files"
+import { ProjectTag } from "@/components/product-tag"
 import { RichText } from "@/components/rich-text"
 import { Hour } from "@/components/time"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import { useHub } from "@/data/hub"
-import { agentOf } from "@/data/agents"
+import { agentOf, projectIn } from "@/data/agents"
 import type { Message as Msg } from "@/data/types"
 import { DesignComment, OpenPin } from "./design-comment"
 import { cut, said } from "@/lib/text"
@@ -20,6 +21,8 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
   const full = useHub((s) => said(agentOf(s, m.sender), m.text))
   const { text, files } = splitFiles(full)
   const hue = useHue(m.sender)
+  // in the room of one seat or one project the head of the room says it already
+  const project = useHub((s) => { const p = projectIn(s, m); return room === "all" || (room.startsWith("#") && "#" + p !== room) ? p : "" })
   if (m.sender === "system" && m.pin) return <DesignComment m={m} pin={m.pin} />
   if (m.sender === "system") {
     return (
@@ -31,7 +34,7 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
     )
   }
   const mine = m.sender === "user"
-  const to = mine ? room === "all" && m.recipient !== "all" : room === "all" || m.recipient !== room
+  const to = mine ? (room === "all" || room.startsWith("#")) && m.recipient !== room : room === "all" || m.recipient !== room
   return (
     <Message align={mine ? "end" : "start"} data-hue={hue} data-from={mine ? "me" : m.sender} className={more ? "pt-1" : "pt-3"}>
       {!mine && <MessageAvatar className="w-9 self-start bg-transparent">{!more && <Face name={m.sender} />}</MessageAvatar>}
@@ -58,8 +61,9 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
             {m.pin && <p className="pb-1 text-xs text-foreground/70">{m.pin.done ? "Done: " : "Answer to: "}{cut(m.pin.text, 90)}</p>}
             {text && <RichText text={text} />}
             {m.pin && <OpenPin pin={m.pin} />}
-            <p className={cn("flex justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
+            <p className={cn("flex items-center justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
               {!!m.ask && <span>{m.closed ? "Question, answered" : "Question, open"}</span>}
+              {project && !more && <ProjectTag project={project} />}
               <Hour at={m.at} />
             </p>
           </BubbleContent>

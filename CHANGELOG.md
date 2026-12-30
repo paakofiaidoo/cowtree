@@ -1,5 +1,10 @@
 # Changes
 
+## 0.52.0 — 2026-12-30
+
+- A project in the chat list shows every message of its agents, as Everyone does for all: between agents, to you, from you, and in the project channel
+- Every message carries its project. Everyone shows it as a tag, and so does the head of a chat with an agent. Old messages get the project that their agent has now, once, at the first start
+
 ## 0.51.0 — 2026-12-30
 
 - New page Terminals, from a button on the Agents page: what agents type in the shared terminals, live, with colours. You only watch

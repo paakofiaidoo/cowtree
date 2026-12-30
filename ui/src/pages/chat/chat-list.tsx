@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button"
 import { AgentName, Face } from "@/components/face"
 import { Ago, Hour } from "@/components/time"
 import { Badge } from "@/components/ui/badge"
+import { ProjectTag } from "@/components/product-tag"
 import { ProjectSelect } from "@/components/project-select"
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { api } from "@/data/api"
 import { useHub } from "@/data/hub"
-import { agentOf, firstLine, fresh, nameOf, needs, people, presence, worksOn } from "@/data/agents"
+import { agentOf, firstLine, fresh, inRoom, nameOf, needs, people, presence, worksOn } from "@/data/agents"
 import type { HubState } from "@/data/types"
 import { cut } from "@/lib/text"
 import { openChat, view, type ListTab } from "@/state/view"
@@ -56,7 +57,7 @@ function groupsOf(s: HubState, rows: Row[], project: string, empty: boolean): Gr
   const groups = all
     .filter((p) => !project || p.key === project)
     .map((p) => {
-      const last = s.messages.findLast((m) => m.recipient === "#" + p.key)
+      const last = s.messages.findLast((m) => inRoom(s, m, "#" + p.key))
       return { key: p.key, name: p.name, at: last?.at ?? 0, line: last ? `${nameOf(s, last.sender)}: ${firstLine(s, last, 70)}` : "Project channel", rows: rows.filter((r) => of(r) === p.key) }
     })
     .filter((g) => empty || g.rows.length)
@@ -75,7 +76,7 @@ export function ChatList({ className, current }: { className?: string; current: 
   const rows = useMemo(() => rowsOf(s, tab, forYou, readTo).filter((r) => forYou || !project || agentOf(s, r.name)?.project === project), [s, tab, forYou, readTo, project])
   const groups = useMemo(() => (forYou ? [] : groupsOf(s, rows, project, tab === "all")), [s, rows, project, forYou, tab])
   const everyone = s.messages.at(-1)
-  const row = (r: Row) => <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} current={current === r.name} />
+  const row = (r: Row) => <ChatRow key={r.name} name={r.name} at={r.at} line={r.line} wait={r.wait} fresh={r.fresh} project={forYou ? agentOf(s, r.name)?.project : ""} current={current === r.name} />
 
   return (
     <section aria-label="Chats" className={cn("flex min-h-0 flex-col bg-card", className)}>
@@ -124,7 +125,7 @@ export function ChatList({ className, current }: { className?: string; current: 
   )
 }
 
-const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, current }: Omit<Row, "on"> & { current: boolean }) {
+const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, project, current }: Omit<Row, "on"> & { project?: string; current: boolean }) {
   const old = Date.now() / 1000 - at > 86400
   return (
     <Button variant="ghost" size="row"
@@ -137,6 +138,7 @@ const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, curre
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex items-baseline gap-2">
           {name === "all" || name.startsWith("#") ? <b className="flex-1 truncate font-semibold">{name === "all" ? "Everyone" : <AgentName name={name} />}</b> : <AgentName name={name} className="flex-1 truncate font-semibold" />}
+          {project && <ProjectTag project={project} />}
           {at > 0 && (old ? <Ago at={at} className="text-xs text-muted-foreground" /> : <Hour at={at} className="text-xs text-muted-foreground" />)}
         </span>
         <span className="flex items-center gap-2">
