@@ -1,5 +1,11 @@
 # Changes
 
+## 0.53.1 — 2026-12-30
+
+- A message to an agent on the chat page is only a message. Before, "Keep as an order" was on by itself in every chat with an agent, so each message also became open work. It is off now, and goes off again after an order was sent
+- Open work of an agent leaves out cards that wait for a check
+- `cowtree chat talk <id>`: the master or a lead takes a card that is only a message off the board
+
 ## 0.53.0 — 2026-12-30
 
 - Reply to one message on the chat page: every message shows its number and a Reply button. The answer shows the message it belongs to, and the agent gets that number with it. A question shows its number too

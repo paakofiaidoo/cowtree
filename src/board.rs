@@ -126,6 +126,7 @@ fn stage_of(t: &Map<String, Value>, log: &[Value]) -> &'static str {
     // Closed without work: a rule to keep, or the second copy of a card. No column shows them.
     if status == "accepted" && stage == "rule" { return "rule" }
     if status == "accepted" && stage == "joined" { return "joined" }
+    if status == "accepted" && stage == "talk" { return "talk" }
     if status == "accepted" { return "done" }
     if status == "done" { return match stage { "testing" => "testing", "needtest" => "needtest", _ => "check" } }
     if status == "back" && (stage.is_empty() || TEST.contains(&stage)) { return "progress" }
