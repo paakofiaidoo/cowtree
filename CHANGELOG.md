@@ -1,5 +1,10 @@
 # Changes
 
+## 0.47.0 — 2026-12-30
+
+- A mock with a `.fig` beside it opens in the design editor. The web view of a mock is now only for mocks without one
+- Submit my notes, Approve and Disapprove are above the editor. Submit sends the marks and the person's comments, once; a second press says that nothing is new
+
 ## 0.46.0 — 2026-12-30
 
 - A mock can have its own Submit button (`cowtree.submit()`): cowtree shows what goes out, and one press sends it

@@ -1,6 +1,8 @@
-import { useEffect, useRef } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowLeftIcon } from "lucide-react"
+import { DisapproveButton } from "@/components/mock-decide"
 import { Page, PageHead } from "@/components/page-head"
+import { SendNote } from "@/components/send-note"
 import { Ago } from "@/components/time"
 import { Button } from "@/components/ui/button"
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty"
@@ -11,25 +13,60 @@ import { AllMocks, Big, ToApprove } from "../later/mocks-page"
 import { open } from "./open"
 import { view, type DesignTab } from "@/state/view"
 import { nameOf } from "@/data/agents"
-import { editing, fileName, folderName, useDesigns } from "@/data/design"
+import { designOf, editing, fileName, folderName, openMockDesign, submitDesign, useDesigns } from "@/data/design"
 import { useHub } from "@/data/hub"
+import type { Mock } from "@/data/types"
+import { useSend } from "@/state/forms"
+
+/** The answer of the person, above the open design. Marks and comments are made in the editor itself. */
+function Answer({ mock: m, file }: { mock: Mock; file: string }) {
+  const who = useHub((s) => nameOf(s, m.agent))
+  const { note, sending, say, send } = useSend(`mock${m.id}-design`)
+  async function press(what: "send" | "approve") {
+    const done = await send(() => submitDesign(file, m.id, what))
+    if (!done) return
+    const sent = done.said.startsWith("sent #")
+    say({ ok: true, text: what === "approve" ? `Approved. ${who} was told.` : sent ? `Sent to ${who}. It is in your chat.` : done.said })
+  }
+  return (
+    <>
+      <SendNote note={note} />
+      <Button disabled={sending} onClick={() => void press("send")}>
+        {sending ? "Sending" : "Submit my notes"}
+      </Button>
+      {m.status === "open" && (
+        <>
+          <Button variant="outline" disabled={sending} onClick={() => void press("approve")}>
+            Approve
+          </Button>
+          <DisapproveButton mock={m} />
+        </>
+      )}
+    </>
+  )
+}
 
 /** Stays mounted on every page while a file is open, so it keeps its edits and takes agent changes. */
 export function Editor({ file, shown }: { file: string; shown: boolean }) {
   const url = editing.use((e) => e.url)
   const spot = editing.use((e) => e.spot)
   const frame = useRef<HTMLIFrameElement>(null)
+  const id = editing.use((e) => e.mock)
+  const designs = useDesigns()
+  const beside = designs?.files.find((f) => f.path === file)?.mocks
+  const mock = useHub((s) => s.mocks.find((m) => m.id === id) ?? s.mocks.filter((m) => m.status === "open" && beside?.includes(m.id)).sort((a, b) => b.id - a.id)[0])
   useEffect(() => {
     if (spot) frame.current?.contentWindow?.postMessage({ cowtree: "show", ...spot }, new URL(url).origin)
   }, [spot, url])
   return (
     <div className={shown ? "flex min-h-0 flex-1 flex-col" : "hidden"}>
       <div className="flex flex-wrap items-center gap-2 p-2">
-        <Button variant="ghost" onClick={() => editing.set({ file: "", url: "", spot: null })}>
+        <Button variant="ghost" onClick={() => editing.set({ file: "", url: "", spot: null, mock: 0 })}>
           <ArrowLeftIcon data-icon="inline-start" />
           Design
         </Button>
-        <h1 className="min-w-0 flex-1 truncate text-lg font-bold">{fileName(file)}</h1>
+        <h1 className="min-w-24 flex-1 truncate text-lg font-bold">{mock ? mock.title : fileName(file)}</h1>
+        {mock && <Answer key={mock.id} mock={mock} file={file} />}
         <Button variant="outline" onClick={() => void open(file)}>
           Reload from disk
         </Button>
@@ -47,12 +84,41 @@ export function Editor({ file, shown }: { file: string; shown: boolean }) {
   )
 }
 
+/** A mock with a design opens in the editor. The page of the mock is only for mocks without one. */
+function MockView({ mock }: { mock: Mock }) {
+  const designs = useDesigns()
+  const path = designOf(designs, mock.id)?.path
+  const [error, setError] = useState("")
+  useEffect(() => {
+    if (!path) return
+    openMockDesign(path, mock.id).then(
+      () => view.set({ mock: 0 }),
+      (e: Error) => setError(e.message),
+    )
+  }, [path, mock.id])
+  if (designs && !path) return <Big mock={mock} />
+  if (!error)
+    return (
+      <Page>
+        <Skeleton className="h-96 w-full" />
+      </Page>
+    )
+  return (
+    <Page>
+      <PageHead title={mock.title} text={error} />
+      <div>
+        <Button onClick={() => view.set({ mock: 0 })}>Go back</Button>
+      </div>
+    </Page>
+  )
+}
+
 export function DesignPage() {
   const mocks = useHub((x) => x.mocks)
   const id = view.use((v) => v.mock)
   const mock = mocks.find((m) => m.id === id)
   const tab = view.use((v) => v.designTab)
-  if (mock) return <Big key={mock.id} mock={mock} />
+  if (mock) return <MockView key={mock.id} mock={mock} />
   const waiting = mocks.filter((m) => m.status === "open").length
   return (
     <Page>

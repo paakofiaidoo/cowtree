@@ -938,6 +938,11 @@ impl Client<'_> {
             let host = r.header("Host").split(':').next().unwrap_or("127.0.0.1");
             return self.json(&json!({"ok": true, "url": format!("http://{host}:{port}/?design={ticket}")}));
         }
+        if r.path == "/api/design/submit" {
+            let path = PathBuf::from(d.get("path").map(words).ok_or(Fail::Bad)?);
+            let said = crate::design::submit(db, d.get("id").and_then(Value::as_i64).ok_or(Fail::Bad)?, &path, &d.get("what").map(words).ok_or(Fail::Bad)?)?;
+            return self.json(&json!({"ok": true, "said": said}));
+        }
         if r.path == "/api/pull" {
             if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
             // It asks GitHub, so it holds no write to the hub.

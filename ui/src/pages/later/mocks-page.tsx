@@ -15,8 +15,6 @@ import { useHub } from "@/data/hub"
 import { useDraft } from "@/state/forms"
 import type { Mock } from "@/data/types"
 import { view } from "@/state/view"
-import { useDesigns } from "@/data/design"
-import { open as openInDesign } from "../design/open"
 import { MockAnswer } from "../chat/need-card"
 
 const STATUS = { open: ["Waits for your answer", "wait"], approved: ["Approved", "ok"], changes: ["Changes asked", "outline"], changing: ["Being changed", "secondary"], disapproved: ["Disapproved", "destructive"] } as const
@@ -149,8 +147,6 @@ export function Big({ mock: m }: { mock: Mock }) {
   const [shown, setShown] = useState(m.version)
   const [seen, setSeen] = useState(m.version)
   const stale = m.version > seen
-  const designs = useDesigns()
-  const design = designs?.installed ? designs.files.find((f) => f.mocks.includes(m.id)) : undefined
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto lg:flex-row lg:overflow-hidden">
       <div className="flex min-h-[70dvh] min-w-0 flex-1 flex-col gap-3 p-4 lg:min-h-0">
@@ -167,11 +163,6 @@ export function Big({ mock: m }: { mock: Mock }) {
               </ToggleGroupItem>
             ))}
           </ToggleGroup>
-          {design && (
-            <Button variant="outline" onClick={() => void openInDesign(design.path).then(() => view.set({ mock: 0, designTab: "files" }))}>
-              Open in Design
-            </Button>
-          )}
           <Button variant="link" nativeButton={false} render={<a href={src} target="_blank" rel="noopener" />}>
             Open in a new tab
           </Button>

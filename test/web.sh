@@ -148,6 +148,27 @@ has "$(comment "$E")" '"ok": true' "comment"
 out=$(get /api/state); has "$out" '"thread": "t-1"' "the comment has its place"; has "$out" '"layer": "Pay"' "the comment names its screen"
 has "$(as A inbox)" "t-1 \"what changed\" --done" "the agent is told how to answer"
 
+# Submit above the editor: the marks and comments of the open file go to the agent once
+submit() { # <what the editor answers> <send|approve>
+  python3 - "$E" "$TICKET" "$1" <<'P' &
+import json, sys, urllib.request as u
+e, t, said = sys.argv[1:]
+for _ in range(20):
+    jobs = json.load(u.urlopen(f"{e}/live/{t}", timeout=10))["jobs"]
+    for j in jobs:
+        u.urlopen(u.Request(f"{e}/live/{t}", json.dumps({"id": j["id"], "ok": True, "result": said}).encode(), {"Origin": e}), timeout=10)
+    if jobs: break
+P
+  sleep 0.5; post /api/design/submit "{\"id\":1,\"path\":\"$FIG\",\"what\":\"$2\"}"; wait $!
+}
+SAID='[{"sid":"pay","screen":"P: Pay","status":"change","note":"bigger please"},{"sid":"home","screen":"P: Home","status":"ok","note":""}]'
+has "$(submit "$SAID" send)" "to alice" "submit"; out=$(as A inbox); has "$out" "- P: Pay: bigger please" "submitted note"; has "$out" "- P: Home: OK" "submitted mark"
+has "$(submit "$SAID" send)" "Already sent" "submit again"
+has "$(submit "${SAID/bigger please/smaller}" send)" "to alice" "submit a changed note"; out=$(as A inbox); has "$out" "- P: Pay: smaller" "changed note"; grep -qF "P: Home" <<<"$out" && fail "a sent mark is sent again"
+has "$(submit "${SAID/bigger please/}" send)" "write what must change on P: Pay" "a change with no words"
+has "$(submit '[]' send)" "Nothing to send yet" "nothing marked"
+has "$(post /api/design/submit "{\"id\":2,\"path\":\"$FIG\",\"what\":\"send\"}")" "not a design file of this mock" "the design of another mock"
+
 for bad in "/mock/1/wrong/" "/mock/1/$TOK/..%2Fother%2Fs.txt" "/mock/1/$TOK/../other/s.txt" "/mock/9/$TOK/"; do [ "$(curl -s -m 10 --path-as-is -o /dev/null -w '%{http_code}' "$U$bad")" = 404 ] || fail "served: $bad"; done
 [ "$(curl -s -m 10 -o /dev/null -w '%{http_code}' -H 'Origin: null' -H 'Content-Type: application/json' -d '{"id":1,"what":"approve"}' "$U/api/mock")" = 403 ] || fail "a mock can approve itself"
 out=$(post /api/mock '{"id":1,"what":"changes"}'); has "$out" "write what must change" "changes without text"

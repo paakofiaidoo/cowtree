@@ -73,6 +73,22 @@ pub fn draft(db: &Connection, id: i64, d: &Map<String, Value>) -> Res<()> {
 type Note = (i64, String, String, String);
 
 /// Each screen the person wrote on or marked: (version, screen, status, note). A mark wins over the plain note of the same version.
+/// The notes of a design file replace the ones it gave before. Notes of the web page stay.
+pub fn from_design(db: &Connection, id: i64, version: i64, said: &[Value]) -> Res<()> {
+    db.execute("delete from mock_marks where mock=? and version=? and sid like 'design:%'", params![id, version])?;
+    for s in said {
+        let mut d = s.as_object().cloned().unwrap_or_default();
+        d.insert("sid".into(), format!("design:{}", s["sid"].as_str().unwrap_or("")).into());
+        d.insert("version".into(), version.into());
+        d.insert("at".into(), (crate::hub::now() * 1000.0).into());
+        draft(db, id, &d)?;
+        // What an older version already told the agent is not told again.
+        let (screen, told) = (s["screen"].as_str().unwrap_or("").chars().take(120).collect::<String>(), format!("{}\n{}", s["status"].as_str().unwrap_or(""), s["note"].as_str().unwrap_or("")));
+        db.execute("insert or ignore into mock_sent select mock, ?2, screen, note from mock_sent where mock=?1 and screen=?3 and note=?4 limit 1", params![id, version, screen, told])?;
+    }
+    Ok(())
+}
+
 fn screens(db: &Connection, id: i64) -> Res<Vec<Note>> {
     let sql = "select version, screen, status, note, at from mock_marks where mock=?1
       union all select version, screen, '', note, at from mock_drafts d where mock=?1 and screen<>?2
