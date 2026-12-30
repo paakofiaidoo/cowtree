@@ -14,13 +14,14 @@ mkdir "$T/prog"; cp -R "$HERE/../bin" "$HERE/../lib" "$T/prog/"; CT="$T/prog/bin
 as M init boss >/dev/null; as A join "$(as M invite alice | grep -oE 'cti_[0-9a-f]+')" >/dev/null; as A start >/dev/null
 mkdir "$T/m"
 for n in First Second Third; do
-  mkdir "$T/m/$n"; echo "<h1>$n</h1><button onclick=\"cowtree.note({screen:'home',name:'Home',status:'ok',note:'kept words'})\">OK</button><textarea style=\"position:fixed;left:0;top:100px;width:300px;height:60px\" oninput=\"clearTimeout(window.t);window.t=setTimeout(()=>cowtree.note({screen:'pay',name:'Pay',status:'change',note:this.value}),400)\"></textarea><button style=\"position:fixed;left:0;top:200px;width:200px;height:40px\" onclick=\"cowtree.note({screen:'pay',name:'Pay',status:'change',note:''})\">Change</button>" >"$T/m/$n/index.html"
+  mkdir "$T/m/$n"; echo "<h1>$n</h1><button onclick=\"cowtree.note({screen:'home',name:'Home',status:'ok',note:'kept words'})\">OK</button><textarea style=\"position:fixed;left:0;top:100px;width:300px;height:60px\" oninput=\"clearTimeout(window.t);window.t=setTimeout(()=>cowtree.note({screen:'pay',name:'Pay',status:'change',note:this.value}),400)\"></textarea><button style=\"position:fixed;left:0;top:200px;width:200px;height:40px\" onclick=\"cowtree.note({screen:'pay',name:'Pay',status:'change',note:''})\">Change</button><button style=\"position:fixed;left:0;top:260px;width:200px;height:40px\" onclick=\"cowtree.submit()\">Submit</button>" >"$T/m/$n/index.html"
   as A mock "$T/m/$n/index.html" "$n" >/dev/null
 done
 as M projects shop "Lykafrica gateway" >/dev/null
 as M page --port "$PORT" >/dev/null
 CT="$CT" node "$HERE/page.mjs" "$c" "http://127.0.0.1:$PORT" "$T/chrome"
 said=$(as A inbox); grep -qF -- "- Pay: the last letters" <<<"$said" || { echo "FAIL the last typed letters are not in the chat: $said"; exit 1; }
+grep -qF -- "- Pay: the last letters and more" <<<"$said" || { echo "FAIL Submit in the mock did not send: $said"; exit 1; }
 
 # an update of the program: the old one ends and the page is back without any command
 U="http://127.0.0.1:$PORT"; curl -sS -m 10 -c "$T/jar" -H "Origin: $U" -H 'Content-Type: application/json' -d '{"pin":"4321"}' "$U/api/pin" >/dev/null

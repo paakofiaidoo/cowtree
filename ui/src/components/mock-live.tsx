@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react"
 import { mockAddress } from "@/components/mock-preview"
 import { SendNote } from "@/components/send-note"
 import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { nameOf } from "@/data/agents"
 import { act, useHub } from "@/data/hub"
 import type { Mock } from "@/data/types"
@@ -44,12 +45,15 @@ export function settle(): Promise<void> {
 /** The send buttons are drawn here, outside the mock, so that only a press of the person sends. */
 export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
   const [open, setOpen] = useState<Screen | null>(null)
+  const [asked, setAsked] = useState(false)
   const newest = useRef<Screen | null>(null)
   const who = useHub((s) => nameOf(s, m.agent))
-  const { note, sending, send } = useSend(`mock${m.id}-screen`)
+  const { note, sending, say, send } = useSend(`mock${m.id}-screen`)
   const [take] = useState(() => (data: Record<string, unknown>) => {
     const d = data.cowtreeScreen as Screen | undefined
     if (d && typeof d.screen === "string" && typeof d.note === "string") setOpen((newest.current = d))
+    // A mock may only ask. The person reads what goes out and presses Submit here.
+    if (data.cowtreeSubmit && newest.current) setAsked(true)
   })
   useFrameMessage(frame, take)
   useEffect(() => {
@@ -68,6 +72,7 @@ export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
     // What is on the screen is saved first, so the newest letters go too.
     await fetch(`${mockAddress(m)}.draft`, { method: "POST", body: JSON.stringify({ ...s, version: m.version, at: Date.now() }) })
     await act("mock", { id: m.id, what: "send", text: s.screen })
+    return true
   }
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -79,15 +84,44 @@ export function SendScreen({ mock: m, frame }: { mock: Mock; frame: Frame }) {
       )}
         {filled && (
           <Button disabled={sending} onClick={() => void send(() => one(open), `Sent to ${who}. It is in your chat.`)}>
-            Send this note
+            Submit this screen
           </Button>
         )}
         {all > 0 && (
           <Button variant="outline" disabled={sending} onClick={() => void send(() => settle().then(() => act("mock", { id: m.id, what: "send", text: "" })), `Sent to ${who}. It is in your chat.`)}>
-            Send all
+            Submit all ({all})
           </Button>
         )}
-        <SendNote note={note} />
+        {!asked && <SendNote note={note} />}
+        {open && (
+          <Dialog
+            open={asked}
+            onOpenChange={(on) => {
+              if (on) return
+              say(null)
+              setAsked(false)
+            }}
+          >
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Submit this screen?</DialogTitle>
+                <DialogDescription>
+                  {open.screen}: {open.status === "ok" ? "OK" : open.status === "change" ? "change" : "note"}. {who} gets it now.
+                </DialogDescription>
+              </DialogHeader>
+              {open.note && <p className="max-h-60 overflow-y-auto text-sm break-words whitespace-pre-wrap">{open.note}</p>}
+              <SendNote note={note} />
+              <DialogFooter>
+                <Button variant="outline" onClick={() => (say(null), setAsked(false))}>
+                  Not yet
+                </Button>
+                <Button disabled={sending} onClick={() => void send(() => one(open), `Sent to ${who}. It is in your chat.`).then((ok) => ok && setAsked(false))}>
+                  Submit
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
+        )}
     </div>
   )
 }
