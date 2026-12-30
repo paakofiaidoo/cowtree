@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type KeyboardEvent } from "react"
-import { SendHorizontalIcon } from "lucide-react"
+import { SendHorizontalIcon, XIcon } from "lucide-react"
 import { AttachButtons, Chosen, useFiles } from "@/components/attach"
 import { PhoneButton, PhoneOn } from "@/components/phone-camera"
 import { SendNote } from "@/components/send-note"
@@ -7,9 +7,10 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } fro
 import { Label } from "@/components/ui/label"
 import { Spinner } from "@/components/ui/spinner"
 import { Switch } from "@/components/ui/switch"
-import { act, useHub } from "@/data/hub"
+import { act, hub, useHub } from "@/data/hub"
 import { nameOf } from "@/data/agents"
-import { useDraft, useSend } from "@/state/forms"
+import { replyTo, useDraft, useReply, useSend } from "@/state/forms"
+import { answerRoom, Quote } from "./quote"
 import { view } from "@/state/view"
 
 export const sendOnEnter = (go: () => void) => (e: KeyboardEvent) => {
@@ -29,6 +30,7 @@ export function Compose({ room }: { room: string }) {
   const show = view.use((v) => v.show)
   const [everyone, setEveryone] = useState(false)
   const files = useFiles()
+  const reply = useReply(room)
 
   // Not on a touch screen, where the keyboard would cover the messages, and never away from a field in use.
   useEffect(() => {
@@ -46,13 +48,17 @@ export function Compose({ room }: { room: string }) {
     }
     if (files.busy) return
     // A file goes with a plain message; an order is words only.
-    if (order && !channel && !files.files.length) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
+    if (order && !channel && !reply && !files.files.length) void send(() => act("order", { text: t, to: all ? "" : room }), "Saved as an order. It stays open until it is done and checked.", [box])
     else
-      void send(() => act("say", { text: t, to: room, everyone, files: files.files }), all ? "" : `Sent to ${name}.`, [box]).then((done) => {
+      {
+      const first = reply ? hub().messages.find((m) => m.id === reply) : undefined
+      const to = first && (all || channel) ? answerRoom(first) : room
+      void send(() => act("say", { text: t, to, everyone, files: files.files, ...(reply ? { reply } : {}) }), all && !reply ? "" : `Sent to ${nameOf(hub(), to)}.`, [box, "reply:" + room]).then((done) => {
         if (!done) return
         files.clear()
-        if (all && done.said) say({ ok: true, text: done.said })
+        if (all && !reply && done.said) say({ ok: true, text: done.said })
       })
+    }
   }
 
   return (
@@ -60,6 +66,14 @@ export function Compose({ room }: { room: string }) {
       <SendNote note={note} className="px-1 pb-2" />
       <PhoneOn room={room} />
       <InputGroup className="rounded-2xl bg-card dark:bg-card">
+        {!!reply && (
+          <InputGroupAddon align="block-start" className="items-center justify-between gap-2 px-4">
+            <Quote id={reply} className="min-w-0 flex-1 truncate text-foreground" />
+            <InputGroupButton size="icon-xs" aria-label="Do not reply to this message" onClick={() => replyTo(room, 0)}>
+              <XIcon />
+            </InputGroupButton>
+          </InputGroupAddon>
+        )}
         {(files.files.length > 0 || files.busy) && (
           <InputGroupAddon align="block-start" className="px-3">
             <Chosen files={files} />
@@ -88,13 +102,13 @@ export function Compose({ room }: { room: string }) {
             <AttachButtons files={files} />
             <PhoneButton room={room} />
           </div>
-          {all && (
+          {all && !reply && (
             <Label className="flex items-center gap-2.5 font-normal text-foreground">
               <Switch checked={everyone} onCheckedChange={setEveryone} />
               Wake every seat
             </Label>
           )}
-          {channel ? (
+          {channel || reply ? (
             <span />
           ) : (
             <Label className="flex items-center gap-2.5 font-normal text-foreground">

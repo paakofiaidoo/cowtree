@@ -55,6 +55,9 @@ no "only master" as A backup set "$T/papers" "$T/notes"
 has "$(as M backup set "$T/papers" "$T/notes")" "1 folders" "backup set"
 has "$(as M backup now)" "saved 1 files, 2 left out" "backup run"
 [ "$(git -C "$T/papers.git" ls-tree -r --name-only main)" = notes/plan.md ] || fail "backup content: $(git -C "$T/papers.git" ls-tree -r --name-only main)"
+mkdir -p "$T/notes/shop/vendor" "$T/notes/copy"; echo a > "$T/notes/shop/README.md"; echo a > "$T/notes/shop/app.js"; echo a > "$T/notes/shop/vendor/x.md"; echo a > "$T/notes/copy/README.md"; echo "gitdir: x" > "$T/notes/copy/.git"
+as M backup set "$T/papers" "$T/notes" --only md >/dev/null; as M backup now >/dev/null
+[ "$(git -C "$T/papers.git" ls-tree -r --name-only main | tr '\n' ' ')" = "notes/plan.md notes/shop/README.md " ] || fail "backup of md only: $(git -C "$T/papers.git" ls-tree -r --name-only main)"
 
 # questions
 Q=$(as A ask bob "which port?" | grep -oE '#[0-9]+' | tr -d '#')

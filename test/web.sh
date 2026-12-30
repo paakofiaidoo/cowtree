@@ -95,6 +95,10 @@ s=$(get /api/state); has "$s" '"alias": "Mara"' "alias in state"; has "$s" "make
 as M projects shop garden >/dev/null; hasnt "$(get /api/state)" '"project_by"' "a project nobody chose"
 has "$(post /api/project '{"name":"alice","project":"shop"}')" "alice belongs to #shop" "the person links a chat"; has "$(get /api/state)" '"project_by": "chosen"' "project in state"
 has "$(post /api/project '{"name":"alice","project":"nope"}')" "no channel" "unknown project"; post /api/project '{"name":"alice","project":""}' >/dev/null; hasnt "$(get /api/state)" '"project_by"' "the choice is taken back"
+# a reply to one message carries its number to the agent
+N=$(as A send boss "which one do you mean" | grep -oE '#[0-9]+' | tr -d '#')
+has "$(post /api/say '{"to":"alice","text":"the blue one","reply":'$N'}')" "sent #" "the person replies to a message"; has "$(as A inbox)" "reply to #$N" "the agent sees which message"
+has "$(post /api/say '{"to":"alice","text":"x","reply":999999}')" "no message #999999" "a reply to nothing"
 # every message carries its project: from a linked seat, to it, in a channel; an old one gets it when the seat is linked
 tags() { get /api/state | field "[m['project'] for m in d['messages'] if 'tag $1' in m['text']]"; }
 as A send boss "tag one" >/dev/null; [ "$(tags one)" = "['']" ] || fail "a tag from nowhere: $(tags one)"

@@ -47,6 +47,13 @@ execFileSync(process.env.CT, ['chat', 'send', 'boss', 'from a seat of the projec
 const shown = "[...document.querySelectorAll('[data-from=alice]')].find((e) => e.innerText.includes('from a seat of the project'))"
 await until(shown, 'the chat of an agent is not shown in its project')
 await js("document.querySelector('[data-chat=all]').click()"); await until(`${shown}?.innerText.includes('Lykafrica gateway')`, 'a message in Everyone has no project')
+// a reply shows the message it belongs to, and goes to who wrote it
+await js(`[...${shown}.querySelectorAll('button')].find((b) => b.innerText.includes('Reply')).click()`)
+await until("document.querySelector('[data-form=say] [data-quote]')?.innerText.includes('from a seat of the project')", 'the message box does not show what is answered')
+await js("(() => { const t = document.querySelector('[data-form=say] textarea'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(t, 'I mean this one'); t.dispatchEvent(new Event('input', { bubbles: true })) })()")
+await until("!document.querySelector('[data-form=say] [type=submit]').disabled", 'cannot send the reply'); await js("document.querySelector('[data-form=say] [type=submit]').click()")
+await until("[...document.querySelectorAll('[data-from=me]')].some((e) => e.innerText.includes('I mean this one') && e.innerText.includes('to ') && e.querySelector('[data-quote]')?.innerText.includes('from a seat of the project'))", 'the reply does not show its message')
+await until("!document.querySelector('[data-form=say] [data-quote]')", 'the reply stays in the message box')
 await js("document.querySelector('[data-chat=\"#lykafrica\"]').click()")
 await press('Phone camera'); await until("document.querySelector('[aria-label=\"Code to scan\"] path')", 'no code to scan')
 await press('Cancel'); await until("!document.querySelector('[aria-label=\"Code to scan\"]')", 'the code stays')

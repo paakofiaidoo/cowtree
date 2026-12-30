@@ -131,7 +131,7 @@ cowtree chat project shop                   # the project your chat belongs to; 
 # every card move posts one line in Everyone by itself (#work/<id> opens the card); a send that only says done, started or blocked is refused
 cowtree chat send user "look" --file shot.png   # a picture or file, at most 5 MB; the person sends them from the page, with voice notes
 cowtree chat send '#cowtree' "..."            # a project channel: no master passes it on
-cowtree chat backup set <checkout> <folder>...  # copy folders into a private repository every hour; secrets are left out
+cowtree chat backup set <checkout> <folder>... [--only md]  # copy folders into a private repository every hour; secrets are left out
 cowtree chat backup [now|off]                   # the last run; run it now; switch it off
 cowtree chat queue <link> --head <commit> --task <id> --proof "what you ran"   # merges for you, one message at the end
 cowtree chat queue read <link> "verdict"    # what you found in a held one; shows beside the person's button

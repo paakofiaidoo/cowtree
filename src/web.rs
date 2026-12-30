@@ -594,7 +594,7 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
                 lines += &crate::files::line(f["file"].as_str().unwrap_or(""), f["name"].as_str().unwrap_or(""))?;
             }
             let text = if lines.is_empty() { body()? } else { format!("{}{lines}", note()?).trim_start().to_string() };
-            let said = hub::say(db, &to, &text)?;
+            let said = hub::say_to(db, &to, &text, d.get("reply").and_then(Value::as_i64))?;
             // Only the master wakes for this, unless the person ticked "everyone".
             if to == "all" && d.get("everyone") != Some(&Value::Bool(true)) {
                 db.execute("update messages set options=? where id=(select max(id) from messages)", [hub::QUIET])?;

@@ -11,7 +11,8 @@ use std::process::Command;
 const BIG: u64 = 5_000_000;
 const EVERY: f64 = 3600.0;
 
-pub fn set(db: &Connection, by: &str, repo: &str, folders: &[String]) -> Res<String> {
+/// `only` is the end of the names to save, as "md"; empty saves every file.
+pub fn set(db: &Connection, by: &str, repo: &str, folders: &[String], only: &str) -> Res<String> {
     let repo = Path::new(repo).canonicalize().map_err(|_| crate::hub::Error::Refused(format!("no folder {repo}")))?;
     if !repo.join(".git").exists() || folders.is_empty() {
         return refused("give the checkout of the private repository, then the folders to save");
@@ -26,6 +27,7 @@ pub fn set(db: &Connection, by: &str, repo: &str, folders: &[String]) -> Res<Str
     }
     set_option(db, "backup_repo", &repo.display().to_string())?;
     set_option(db, "backup_folders", &all.join("\n"))?;
+    set_option(db, "backup_only", only.trim_start_matches(['*', '.']))?;
     set_option(db, "backup_at", "")?;
     event(db, by, "papers backup", "set")?;
     Ok(format!("saved every hour: {} folders", all.len()))
@@ -61,8 +63,9 @@ pub fn run(db: &Connection) -> Res<String> {
     }
     set_option(db, "backup_at", &now().to_string())?;
     let folders = option(db, "backup_folders")?;
+    let only = option(db, "backup_only")?;
     let (mut files, mut left) = (0, vec![]);
-    let done = copy_all(&repo, folders.lines(), &mut files, &mut left).and_then(|()| push(&repo));
+    let done = copy_all(&repo, folders.lines(), &only, &mut files, &mut left).and_then(|()| push(&repo));
     let line = match &done {
         Ok(()) => format!("saved {files} files, {} left out", left.len()),
         Err(e) => format!("failed: {e}"),
@@ -72,7 +75,7 @@ pub fn run(db: &Connection) -> Res<String> {
     Ok(line)
 }
 
-fn copy_all<'a>(repo: &Path, folders: impl Iterator<Item = &'a str>, files: &mut usize, left: &mut Vec<String>) -> Result<(), String> {
+fn copy_all<'a>(repo: &Path, folders: impl Iterator<Item = &'a str>, only: &str, files: &mut usize, left: &mut Vec<String>) -> Result<(), String> {
     let mut names = BTreeSet::new();
     for folder in folders {
         let from = Path::new(folder);
@@ -88,12 +91,15 @@ fn copy_all<'a>(repo: &Path, folders: impl Iterator<Item = &'a str>, files: &mut
         if to.exists() {
             fs::remove_dir_all(&to).map_err(|e| e.to_string())?;
         }
-        copy(from, &to, files, left).map_err(|e| format!("{folder}: {e}"))?;
+        copy(from, &to, only, files, left).map_err(|e| format!("{folder}: {e}"))?;
     }
     Ok(())
 }
 
-fn copy(from: &Path, to: &Path, files: &mut usize, left: &mut Vec<String>) -> std::io::Result<()> {
+/// Made by tools, not written by a person.
+const MADE: [&str; 9] = ["vendor", "build", "dist", "Pods", ".dart_tool", ".venv", "venv", ".next", ".gradle"];
+
+fn copy(from: &Path, to: &Path, only: &str, files: &mut usize, left: &mut Vec<String>) -> std::io::Result<()> {
     let secret_name = pattern(r"(?i)passw|secret|credential|^\.env|\.(pem|key|p12|jks|keystore)$|^id_(rsa|ed25519)");
     let secret_line = pattern(r#"(?i)(passw(or)?d|api[_-]?key|secret|token)["']?\s*[:=]\s*["']?[^\s"'<$*{]{8,}"#);
     for entry in fs::read_dir(from)? {
@@ -102,10 +108,15 @@ fn copy(from: &Path, to: &Path, files: &mut usize, left: &mut Vec<String>) -> st
         if matches!(name.as_str(), ".git" | "node_modules" | "target" | ".DS_Store") || kind.is_symlink() {
             continue;
         }
+        if !only.is_empty() {
+            // a linked worktree is a second copy of its repository
+            if kind.is_dir() && (MADE.contains(&name.as_str()) || path.join(".git").is_file()) { continue }
+            if kind.is_file() && path.extension().is_none_or(|e| !e.eq_ignore_ascii_case(only)) { continue }
+        }
         if secret_name.is_match(&name) {
             left.push(path.display().to_string());
         } else if kind.is_dir() {
-            copy(&path, &to.join(&name), files, left)?;
+            copy(&path, &to.join(&name), only, files, left)?;
         } else if kind.is_file() {
             let big = entry.metadata()?.len() > BIG;
             let text = if big { String::new() } else { String::from_utf8_lossy(&fs::read(&path)?).into_owned() };
