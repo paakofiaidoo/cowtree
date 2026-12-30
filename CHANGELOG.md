@@ -1,5 +1,10 @@
 # Changes
 
+## 0.48.0 — 2026-12-30
+
+- The profile of an agent shows its type (Claude Code, Codex), its model, the tokens of today and the size of its context now
+- The model of a Claude Code session is read from its log, so it is right without the agent saying it
+
 ## 0.47.0 — 2026-12-30
 
 - A mock with a `.fig` beside it opens in the design editor. The web view of a mock is now only for mocks without one
