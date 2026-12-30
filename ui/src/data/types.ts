@@ -112,6 +112,7 @@ export type HubState = {
   runs: Command[]
   /** Pull requests that merge by themselves, first to last. */
   queue?: Queued[]
+  queues?: QueueRepo[]
   merged_by?: Record<string, MergedBy>
   watches?: Watch[]
   version?: string
@@ -121,6 +122,8 @@ export type PullState = "ready" | "bad" | "conflict" | "runs" | "draft" | "open"
 export type Pull = { repo: string; number: number; title: string; url: string; branch: string; state: PullState; at: string; head?: string; base?: string; deploy?: string }
 export type QueueState = "waits" | "updates" | "checks" | "merges" | "deploys" | "follows" | "hold" | "stopped"
 export type Queued = { repo: string; number: number; title: string; url: string; state: QueueState; why: string; at: number; agent?: string; task?: number; proof?: string; hold?: string; head?: string; read?: string }
+/** The switch of one repository. `red` names the branch that a merge left red: the queue waits until it is green. */
+export type QueueRepo = { repo: string; on: boolean; red: string }
 export type MergedBy = { agent: string; deploy: string }
 export type Pulls = { open: Pull[]; merged: Pull[]; total: number; error: string; at: number }
 
@@ -204,6 +207,7 @@ export type Actions = {
   alias: { name: string; alias: string }
   project: { name: string; project: string }
   pull: { repo: string; number: number; what: "merge" | "close" | "queue" | "unqueue" | "fix" | "yes"; head: string }
+  queue: { repo: string; on: boolean }
   test:
     | { what: "run"; project: string; name: string; parts: string[]; seen: string }
     | { what: "stop" | "repair"; id: number }

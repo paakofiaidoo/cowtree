@@ -439,6 +439,8 @@ fn state(db: &Connection) -> Res<Value> {
         "runs": rows(db, "select agent, term, command, rc, at from term_log order by id desc limit 100", [])?});
     // Only when there is one, so that a hub without a queue answers as before.
     if !queue.is_empty() { out["queue"] = queue.into() }
+    let queues = pulls::repos(db)?;
+    if !queues.is_empty() { out["queues"] = queues.into() }
     let watches = crate::runs::list(db)?;
     if !watches.is_empty() { out["watches"] = watches.into() }
     let wakes = wake::list(db)?;
@@ -955,6 +957,12 @@ impl Client<'_> {
             // It asks GitHub, so it holds no write to the hub.
             let need = |k: &str| d.get(k).map(words).ok_or(Fail::Bad);
             let said = pulls::act(db, &need("repo")?, whole(d.get("number"))?, &need("what")?, &d.get("head").map(words).unwrap_or_default())?;
+            return self.json(&json!({"ok": true, "said": said}));
+        }
+        if r.path == "/api/queue" {
+            if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
+            let said = pulls::switch_by_person(db, &d.get("repo").map(words).ok_or(Fail::Bad)?, d.get("on").and_then(Value::as_bool).ok_or(Fail::Bad)?)?;
+            LIVE.bump();
             return self.json(&json!({"ok": true, "said": said}));
         }
         if r.path == "/api/phone" {

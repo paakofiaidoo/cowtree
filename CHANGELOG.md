@@ -1,5 +1,9 @@
 # Changes
 
+## 0.53.5 — 2026-12-30
+
+- Pull requests page: a switch per repository turns its merge queue on or off. The person does it there, no seat and no command is needed. It also shows when a queue waits for a red branch
+
 ## 0.53.4 — 2026-12-30
 
 - A pull request that stopped (conflict, failed check, new code) goes to the end of the merge queue, so the list starts with the ones that can merge. One that clashes hears it at once, not only when its turn comes
