@@ -484,7 +484,7 @@ fn commands() -> Vec<Cmd> {
     c("reply", reply, "answer a message, also one of the person; closes a question", &[ID, TEXT, AGAIN]);
     c("limit", limit, "say that you hit your usage limit and until when; your open work then needs an owner. Back again: limit off", &[TEXT]);
     c("quota", quota, "say how much of your limits is used, in percent, as your tool shows it; the person sees it on Home", &[int("--week"), int("--five"), int("--context")]);
-    c("backup", backup, "papers backup to a private repository: without words the last run; set <checkout> <folder>...; now; off. set and off: master or the person", &[arg("words").nargs('*')]);
+    c("backup", backup, "papers backup to a private repository: without words the last run; set <checkout> <folder>... [--only md]; now; off. set and off: master or the person", &[arg("words").nargs('*'), arg("--only").help("save only files with this ending, as md")]);
     c("projects", projects, "the projects and their channels; with names (master): set them", &[arg("names").nargs('*')]);
     c("listen", listen, "what ends your wait: less (the usual: messages to you, words of the person, new rules) or all (also plain messages to all)", &[arg("what").metavar("less|all")]);
     c("close", close, "close your own question", &[ID]);
@@ -1075,7 +1075,7 @@ fn backup(a: &Args) -> Res<()> {
         me(&db, &["master"])?;
     }
     out(&match (what, words.get(1)) {
-        (Some("set"), Some(repo)) => crate::backup::set(&db, &by, repo, words.get(2..).unwrap_or_default())?,
+        (Some("set"), Some(repo)) => crate::backup::set(&db, &by, repo, words.get(2..).unwrap_or_default(), a.text("only"))?,
         (Some("off"), _) => crate::backup::off(&db, &by)?,
         (Some("now"), _) => crate::backup::run(&db)?,
         (None, _) => crate::backup::last(&db)?.map_or("the papers backup is not set".into(), |v| v.to_string()),
@@ -1129,7 +1129,7 @@ fn reply(a: &Args) -> Res<()> {
             answer_person(db, &who, &m, &text)?
         } else {
             if agent(db, &to)?.is_none_or(|t| t.status == "removed") {
-                return refused(format!("{to} was removed"));
+                return refused(format!("{to} was removed; close its question with: cowtree chat close {id}"));
             }
             let sent = "select id, text from messages where sender=? and recipient=? and at>? order by id desc limit 30";
             not_again(&rows(db, sent, params![who.name, to, now() - REPEAT], id_text)?, &text, a.flag("again"))?;

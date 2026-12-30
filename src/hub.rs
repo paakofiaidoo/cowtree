@@ -805,8 +805,17 @@ pub fn room_name(db: &Connection, room: &str) -> Res<String> {
 }
 
 pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
+    say_to(db, to, text, None)
+}
+/// The person writes; with an id it is a reply to that message.
+pub fn say_to(db: &Connection, to: &str, text: &str, reply_to: Option<i64>) -> Res<String> {
+    if let Some(id) = reply_to
+        && message(db, id)?.is_none()
+    {
+        return refused(format!("no message #{id}"));
+    }
     if to == "all" {
-        tell(db, "user", "all", text)?;
+        post(db, "user", "all", text, false, reply_to, &[])?;
         if let Some(name) = master_awake(db)? {
             return Ok(format!("Sent to everyone. {} answers.", find_name(db, &name)?));
         }
@@ -818,7 +827,7 @@ pub fn say(db: &Connection, to: &str, text: &str) -> Res<String> {
         });
     }
     let to = room(db, to)?;
-    Ok(format!("sent #{} to {to}", tell(db, "user", &to, text)?))
+    Ok(format!("sent #{} to {to}", post(db, "user", &to, text, false, reply_to, &[])?))
 }
 pub fn answer_question(db: &Connection, id: i64, text: &str) -> Res<String> {
     let Some(m) = one(db, "select * from messages where id=? and recipient='user' and ask=1 and closed=0", [id], Msg::from_row)? else {

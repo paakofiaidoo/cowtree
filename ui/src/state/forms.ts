@@ -30,6 +30,14 @@ export function useDraft<T extends string | boolean>(key: string, first: T) {
   return [value, set]
 }
 
+/** The message that the next one in this room answers, 0 for none. */
+export const useReply = (room: string) => Number(useSyncExternalStore(subscribe, () => drafts.get("reply:" + room) ?? 0))
+export function replyTo(room: string, id: number) {
+  if (id) drafts.set("reply:" + room, String(id))
+  else drafts.delete("reply:" + room)
+  tell()
+}
+
 export function clearNotes() {
   if (!notes.size) return
   notes.clear()

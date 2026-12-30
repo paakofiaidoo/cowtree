@@ -1,4 +1,5 @@
 import { memo } from "react"
+import { ReplyIcon } from "lucide-react"
 import { cn } from "cn"
 import { AgentName, Face, useHue } from "@/components/face"
 import { ChatFiles } from "@/components/chat-files"
@@ -6,11 +7,14 @@ import { ProjectTag } from "@/components/product-tag"
 import { RichText } from "@/components/rich-text"
 import { Hour } from "@/components/time"
 import { Bubble, BubbleContent } from "@/components/ui/bubble"
+import { Button } from "@/components/ui/button"
 import { Marker, MarkerContent } from "@/components/ui/marker"
 import { Message, MessageAvatar, MessageContent } from "@/components/ui/message"
 import { useHub } from "@/data/hub"
 import { agentOf, projectIn } from "@/data/agents"
 import type { Message as Msg } from "@/data/types"
+import { replyTo } from "@/state/forms"
+import { Quote } from "./quote"
 import { DesignComment, OpenPin } from "./design-comment"
 import { cut, said } from "@/lib/text"
 import { splitFiles } from "@/lib/files"
@@ -57,6 +61,7 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
                 to <AgentName name={m.recipient} />
               </p>
             )}
+            {!!m.reply_to && <Quote id={m.reply_to} className={cn("mb-1 rounded-lg px-2.5 py-1.5", mine ? "bg-background/15" : "bg-background/40")} />}
             <ChatFiles files={files} />
             {m.pin && <p className="pb-1 text-xs text-foreground/70">{m.pin.done ? "Done: " : "Answer to: "}{cut(m.pin.text, 90)}</p>}
             {text && <RichText text={text} />}
@@ -64,6 +69,20 @@ export const ChatMessage = memo(function ChatMessage({ m, room, more }: Props) {
             <p className={cn("flex items-center justify-end gap-2 text-xs", mine ? "opacity-85" : "text-foreground/70")}>
               {!!m.ask && <span>{m.closed ? "Question, answered" : "Question, open"}</span>}
               {project && !more && <ProjectTag project={project} />}
+              <Button
+                variant="ghost"
+                size="xs"
+                aria-label={`Reply to #${m.id}`}
+                className="-my-1 mr-auto -ml-2 font-normal text-current hover:bg-background/20 hover:text-current dark:hover:bg-background/20"
+                onClick={() => {
+                  replyTo(room, m.id)
+                  document.getElementById("say:" + room)?.focus()
+                }}
+              >
+                <ReplyIcon data-icon="inline-start" />
+                Reply
+              </Button>
+              <span className="tabular-nums">#{m.id}</span>
               <Hour at={m.at} />
             </p>
           </BubbleContent>

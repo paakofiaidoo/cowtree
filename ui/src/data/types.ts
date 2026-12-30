@@ -35,6 +35,8 @@ export type Message = {
   at: number
   options: string[]
   read: number
+  /** The id of the message it answers. */
+  reply_to?: number | null
   /** The key of the project it belongs to, or "". */
   project: string
   pin?: Pin

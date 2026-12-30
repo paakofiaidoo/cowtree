@@ -29,6 +29,7 @@ export const NeedCard = memo(function NeedCard({ need }: { need: Need }) {
           <CardHeader>
             <CardDescription>
               From <AgentName name={need.agent} />
+              {need.kind === "ask" && <span className="tabular-nums"> #{need.id}</span>}
             </CardDescription>
             <CardTitle className="pt-1 text-lg font-bold">
               <RichText text={need.text} />

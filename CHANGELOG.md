@@ -1,5 +1,10 @@
 # Changes
 
+## 0.53.0 — 2026-12-30
+
+- Reply to one message on the chat page: every message shows its number and a Reply button. The answer shows the message it belongs to, and the agent gets that number with it. A question shows its number too
+- `cowtree chat backup set <checkout> <folder>... --only md` saves only files with that ending, and leaves out linked worktrees and folders that tools make
+
 ## 0.52.1 — 2026-12-30
 
 - Stop on the Terminals page: an agent whose terminal runs bash also hears that the person stopped the command. Before, it got only the code 130
