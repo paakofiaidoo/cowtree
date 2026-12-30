@@ -1,5 +1,11 @@
 # Changes
 
+## 0.50.1 — 2026-12-30
+
+- After an update the page loads again by itself, also with an open design, when the design has nothing to save. An open editor kept its old Play until a press on Reload
+- Play shows a wide or very long mock at the width of a browser window, and you scroll in it. Before, it was a thin strip with no picture
+- A picture of a phone can say its width in the app (`design/FORK.md`), so Play shows it at the size of a phone
+
 ## 0.50.0 — 2026-12-30
 
 - A card follows its pull request. The link on the card, or a branch named `T12-topic`, says which one. Open: waits for a check. Merged: needs testing. A clash or a red check: back to work, and the agent hears it once

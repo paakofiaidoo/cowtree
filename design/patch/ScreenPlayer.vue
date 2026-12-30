@@ -4,7 +4,7 @@ import { useEventListener } from '@vueuse/core'
 import { computed, onScopeDispose, ref, shallowRef, watch } from 'vue'
 
 import { useMarks } from '@/app/cowtree/marks'
-import { linksOf, placeOf, screenBy, viewOf } from '@/app/cowtree/play'
+import { linksOf, partsOf, placeOf, screenBy, viewOf, widthOf, type Part } from '@/app/cowtree/play'
 import { useEditorStore } from '@/app/editor/active-store'
 import AppButton from '@/components/ui/button/AppButton.vue'
 import IconButton from '@/components/ui/button/IconButton.vue'
@@ -14,7 +14,7 @@ const { screens, selected, now, mark, say } = useMarks()
 
 const id = ref('')
 const past = ref<string[]>([])
-const picture = shallowRef<{ of: string; url: string } | null>(null)
+const pictures = shallowRef<{ of: string; parts: { url: string; at: Part['at'] }[] }>({ of: '', parts: [] })
 const failed = ref(false)
 const hint = ref(false)
 const asking = ref(false)
@@ -32,11 +32,13 @@ const links = computed(() => (screen.value ? linksOf(store.graph, screen.value, 
 const spots = computed(() => links.value.filter((link) => link.at))
 /** Each screen once, by name, also those with no place to tap. */
 const named = computed(() => [...new Map(links.value.map((link) => [link.to.id, link.to])).values()])
-/** The window of the app: a long phone screen scrolls inside the height of a phone. */
+const wide = computed(() => !!view.value && widthOf(view.value) > 500)
+/** The window of the app: a long screen scrolls inside the height of a phone, a wide page inside a browser window. */
 const frame = computed(() => {
   if (!view.value) return {}
-  const { width, height } = view.value
-  const shown = width > 500 ? height : Math.min(height, 844)
+  const width = widthOf(view.value)
+  const height = (view.value.height * width) / view.value.width
+  const shown = Math.min(height, wide.value ? width * 0.625 : 844)
   return { height: `${shown}px`, aspectRatio: `${width} / ${shown}` }
 })
 const at = computed(() => order.value.indexOf(id.value))
@@ -89,20 +91,26 @@ watch(
 )
 
 const drop = () => {
-  if (picture.value) URL.revokeObjectURL(picture.value.url)
-  picture.value = null
+  for (const part of pictures.value.parts) URL.revokeObjectURL(part.url)
+  pictures.value = { of: '', parts: [] }
 }
 onScopeDispose(drop)
 watch(
   () => view.value?.id,
   async (of) => {
     failed.value = false
-    if (!of) return drop()
-    const data = await store.renderExportImage([of], 2, 'PNG', store.graph.pageOf(of) ?? undefined).catch(() => null)
-    if (view.value?.id !== of) return
     drop()
-    if (data) picture.value = { of, url: URL.createObjectURL(new Blob([data], { type: 'image/png' })) }
-    else failed.value = true
+    if (!of || !view.value) return
+    for (const { id: layer, scale, at: place } of partsOf(store.graph, view.value)) {
+      const data = await store.renderExportImage([layer], scale, 'PNG', store.graph.pageOf(of) ?? undefined).catch(() => null)
+      if (view.value?.id !== of) return
+      if (!data) {
+        failed.value = !pictures.value.parts.length
+        return
+      }
+      const url = URL.createObjectURL(new Blob([data], { type: 'image/png' }))
+      pictures.value = { of, parts: [...pictures.value.parts, { url, at: place }] }
+    }
   },
   { immediate: true }
 )
@@ -153,11 +161,21 @@ useEventListener(
         <div
           ref="body"
           class="max-h-full max-w-full min-h-0 self-center overflow-y-auto"
-          :class="view.width > 500 ? 'rounded-lg' : 'rounded-[2.25rem]'"
+          :class="wide ? 'rounded-lg' : 'rounded-[2.25rem]'"
           :style="frame"
         >
           <div class="relative w-full" :style="{ aspectRatio: `${view.width} / ${view.height}` }" @click="tap">
-            <img v-if="picture?.of === view.id" :src="picture.url" :alt="screen.name" class="absolute inset-0 size-full" draggable="false" />
+            <template v-if="pictures.of === view.id">
+              <img
+                v-for="(part, index) in pictures.parts"
+                :key="part.url"
+                :src="part.url"
+                :alt="index ? '' : screen.name"
+                class="absolute"
+                :style="placeOf(part.at)"
+                draggable="false"
+              />
+            </template>
             <p v-else class="p-6 text-center text-xs text-muted">{{ failed ? 'This screen could not be drawn.' : 'Opening the screen' }}</p>
             <button
               v-for="(link, index) in spots"

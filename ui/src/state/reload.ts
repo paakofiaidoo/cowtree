@@ -1,5 +1,5 @@
 import { live } from "@/data/hub"
-import { editing } from "@/data/design"
+import { editing, isSaved } from "@/data/design"
 import { createStore } from "@/data/store"
 import { restoreDrafts, savedDrafts } from "./forms"
 import { view } from "./view"
@@ -37,8 +37,12 @@ export function startReload() {
     const now = live.get().state?.version
     first ??= now
     if (!now || now === first || update.get().is) return
-    const is = editing.get().file ? "ask" : "now"
-    update.set({ is })
-    if (is === "now") setTimeout(keepAndReload, 1500)
+    const go = () => {
+      update.set({ is: "now" })
+      setTimeout(keepAndReload, 1500)
+    }
+    if (!editing.get().file) return go()
+    update.set({ is: "ask" })
+    void isSaved().then((saved) => saved && go())
   })
 }

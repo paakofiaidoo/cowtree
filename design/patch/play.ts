@@ -21,6 +21,30 @@ export function viewOf(graph: SceneGraph, screen: SceneNode): SceneNode {
   return look(screen, 0) ?? screen
 }
 
+/** The width the app shows it at: a number in `view`, for a phone picture that is larger than the phone. */
+export const widthOf = (view: SceneNode) => {
+  const said = Number(kept(view, 'view'))
+  return said >= 100 ? said : view.width
+}
+
+const TALL = 4000
+export type Part = { id: string; scale: number; at: Place }
+
+/** The pictures of a layer. One picture of a very tall layer cannot be drawn, so each layer in it is one. */
+export function partsOf(graph: SceneGraph, view: SceneNode): Part[] {
+  const { width, height } = view
+  const inside = graph.getChildren(view.id)
+  const covered = inside.reduce((sum, child) => sum + child.height, 0) >= height * 0.95
+  if (height > TALL && covered && inside.every((child) => child.height <= TALL)) {
+    return inside.map((child) => ({
+      id: child.id,
+      scale: 1,
+      at: [child.x / width, child.y / height, child.width / width, child.height / height]
+    }))
+  }
+  return [{ id: view.id, scale: Math.min(2, (TALL * 2) / height), at: [0, 0, 1, 1] }]
+}
+
 const isPlace = (at: unknown): at is Place => Array.isArray(at) && at.length === 4 && at.every((n) => Number.isFinite(n))
 
 export function linksOf(graph: SceneGraph, screen: SceneNode, screens: Iterable<string>): Link[] {

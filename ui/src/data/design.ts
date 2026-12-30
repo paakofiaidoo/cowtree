@@ -41,25 +41,28 @@ export async function openDesign(file: string, mock = 0) {
   editing.set({ file, url, spot: null, mock })
 }
 
-/** Asks the open editor. No answer in a second: an editor that is still loading has no edits. */
-function askEditor(what: "unsaved" | "save", most: number): Promise<boolean> {
+/** Asks the open editor. Undefined: no answer in time. */
+function askEditor(what: "unsaved" | "save", most: number): Promise<boolean | undefined> {
   const frame = document.querySelector<HTMLIFrameElement>("iframe[data-design]")?.contentWindow
   const { url } = editing.get()
-  if (!frame || !url) return Promise.resolve(false)
+  if (!frame || !url) return Promise.resolve(undefined)
   return new Promise((done) => {
-    const end = (yes: boolean) => {
+    const end = (yes?: boolean) => {
       clearTimeout(timer)
       removeEventListener("message", on)
       done(yes)
     }
     const on = (e: MessageEvent) => e.source === frame && e.data?.cowtree === what && end(!!e.data.yes)
-    const timer = setTimeout(end, most, false)
+    const timer = setTimeout(end, most)
     addEventListener("message", on)
     frame.postMessage({ cowtree: what }, new URL(url).origin)
   })
 }
-export const hasUnsaved = () => askEditor("unsaved", 1000)
-export const saveOpen = () => askEditor("save", 60000)
+/** No answer counts as no edits: the editor still loads. */
+export const hasUnsaved = async () => !!(await askEditor("unsaved", 1000))
+/** Only a clear answer counts: an older editor does not know the question. */
+export const isSaved = async () => (await askEditor("unsaved", 5000)) === false
+export const saveOpen = async () => !!(await askEditor("save", 60000))
 
 /** Shows the design of a mock. An open file with unsaved edits stays open. */
 export async function openMockDesign(file: string, mock: number) {
