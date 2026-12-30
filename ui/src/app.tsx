@@ -15,6 +15,7 @@ import { editing } from "./data/design"
 import { ProgressPage } from "./pages/later/progress-page"
 import { PullDialog } from "./pages/pulls/pull-dialog"
 import { PullsPage } from "./pages/pulls/pulls-page"
+import { TerminalsPage } from "./pages/terminals/terminals-page"
 import { TestsPage } from "./pages/tests/tests-page"
 import { WorkPage } from "./pages/work/work-page"
 import { TaskDialog } from "./pages/work/task-dialog"
@@ -36,6 +37,7 @@ const VIEWS: Record<Page, ComponentType> = {
   prog: ProgressPage,
   design: DesignPage,
   agents: AgentsPage,
+  terms: TerminalsPage,
   memory: MemoryPage,
   add: AddPage,
 }

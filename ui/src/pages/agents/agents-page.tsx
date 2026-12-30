@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react"
-import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, AlarmClockIcon, PencilIcon, Trash2Icon, UserRoundPlusIcon } from "lucide-react"
+import { EllipsisIcon, HeartPulseIcon, MessageCircleIcon, AlarmClockIcon, PencilIcon, SquareTerminalIcon, Trash2Icon, UserRoundPlusIcon } from "lucide-react"
 import { AliasDialog, DeleteDialog } from "@/components/agent-dialogs"
 import { AgentName, Face } from "@/components/face"
 import { Page, PageHead } from "@/components/page-head"
@@ -66,6 +66,10 @@ export function AgentsPage() {
         <Button variant="outline" disabled={health.sending} onClick={() => void health.send(() => act("wake", { name: "", what: s.wake_stopped ? "go" : "stop" }), "Saved.")}>
           <AlarmClockIcon data-icon="inline-start" />
           {s.wake_stopped ? "Allow waking again" : "Stop all waking"}
+        </Button>
+        <Button variant="outline" onClick={() => openPage("terms")}>
+          <SquareTerminalIcon data-icon="inline-start" />
+          Terminals
         </Button>
         <Button onClick={() => openPage("add")}>
           <UserRoundPlusIcon data-icon="inline-start" />

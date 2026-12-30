@@ -879,6 +879,7 @@ impl Client<'_> {
                 let id = query.strip_prefix("id=").and_then(|i| i.parse().ok()).ok_or(Fail::Bad)?;
                 self.json(&crate::suite::report(db, id)?)
             }
+            "/api/terms" => self.json(&crate::term::page(db, &unquote(query.strip_prefix("name=").unwrap_or("")))?),
             "/api/design" => self.json(&crate::design::list(db)?),
             "/api/examples" => self.json(&crate::suite::examples()),
             "/api/search" => {
@@ -976,6 +977,12 @@ impl Client<'_> {
                 }
                 _ => Err(Fail::Bad),
             };
+        }
+        if r.path == "/api/term" {
+            if !r.header("Authorization").is_empty() { return self.fail(403, "only the person") }
+            // It waits for the command to end, so it holds no write to the hub.
+            let said = crate::term::stop_seen(db, &d.get("name").map(words).ok_or(Fail::Bad)?, whole(d.get("id"))?)?;
+            return self.json(&json!({"ok": true, "said": said}));
         }
         if r.path == "/api/wake" {
             // It starts a program, so it holds no write to the hub.

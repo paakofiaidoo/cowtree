@@ -1,6 +1,8 @@
 //! cowtree term: live terminals (tmux) that agents share and people can watch. A login or a cd made in one stays there.
 use crate::hub::{self, Agent, Res, refused};
 use regex::Regex;
+use serde_json::{Value, json};
+use std::sync::LazyLock;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::fs;
 use std::io::{Read, Write};
@@ -124,9 +126,13 @@ fn running(db: &Connection, n: &str) -> Res<Last> {
 }
 
 fn set_rc(db: &Connection, id: i64, rc: &str) -> Res<()> {
-    db.execute("update term_log set rc=? where id=?", params![rc, id])?;
+    // the output file tells when a command ended that nobody waited for
+    let at = rc.parse::<i32>().ok().and_then(|_| crate::board::mtime(&files(id)[2])).unwrap_or_else(hub::now);
+    db.execute("update term_log set rc=?, ended=? where id=?", params![rc, at.to_string(), id])?;
     Ok(())
 }
+
+const STOPPED: &str = "stopped by the person";
 
 /// (output, exit code), or (output so far, None) while the command runs.
 fn result(i: i64) -> (String, Option<i32>) {
@@ -155,6 +161,11 @@ fn say(text: &str) {
     let _ = writeln!(std::io::stdout(), "{text}");
 }
 
+fn plain(out: &str) -> Res<String> {
+    let colours = Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").map_err(|e| hub::Error::Failed(e.to_string()))?;
+    Ok(hub::clean(&colours.replace_all(out, "")))
+}
+
 fn finish(db: &Connection, n: &str, i: i64, timeout: f64) -> Res<i32> {
     let end = hub::now() + timeout;
     let (out, rc) = loop {
@@ -162,14 +173,17 @@ fn finish(db: &Connection, n: &str, i: i64, timeout: f64) -> Res<i32> {
         if rc.is_some() || hub::now() > end {
             break (out, rc);
         }
+        let said: String = db.query_row("select rc from term_log where id=?", [i], |r| r.get(0))?;
+        if said.starts_with("stopped") {
+            return refused(format!("the command was {said}\n{}", tail(&plain(&out)?).0.trim_end()));
+        }
         if !exists(n)? {
             set_rc(db, i, "terminal closed")?;
             return refused(format!("the terminal {n} closed while the command ran\n{}", tail(&out).0));
         }
         sleep(Duration::from_millis(100));
     };
-    let colours = Regex::new(r"\x1b\[[0-9;?]*[A-Za-z]").map_err(|e| hub::Error::Failed(e.to_string()))?;
-    let out = hub::clean(&colours.replace_all(&out, ""));
+    let out = plain(&out)?;
     let out = out.trim_end_matches('\n');
     let (kept, cut) = tail(out);
     if cut > 0 {
@@ -328,7 +342,7 @@ fn cmd_close(name: &str) -> Res<i32> {
     let db = hub::connect(false)?;
     let who = hub::me(&db, &["master", "lead"])?;
     tmux(&["kill-session", "-t", &format!("={}", name_ok(name)?)], false)?;
-    db.execute("update term_log set rc='terminal closed' where term=? and rc='running'", [name])?;
+    db.execute("update term_log set rc='terminal closed', ended=? where term=? and rc='running'", params![hub::now().to_string(), name])?;
     hub::event(&db, &who.name, "close terminal", name)?;
     say(&format!("closed {name}"));
     Ok(0)
@@ -340,6 +354,150 @@ fn cmd_attach(name: &str) -> Res<i32> {
         make(name, &std::env::var("HOME").unwrap_or_else(|_| "/".into()))?;
     }
     Err(Command::new("tmux").args(["-L", &socket(), "attach-session", "-t", &format!("={name}")]).exec().into())
+}
+
+// --- the page ---
+
+static ESCAPE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\x1b\[([0-9;:]*)m|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b\[[0-9;?]*[A-Za-z]|\x1b.?").expect("a fixed pattern"));
+static MARK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^__cowtree_[0-9]+_[0-9a-f]+:([0-9]+)$").expect("a fixed pattern"));
+static STARTER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r" \. (?:'[^']*|\S*)/term/[0-9]+\.run'?").expect("a fixed pattern"));
+const LINES: &str = "-500";
+
+/// A piece of a line and its colour: "", ok, bad, warn, info, dim.
+type Piece = (String, &'static str);
+
+/// The colour after an escape code; a colour outside the first 16 is left out.
+fn colour(codes: &str, was: &'static str) -> &'static str {
+    let mut now = was;
+    let mut list = codes.split([';', ':']).map(|c| c.parse::<u32>().unwrap_or(0));
+    while let Some(c) = list.next() {
+        let c = match c {
+            38 | 48 => match (list.next(), c) {
+                (Some(5), 38) => match list.next() { Some(n @ 0..=7) => 30 + n, Some(n @ 8..=15) => 82 + n, _ => 39 },
+                (Some(5), _) => { list.next(); continue }
+                (_, by) => { list.by_ref().take(3).for_each(drop); if by == 38 { 39 } else { continue } }
+            },
+            c => c,
+        };
+        now = match c {
+            0 | 39 | 30 | 37 | 97 => "",
+            31 | 91 => "bad",
+            32 | 92 => "ok",
+            33 | 93 => "warn",
+            34..=36 | 94..=96 => "info",
+            2 | 90 => "dim",
+            _ => now,
+        };
+    }
+    now
+}
+
+/// The screen for the page: colours as words, and the lines that cowtree itself types are out.
+fn lines(screen: &str) -> Vec<Vec<Piece>> {
+    let (mut out, mut now, mut named) = (Vec::<Vec<Piece>>::new(), "", false);
+    for raw in screen.lines() {
+        // a new shell is not ready yet and echoes the starter before its first words
+        let raw = match STARTER.find(raw) {
+            Some(m) if raw[m.end()..].starts_with(|c: char| !c.is_whitespace() && c != '\x1b') => format!("{}{}", &raw[..m.start()], &raw[m.end()..]),
+            _ => raw.to_owned(),
+        };
+        let (mut line, mut at) = (Vec::<Piece>::new(), 0);
+        let mut add = |text: &str, c| {
+            let text = hub::clean(text);
+            if !text.is_empty() { line.push((text, c)) }
+        };
+        for m in ESCAPE.captures_iter(&raw) {
+            let Some(all) = m.get(0) else { continue };
+            add(&raw[at..all.start()], now);
+            at = all.end();
+            if let Some(codes) = m.get(1) { now = colour(codes.as_str(), now) }
+        }
+        add(&raw[at..], now);
+        let text: String = line.iter().map(|p| p.0.as_str()).collect();
+        let text = text.trim_end();
+        if STARTER.is_match(text) {
+            named = true;
+            continue;
+        }
+        if std::mem::take(&mut named) && let Some((who, command)) = text.split_once(": ") {
+            line = vec![(who.into(), "who"), (format!(" $ {command}"), "")];
+        } else if let Some(m) = MARK.captures(text) {
+            line = vec![if &m[1] == "0" { ("Ended".into(), "dim") } else { (format!("Ended with {}", &m[1]), "bad") }];
+        }
+        out.push(line);
+    }
+    while out.last().is_some_and(|l| l.iter().all(|p| p.0.trim().is_empty())) { out.pop(); }
+    out
+}
+
+/// The exit code and the end of a command that nobody waited for.
+fn over(i: i64) -> Option<(String, Option<f64>)> {
+    let out = &files(i)[2];
+    let end = hub::tail(out, 200).ok()?;
+    let mark = newlines(&end);
+    let code = MARK.captures(mark.trim_end().rsplit('\n').next()?)?[1].to_owned();
+    Some((code, crate::board::mtime(out)))
+}
+
+/// The open terminals for the page, and the screen of one: the asked one, else the first.
+pub fn page(db: &Connection, asked: &str) -> Res<Value> {
+    if which("tmux").is_none() {
+        return Ok(json!({"tmux": false, "list": [], "name": "", "lines": []}));
+    }
+    let names = tmux(&["list-sessions", "-F", "#{session_name}"], true)?;
+    let mut list = Vec::new();
+    for name in names.lines() {
+        let row = db
+            .query_row("select id, agent, command, rc, at, ended from term_log where term=? order by id desc limit 1", [name], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, f64>(4)?, r.get::<_, String>(5)?))
+            })
+            .optional()?;
+        let Some((id, agent, command, mut rc, at, ended)) = row else {
+            list.push((false, 0.0, json!({"name": name, "id": 0, "agent": "", "command": "", "rc": "", "at": 0, "ended": null})));
+            continue;
+        };
+        let mut ended = ended.parse::<f64>().ok();
+        if rc == "running" && let Some((code, when)) = over(id) { (rc, ended) = (code, when) }
+        list.push((rc == "running", at, json!({"name": name, "id": id, "agent": agent, "command": hub::short(&command, 200), "rc": rc, "at": at, "ended": ended})));
+    }
+    list.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+    let list: Vec<Value> = list.into_iter().map(|t| t.2).collect();
+    let name = list.iter().find(|t| t["name"] == asked).or(list.first()).and_then(|t| t["name"].as_str()).unwrap_or("").to_owned();
+    // it may close between the two questions; then the screen is empty and the next look says so
+    let screen = if name.is_empty() { String::new() } else { tmux(&["capture-pane", "-p", "-e", "-J", "-t", &name, "-S", LINES], true)? };
+    Ok(json!({"tmux": true, "list": list, "name": name, "lines": lines(&screen)}))
+}
+
+/// Nothing runs in front of the shell. The name of the program does not tell it: a script may run in the same shell.
+fn at_prompt(name: &str) -> Res<bool> {
+    let pid = tmux(&["display-message", "-p", "-t", name, "#{pane_pid}"], true)?;
+    let front = Command::new("ps").args(["-o", "tpgid=", "-p", pid.trim()]).output()?;
+    Ok(!pid.trim().is_empty() && String::from_utf8_lossy(&front.stdout).trim() == pid.trim())
+}
+
+/// The person stops the command that they see, and never a newer one.
+pub fn stop_seen(db: &Connection, name: &str, id: i64) -> Res<String> {
+    let r = running(db, name_ok(name)?)?;
+    if r.id != id {
+        return refused("this command is over and another one runs now. Look again");
+    }
+    if let Some((code, _)) = over(id) {
+        set_rc(db, id, &code)?;
+        return Ok("It had ended already.".into());
+    }
+    if !exists(name)? {
+        return refused("this terminal is closed");
+    }
+    tmux(&["send-keys", "-t", name, "C-c"], false)?;
+    for _ in 0..10 {
+        sleep(Duration::from_millis(300));
+        if over(id).is_some() || at_prompt(name)? {
+            set_rc(db, id, STOPPED)?;
+            hub::event(db, "user", "stopped a command", &format!("{name}, {}", r.agent))?;
+            return Ok("Stopped.".into());
+        }
+    }
+    refused(format!("Ctrl-C was sent, but the command still runs. Look at it yourself: cowtree term attach {name}"))
 }
 
 const HELP: &str = "usage: cowtree term [-h] <command> ...
@@ -474,4 +632,24 @@ pub fn main(args: Vec<String>) -> i32 {
         eprintln!("cowtree term: {e}");
         1
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_screen_for_the_page() {
+        let screen = " . '/tmp/a b/term/12.run'/x/.zshrc: no file\nme % . /tmp/hub/term/12.run\nama: ./deploy.sh staging\nBuild \x1b[32mdone\x1b[0m\x1b[1;91m bad\x1b[39m \x1b[38;5;2mok\x1b[0m\n\x1b[38;2;1;2;3mrgb\x1b]8;;http://x\x1b\\link\n\n__cowtree_12_ab12:1\nme %\n\n";
+        let p = |t: &str, c| (t.to_owned(), c);
+        assert_eq!(lines(screen), vec![
+            vec![p("/x/.zshrc: no file", "")],
+            vec![p("ama", "who"), p(" $ ./deploy.sh staging", "")],
+            vec![p("Build ", ""), p("done", "ok"), p(" bad", "bad"), p(" ", ""), p("ok", "ok")],
+            vec![p("rgb", ""), p("link", "")],
+            vec![],
+            vec![p("Ended with 1", "bad")],
+            vec![p("me %", "")],
+        ]);
+    }
 }

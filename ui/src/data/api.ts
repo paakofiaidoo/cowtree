@@ -1,5 +1,5 @@
 import type { Upload } from "./types"
-import type { Actions, Done, Example, Hit, HubState, Me, Progress, Pulls, Report, Tests } from "./types"
+import type { Actions, Done, Example, Hit, HubState, Me, Progress, Pulls, Report, Terminals, Tests } from "./types"
 
 export class SignedOut extends Error {}
 
@@ -22,6 +22,7 @@ export const api = {
   me: () => ask<Me>("/api/me"),
   pin: (pin: string) => ask<Done>("/api/pin", { pin }),
   state: () => ask<HubState>("/api/state"),
+  terms: (name: string) => ask<Terminals>("/api/terms?name=" + encodeURIComponent(name)),
   pulls: () => ask<Pulls>("/api/pulls"),
   progress: () => ask<Progress>("/api/progress"),
   tests: () => ask<Tests>("/api/tests"),

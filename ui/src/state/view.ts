@@ -15,6 +15,7 @@ export const PAGES = {
   prog: "Progress",
   design: "Design",
   agents: "Agents",
+  terms: "Terminals",
   memory: "Rules and memory",
   add: "Add an agent",
 } as const

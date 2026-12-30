@@ -70,6 +70,7 @@
   --color-doing: var(--doing);
   --color-blocked: var(--blocked);
   --color-todo: var(--todo);
+  --color-passed: var(--passed);
 }
 
 @layer base {

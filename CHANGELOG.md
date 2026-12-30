@@ -1,5 +1,10 @@
 # Changes
 
+## 0.51.0 — 2026-12-30
+
+- New page Terminals, from a button on the Agents page: what agents type in the shared terminals, live, with colours. You only watch
+- Stop this command sends Ctrl-C to the command that you see, never to a newer one. The agent hears at once that the person stopped it, and a command that does not stop says so
+
 ## 0.50.1 — 2026-12-30
 
 - After an update the page loads again by itself, also with an open design, when the design has nothing to save. An open editor kept its old Play until a press on Reload
