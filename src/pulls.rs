@@ -299,7 +299,7 @@ pub fn list(db: &Connection) -> Res<Vec<Value>> {
 pub fn entries(db: &Connection) -> Res<Vec<Value>> {
     if !has_table(db)? { return Ok(vec![]) }
     ensure(db)?;
-    let mut q = db.prepare("select repo, number, title, url, state, why, at, agent, task, proof, hold, head, owner||'/'||repo from merge_queue order by id")?;
+    let mut q = db.prepare("select repo, number, title, url, state, why, at, agent, task, proof, hold, head, owner||'/'||repo from merge_queue order by state='stopped', id")?;
     let rows = q.query_map([], |r| Ok(json!({"repo": r.get::<_, String>(0)?, "number": r.get::<_, i64>(1)?, "title": r.get::<_, String>(2)?, "url": r.get::<_, String>(3)?,
         "state": r.get::<_, String>(4)?, "why": r.get::<_, String>(5)?, "at": r.get::<_, f64>(6)?, "agent": r.get::<_, String>(7)?, "task": r.get::<_, i64>(8)?,
         "proof": r.get::<_, String>(9)?, "hold": r.get::<_, String>(10)?, "head": r.get::<_, String>(11)?, "full": r.get::<_, String>(12)?})))?.collect::<Result<_, _>>()?;
@@ -537,6 +537,8 @@ fn sweep(db: &Connection) -> Res<()> {
     let mut gone = false;
     for e in rows {
         let Ok(seen) = look(&e.full, e.number) else { continue };
+        // One that clashes does not wait for its turn to hear it: it goes to the end and the next one runs.
+        if seen.open && seen.conflict && e.state != "stopped" { stop(db, &e, "conflict with the main branch")?; gone = true; }
         if seen.open { continue }
         tell(db, &e, "was merged or closed outside the queue.")?;
         db.execute("delete from merge_queue where id=?", [e.id])?;

@@ -124,6 +124,11 @@ sleep 2; grep -q "pr merge 10" "$T/calls" && fail "merged while the queue is off
 pr 17 9999999 SUCCESS 0; q x/y#17 --head 9999999 --proof p >/dev/null; sed -i.b 's/"OPEN"/"MERGED"/' "$T/gh/17"
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#17 was merged or closed outside the queue" <<<"$in" && break; sleep 0.5; done
 has "$in" "x/y#17 was merged or closed outside the queue" "a merge by hand leaves a queue that is off"
+pr 18 1818181 SUCCESS 0; pr 19 1919191 SUCCESS 0; q x/y#18 --head 1818181 --proof p >/dev/null; q x/y#19 --head 1919191 --proof p >/dev/null; sed -i.b 's/"SUCCESS"/"CONFLICT"/' "$T/gh/18"
+for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#18 did not merge: conflict" <<<"$in" && break; sleep 0.5; done
+has "$in" "x/y#18 did not merge: conflict" "one that clashes hears it before its turn"
+has "$(as Sbob queue | tail -1)" "T18" "a stopped one is last in the list"
+as Sbob queue drop x/y#18 >/dev/null; as Sbob queue drop x/y#19 >/dev/null
 as M queue on x/y >/dev/null
 for _ in $(seq 30); do in=$(as Sbob inbox 2>&1); grep -q "x/y#10 is merged" <<<"$in" && break; sleep 0.5; done
 has "$in" "x/y#10 is merged." "message at the end"
