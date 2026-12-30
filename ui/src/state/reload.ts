@@ -11,7 +11,8 @@ export const update = createStore<{ is: "" | "now" | "ask" }>({ is: "" })
 
 /** Loads the page again with the open mock, the open chat and all typed text. */
 export function keepAndReload() {
-  const { mock, designTab, room, show } = view.get()
+  const { designTab, room, show } = view.get()
+  const mock = view.get().mock || editing.get().mock
   try {
     sessionStorage.setItem(KEY, JSON.stringify({ view: { mock, designTab, room, show }, drafts: savedDrafts() }))
   } catch {

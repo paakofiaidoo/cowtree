@@ -240,7 +240,8 @@ The queue merges one pull request per repository at a time, waits (with `--site`
   A mock can note one screen (`cowtree.note({screen, name, status: "ok" | "change", note})`) and have its own Submit button
   (`cowtree.submit()`): cowtree then shows what goes out, and the person presses Submit.
 - **Design.** `cowtree design install` adds a design editor ([OpenPencil](design/FORK.md), MIT; 61 MB to download,
-  277 MB on disk). The Design page lists every `.fig` beside a mock, opens it and saves it; a file that changed on disk is
+  277 MB on disk). A mock with a `.fig` beside it opens in the editor (the newest one); `Submit my notes` sends
+  the marks and comments to its agent. The Design page lists every `.fig` beside a mock, opens it and saves it; a file that changed on disk is
   never overwritten. Agents use `cowtree design ls | tree | export | edit | marks | comments | answer | import` (Node 22.12 or newer), and every
   change is listed on the page. While the file is open there, a change shows at once, unsaved edits stay, and a comment
   written in the editor wakes the agent and stands in the chat with a button that goes to its place. The agent answers in

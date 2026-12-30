@@ -1,5 +1,5 @@
 //! Design files (.fig) that lie beside a mock. Only a file of this list is ever read or written.
-use crate::hub::{self, Res, refused, rows};
+use crate::hub::{self, Res, one, refused, rows};
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 use serde_json::{Value, json};
@@ -10,6 +10,7 @@ pub const MAX_DESIGN: usize = 200 << 20;
 pub struct Design {
     pub path: PathBuf,
     pub size: u64,
+    pub at: f64,
 }
 
 pub fn folders(db: &Connection) -> Res<Vec<PathBuf>> {
@@ -28,7 +29,8 @@ pub fn files(folders: &[PathBuf]) -> Vec<Design> {
             let Ok(path) = e.path().canonicalize() else { continue };
             if path.parent() != Some(folder) || path.extension().is_none_or(|x| x != "fig") { continue }
             let Ok(m) = path.metadata() else { continue };
-            if m.is_file() { found.push(Design { path, size: m.len() }) }
+            let at = m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0.0, |t| t.as_secs_f64());
+            if m.is_file() { found.push(Design { path, size: m.len(), at }) }
         }
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
@@ -99,7 +101,7 @@ pub fn list(db: &Connection) -> Res<Value> {
     let mocks = rows(db, "select id, path from mocks order by id", [], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
     let found: Vec<Value> = files(&folders(db)?).iter().map(|d| {
         let beside: Vec<i64> = mocks.iter().filter(|(_, p)| Path::new(p).parent().and_then(|p| p.canonicalize().ok()).as_deref() == d.path.parent()).map(|m| m.0).collect();
-        json!({"path": d.path.to_string_lossy(), "size": d.size, "mocks": beside})
+        json!({"path": d.path.to_string_lossy(), "size": d.size, "at": d.at, "mocks": beside})
     }).collect();
     let changes = rows(db, "select actor, target, at from events where action='design changed' order by id desc limit 30", [], |r| {
         Ok(json!({"who": r.get::<_, String>(0)?, "what": r.get::<_, String>(1)?, "at": r.get::<_, f64>(2)?}))
@@ -299,6 +301,31 @@ const marked = () => figma.root.children.flatMap((page) => screens(page).map((no
 
 const MARKS: &str = r#"const all = marked();
 return marks.map((m) => { const some = all.filter((s) => s.mark === m); return [`${m}: ${some.length}`, ...(m === 'OK' ? [] : some.map((s) => `  ${s.page.name}, ${s.node.name} (${s.node.id})`))].join('\n') }).join('\n')"#;
+
+/// What the person said about each screen: the mark, and their own open comments. The page name keeps two screens of one name apart.
+const SAID: &str = r#"const all = figma.root.children.flatMap((page) => screens(page).map((node) => ({ page, node, words: [] })));
+const byId = new Map(all.map((s) => [s.node.id, s]));
+for (const { thread: t } of openpencil.getComments({ resolved: false })) {
+  let node = t.nodeId ? figma.getNodeById(t.nodeId) : null;
+  while (node && !byId.has(node.id)) node = node.parent;
+  if (node) byId.get(node.id).words.push(...[t, ...t.replies.filter((r) => !r.deleted)].filter((s) => !s.agent).map((s) => s.text));
+}
+return JSON.stringify(all.map(({ page, node, words }) => ({ sid: node.getPluginData('screen') || node.id, screen: `${page.name}: ${node.name}`, status: { OK: 'ok', Change: 'change' }[openpencil.getStatus(node)] ?? null, note: words.join('\n') })).filter((s) => s.status || s.note))"#;
+
+/// The person presses Submit or Approve above the open editor: the marks and comments of the file become the notes of the mock.
+pub fn submit(db: &Connection, id: i64, path: &Path, what: &str) -> Res<String> {
+    let Some((mock, version)) = one(db, "select path, version from mocks where id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))? else { return refused(format!("no mock {id}")) };
+    let beside = Path::new(&mock).parent().and_then(|p| p.canonicalize().ok());
+    if !matches!(what, "send" | "approve") || path.parent() != beside.as_deref() || !files(&folders(db)?).iter().any(|d| d.path == path) { return refused("not a design file of this mock") }
+    let Ok(said) = serde_json::from_str::<Vec<Value>>(&read(path, format!("{SCREENS}{SAID}"))?) else { return refused("the editor answered with no sense") };
+    hub::write(db, |db| {
+        crate::mocks::from_design(db, id, version, &said)?;
+        if what == "send" && crate::mocks::unsent(db, id, version, "", "")?.is_empty() {
+            return Ok(if said.is_empty() { "Nothing to send yet. Mark a screen or write a comment first." } else { "Already sent. Nothing is new." }.into());
+        }
+        hub::mock_say(db, id, what, "")
+    })
+}
 
 /// On the disk, the rule of `keepMarks` in the editor: a marked screen that changed asks for a new look, and a script sets no mark.
 fn kept(code: &str) -> String {
