@@ -71,7 +71,7 @@ function About({ name, onLeave }: { name: string; onLeave?: () => void }) {
   const jobs = openWork(s, name)
   const used = s.tokens?.[name]
   const context = s.context?.[name]
-  const facts: [string, ReactNode][] = [["Now", nowText(a)], ["Type", typeOf(a)], ["Model", modelOf(a)], ["Tokens today", used?.toLocaleString() ?? "Not known"], ...(context ? [["Context now", context.toLocaleString() + " tokens"] as [string, ReactNode]] : []), ["Role", cap(a.role)], ["Points", a.points]]
+  const facts: [string, ReactNode][] = [["Now", nowText(a)], ["Type", typeOf(a)], ["Model", modelOf(a)], ["Tokens today", used?.toLocaleString() ?? (typeOf(a) === "Claude Code" && a.model ? "None" : "Not known")], ...(context ? [["Context now", context.toLocaleString() + " tokens"] as [string, ReactNode]] : []), ["Role", cap(a.role)], ["Points", a.points]]
   return (
     <>
       <div className="flex flex-col items-center gap-1 px-5 pt-8 pb-5 text-center">

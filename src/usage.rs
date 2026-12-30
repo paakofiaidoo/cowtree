@@ -73,7 +73,7 @@ pub fn today(agents: &[(String, String)]) -> Today {
         let shorter = path.metadata().map_or(true, |m| m.len() < c.read);
         if c.day != day || shorter { *c = Count { day, ..Count::default() } }
         if count(&path, c).is_err() { continue }
-        if c.read > 0 { out.tokens.insert(name.clone(), c.used.into()); }
+        if c.used > 0 { out.tokens.insert(name.clone(), c.used.into()); }
         if c.context > 0 { out.context.insert(name.clone(), c.context.into()); }
         if !c.model.is_empty() { out.model.insert(name.clone(), c.model.clone()); }
         for (model, n) in &c.models { *out.models.entry(model.clone()).or_default() += n }

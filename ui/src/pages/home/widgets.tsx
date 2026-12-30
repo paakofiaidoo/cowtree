@@ -303,7 +303,7 @@ export function TokensWidget() {
   const used = useHub((s) => s.tokens)
   const context = useHub((s) => s.context)
   const models = Object.entries(useHub((s) => s.models) ?? {}).sort((a, b) => b[1] - a[1])
-  const list = Object.entries(used ?? {}).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1])
+  const list = Object.entries(used ?? {}).sort((a, b) => b[1] - a[1])
   const all = list.reduce((n, [, v]) => n + v, 0)
   return (
     <Widget title="Tokens used today" more="All agents" onMore={() => openPage("agents")} className="lg:col-span-6">
