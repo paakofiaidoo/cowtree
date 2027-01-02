@@ -62,6 +62,17 @@ await js("document.querySelector('[data-form=say] [type=submit]').click()")
 await until("[...document.querySelectorAll('[data-from=me]')].some((e) => e.innerText.includes('only a message') && !e.innerText.includes('Order'))", 'the message to an agent is not a plain message')
 if (await js("fetch('/api/state').then((r) => r.json()).then((s) => s.work.length)") !== cards) fail('a message to an agent became work')
 await js("document.querySelector('[data-chat=all]').click()"); await until(shown, 'Everyone does not open')
+// the number on Chat is what the list shows as new: no lines of the chat itself, no chats of another project
+const chatNumber = `Number(/^Chat, (\\d+) new$/.exec([...document.querySelectorAll('nav button, nav a')].map((b) => b.getAttribute('aria-label') ?? '').find((l) => /^Chat(,|$)/.test(l)) ?? '')?.[1] ?? 0)`
+const rowsNew = "[...document.querySelectorAll('[data-chat] [aria-label*=\"ew answer\"]')].reduce((n, e) => n + Number(e.innerText), 0)"
+execFileSync('python3', ['-c', "import sqlite3,sys,time; c=sqlite3.connect(sys.argv[1]); [c.execute(\"insert into messages(sender,recipient,text,at) values(?,'user','an answer for you',?)\",(s,time.time())) for s in ('system','ghost','alice')]; c.commit()", `${process.env.COWTREE_HUB}/hub.db`])
+await until("fetch('/api/state').then((r) => r.json()).then((s) => s.messages.filter((m) => m.text === 'an answer for you').length === 3)", 'the test messages are not in the chat')
+await until(`${rowsNew} === 1`, 'the list does not show the new answer'); await wait(1500)
+if (await js(chatNumber) !== 1) fail(`Chat says ${await js(chatNumber)} new and the list shows 1`)
+await js("localStorage.setItem('cowtree.project', 'other'); setTimeout(() => location.reload(), 50); 1"); await wait(500); await until("document.querySelector('[data-chat=all]')", 'the chat list does not come back')
+if (await js(chatNumber) !== 0) fail('Chat counts the chats of a project that is not shown')
+await js("localStorage.removeItem('cowtree.project'); setTimeout(() => location.reload(), 50); 1"); await wait(500); await until(`${chatNumber} === 1`, 'the number is lost after a reload')
+await js("document.querySelector('[data-chat=alice]').click()"); await until(`${chatNumber} === 0 && ${rowsNew} === 0`, 'all chats are read and the number is not 0')
 await js("document.querySelector('[data-chat=\"#lykafrica\"]').click()")
 await press('Phone camera'); await until("document.querySelector('[aria-label=\"Code to scan\"] path')", 'no code to scan')
 await press('Cancel'); await until("!document.querySelector('[aria-label=\"Code to scan\"]')", 'the code stays')
