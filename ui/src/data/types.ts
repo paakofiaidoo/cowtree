@@ -1,4 +1,4 @@
-export type Stage = "backlog" | "todo" | "mocking" | "approval" | "questions" | "progress" | "check" | "needtest" | "testing" | "blocked" | "done"
+export type Stage = "backlog" | "todo" | "mocking" | "approval" | "questions" | "progress" | "failed" | "check" | "needtest" | "testing" | "blocked" | "done"
 
 export type Agent = {
   n: number

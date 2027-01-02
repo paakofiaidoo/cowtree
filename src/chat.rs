@@ -541,7 +541,7 @@ fn commands() -> Vec<Cmd> {
     c("tasks", tasks, "work that is not accepted yet, with its log", &[arg("--agent"), flag("--all", "also accepted work")]);
     c("progress", progress, "note on any card what is done and what is next, so that another can go on", &[ID, TEXT]);
     c("done", done, "say a task is done, with proof; also the task of another agent that you tested", &[ID, TEXT]);
-    const STAGES: &[&str] = &["backlog", "todo", "mocking", "approval", "questions", "progress", "check", "needtest", "testing", "blocked"];
+    const STAGES: &[&str] = &["backlog", "todo", "mocking", "approval", "questions", "progress", "failed", "check", "needtest", "testing", "blocked"];
     let link = arg("--link").help("a pull request or a ticket, https://...");
     c(
         "card",
@@ -1764,7 +1764,8 @@ fn card(a: &Args) -> Res<()> {
     let new = write(&db, |db| {
         let (who, t) = (worker(db)?, get_task(db, id)?);
         // Any agent may take finished work to test it.
-        let tester = t.status == "done" && board::TEST.contains(&stage);
+        let failed = stage == "failed";
+        let tester = t.status == "done" && (failed || board::TEST.contains(&stage));
         let only_stage = !["title", "product", "link", "percent", "urgent"].iter().any(|k| a.flag(k));
         let other = not_mine(&who, &t);
         if other && !only_stage {
@@ -1773,6 +1774,9 @@ fn card(a: &Args) -> Res<()> {
         let note = a.maybe("note").map(body).transpose()?.unwrap_or_default();
         if !note.is_empty() && stage.is_empty() {
             return refused(format!("--note goes with --stage; a note alone: cowtree chat progress {id} \"...\""));
+        }
+        if failed && note.is_empty() {
+            return refused("a failed card needs the line of the report: --note \"...\". A fault of the test script does not move the card".to_string());
         }
         if other && !tester {
             if who.own { return refused(format!("task {id} is not yours, and you are not confirmed yet")) }
@@ -1802,6 +1806,12 @@ fn card(a: &Args) -> Res<()> {
                 return refused(format!("task {id} is {}; its column follows from that", t.status));
             }
             new.push(("stage", stage.into()));
+            if failed {
+                if t.status == "done" { new.push(("status", "open".into())) }
+                if other && !t.agent.is_empty() {
+                    tell(db, &who.name, &t.agent, &format!("Your task {id} failed its test: {note}. Fix it, then put it back: cowtree chat card {id} --stage testing"))?;
+                }
+            }
             log_task(db, id, &who.name, &format!("moved to {label}"), if note.is_empty() { "on the board" } else { &note })?;
         }
         if new.is_empty() {
