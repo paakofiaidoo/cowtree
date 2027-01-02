@@ -1,5 +1,10 @@
 # Changes
 
+## 0.54.2 — 2027-01-02
+
+- The number on Chat is the number of new answers that the list shows. Before, it also counted lines of the chat itself, of removed agents and of projects that were not shown, and these could not be opened, so it never went to 0
+- A chat that waits for the person also shows its number of new answers
+
 ## 0.54.1 — 2027-01-02
 
 - A pull request found by its branch name (`T12-topic`) moves card 12 only when somebody holds that card. Before, a wrong number in a branch moved a free order of the person. A link on the card works as before

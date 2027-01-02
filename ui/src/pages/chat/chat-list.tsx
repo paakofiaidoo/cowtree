@@ -143,7 +143,8 @@ const ChatRow = memo(function ChatRow({ name, at, line, wait, fresh: news, proje
         </span>
         <span className="flex items-center gap-2">
           <span className={cn("flex-1 truncate text-sm", news || wait ? "text-foreground" : "text-muted-foreground")}>{line}</span>
-          {wait ? <Badge variant="wait">{wait}</Badge> : news > 0 && <Badge variant="fresh" aria-label={news > 1 ? `${news} new answers` : "New answer"}>{news}</Badge>}
+          {wait && <Badge variant="wait">{wait}</Badge>}
+          {news > 0 && <Badge variant="fresh" aria-label={news > 1 ? `${news} new answers` : "New answer"}>{news}</Badge>}
         </span>
       </span>
     </Button>

@@ -52,6 +52,13 @@ export type ReadTo = Record<string, number>
 export const fresh = (s: HubState, readTo: ReadTo, name?: string) =>
   s.messages.filter((m) => m.recipient === "user" && !m.ask && (!name || m.sender === name) && m.id > (readTo[m.sender] ?? 0))
 
+/** What the chat list can show as new: only people have a chat, and a chosen project hides the others. */
+export const freshIn = (s: HubState, readTo: ReadTo, project: string) =>
+  fresh(s, readTo).filter((m) => {
+    const a = agentOf(s, m.sender)
+    return a?.status === "active" && (!project || a.project === project)
+  })
+
 /** The project of a message. One from before its seat had a project gets the one of now. */
 export const projectIn = (s: HubState, m: Message) => m.project || agentOf(s, m.sender)?.project || agentOf(s, m.recipient)?.project || ""
 

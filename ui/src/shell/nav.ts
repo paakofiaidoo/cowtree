@@ -14,7 +14,7 @@ import {
   type LucideIcon,
 } from "lucide-react"
 import { useHub } from "@/data/hub"
-import { fresh, needs } from "@/data/agents"
+import { freshIn, needs } from "@/data/agents"
 import { PAGES, view, type Page } from "@/state/view"
 
 export const ICONS: Record<Page, LucideIcon> = {
@@ -35,7 +35,8 @@ export const ICONS: Record<Page, LucideIcon> = {
 export function useNavItem(page: Page) {
   const active = view.use((v) => v.page === page || (page === "agents" && v.page === "terms"))
   const readTo = view.use((v) => v.readTo)
-  const count = useHub((s) => (page === "you" ? needs(s).length : page === "chat" ? fresh(s, readTo).length : page === "design" ? s.mocks.filter((m) => m.status === "open").length : 0))
+  const project = view.use((v) => v.project)
+  const count = useHub((s) => (page === "you" ? needs(s).length : page === "chat" ? freshIn(s, readTo, project).length : page === "design" ? s.mocks.filter((m) => m.status === "open").length : 0))
   const label = PAGES[page] + (count ? `, ${count} ${page === "chat" ? "new" : "wait"}` : "")
   return { active, count, label, name: PAGES[page], Icon: ICONS[page], tone: page === "chat" ? ("fresh" as const) : ("wait" as const) }
 }
