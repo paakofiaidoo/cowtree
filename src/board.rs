@@ -11,8 +11,8 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-pub const STAGES: [(&str, &str); 11] = [("backlog", "Backlog"), ("todo", "To do"), ("mocking", "Mocking"), ("approval", "Needs approval"), ("questions", "Questions"),
-    ("progress", "In progress"), ("check", "Waiting for a check"), ("needtest", "Needs testing"), ("testing", "Testing"), ("blocked", "Blocked"), ("done", "Done")];
+pub const STAGES: [(&str, &str); 12] = [("backlog", "Backlog"), ("todo", "To do"), ("mocking", "Mocking"), ("approval", "Needs approval"), ("questions", "Questions"),
+    ("progress", "In progress"), ("failed", "Failed"), ("check", "Waiting for a check"), ("needtest", "Needs testing"), ("testing", "Testing"), ("blocked", "Blocked"), ("done", "Done")];
 pub const TEST: [&str; 3] = ["check", "needtest", "testing"];
 /// Where gh may be when it is not in PATH.
 pub const GH_FALLBACK: &str = "/opt/homebrew/bin:/usr/local/bin";
@@ -220,7 +220,7 @@ pub fn give(db: &Connection, id: i64, to: &str) -> Res<String> {
 
 pub fn add(db: &Connection, what: &str, stage: &str, product: &str) -> Res<String> {
     let to = match label(stage) {
-        Some(l) if !["done", "approval", "questions", "check"].contains(&stage) => l,
+        Some(l) if !["done", "approval", "questions", "check", "failed"].contains(&stage) => l,
         _ => return refused("new work does not start there"),
     };
     let id = if stage == "backlog" {
@@ -444,9 +444,9 @@ pub fn follow(db: &Connection) -> Res<()> {
             if seen.as_ref().is_some_and(|s| s.0 == p.state && s.1 == p.head) { continue }
             let (was, head, mut told) = seen.clone().unwrap_or_default();
             let to = match p.state.as_str() {
-                "merged" if (!p.old || seen.is_some()) && matches!(stage, "" | "todo" | "progress" | "check") => "needtest",
+                "merged" if (!p.old || seen.is_some()) && matches!(stage, "" | "todo" | "progress" | "failed" | "check") => "needtest",
                 "conflict" | "bad" if stage == "check" => "progress",
-                "ready" | "open" | "runs" if (head != p.head || was == "draft") && matches!(stage, "" | "todo" | "progress") => "check",
+                "ready" | "open" | "runs" if (head != p.head || was == "draft") && matches!(stage, "" | "todo" | "progress" | "failed") => "check",
                 _ => "",
             };
             if let Some(name) = label(to) {

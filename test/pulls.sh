@@ -187,6 +187,7 @@ if grep -q "pull request" <<<"$(as Sbob show "$O")"; then fail "a wrong number i
 has "$(as Sbob show "$F")" "pull/20" "the link comes by itself"; has "$(as Sbob state)" "pull request: open" "state shows it"
 sed -i.b 's/}$/,"clash":true}/' "$T/gh/20"; again; follows progress "a clash goes back to work"; again; sleep 2
 [ "$(as Sbob inbox | grep -c "TASK $F: the pull request clashes")" = 1 ] || fail "the owner hears of the clash once"
+as Sbob card "$F" --stage failed --note "the gate does not close" >/dev/null
 sed -i.b 's/OPEN/MERGED/' "$T/gh/20"; again; follows needtest "a merged one needs a test"
 
 # the list stays when GitHub is away, also after a restart of the page

@@ -48,6 +48,16 @@ post /api/move '{"id":'"$B"',"stage":"todo","before":'"$C"'}' >/dev/null; [ "$(i
 post /api/move '{"id":'"$C"',"stage":"todo","before":'"$B"'}' >/dev/null; [ "$(ids)" = "['Do t', 'Seco']" ] || fail "order back: $(ids)"
 curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d '{"id":1,"stage":"done"}' "$U/api/move" | grep -q 401 || fail "move without a PIN"
 
+# a failed test: its own column after In progress, with the report line, and the owner hears of it
+F=$(as M task alice "Save the number" | grep -oE '[0-9]+' | head -1); as A done "$F" "proof: a.png" >/dev/null; as A inbox >/dev/null
+no "needs the line of the report" as K card "$F" --stage failed; no "needs the line of the report" as A card "$F" --stage failed
+as K card "$F" --stage failed --note "run 9: the number is not saved" >/dev/null; [ "$(stage "$F")" = failed ] || fail "a failed test: $(stage "$F")"
+has "$(as A inbox)" "failed its test: run 9: the number is not saved" "the owner hears of the fail"; has "$(as A state)" "FAILED" "the owner sees it in state"
+as A card "$F" --stage testing >/dev/null; [ "$(stage "$F")" = testing ] || fail "back to testing: $(stage "$F")"
+post /api/move '{"id":'"$F"',"stage":"failed"}' >/dev/null; [ "$(stage "$F")" = failed ] || fail "dragged to Failed: $(stage "$F")"
+[ "$(field "[x[0] for x in d['stages']].index('failed') - [x[0] for x in d['stages']].index('progress')" <<<"$(get /api/state)")" = 1 ] || fail "Failed stands after In progress"
+has "$(post /api/add '{"text":"x y z","stage":"failed"}')" "does not start there" "new work in Failed"
+
 # every confirmed agent writes on every card; the owner keeps the work and its points
 sql() { python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])" "$(ls "$T"/hub/*.db | head -1)" "$1"; }
 W=$(as M task alice "Fix the map" | grep -oE '[0-9]+' | head -1); as M invite lea --role lead >"$T/lea"; as L join "$(grep -oE 'cti_[0-9a-f]+' "$T/lea")" >/dev/null; as L start >/dev/null

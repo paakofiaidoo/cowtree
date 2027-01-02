@@ -1,5 +1,9 @@
 # Changes
 
+## 0.55.0 — 2027-01-02
+
+- A Failed column after In progress. A card whose test fails goes there with the line of the report (`card <id> --stage failed --note "..."`), its owner hears of it, and after the fix it goes back to Testing. Finished work that fails is open again. A new pull request moves it on as before
+
 ## 0.54.2 — 2027-01-02
 
 - The number on Chat is the number of new answers that the list shows. Before, it also counted lines of the chat itself, of removed agents and of projects that were not shown, and these could not be opened, so it never went to 0
