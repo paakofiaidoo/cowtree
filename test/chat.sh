@@ -131,7 +131,7 @@ has "$(as A2 search 'x%y')" "nothing found" wildcard
 no "the master or a lead gives work" as A2 task bob x
 T1=$(as M task alice "fix the login" | grep -oE '[0-9]+' | head -1); has "$(as A2 inbox)" "Task $T1 for you" task-message
 as A2 progress "$T1" "found the cause; next: the fix" >/dev/null
-no "only alice says" as B done "$T1" x; no "not waiting for a check" as M accept "$T1" ok
+no "not waiting for a check" as M accept "$T1" ok
 no "arguments are required" as A2 done "$T1"
 as A2 done "$T1" "12 of 12 tests pass" >/dev/null; has "$(as M inbox)" "12 of 12" done-message
 no "only master or lead" as A2 accept "$T1" "looks good"
@@ -160,7 +160,7 @@ has "$(as M rule "$R1")" "off the board" rule
 R2=$(as A2 order "add a map to the trip page" | grep -oE '[0-9]+' | head -1)
 has "$(as M double "$R2" "$U")" "off the board" double
 no "closed already" as M double "$R2" "$U"
-R3=$(as M order "thanks, that is good" | grep -oE 'order [0-9]+' | tr -dc 0-9)
+no "makes no card" as M order "thanks, that is good"; R3=$(as M order --again "thanks, that is good" | grep -oE 'order [0-9]+' | tr -dc 0-9)
 has "$(as M talk "$R3")" "off the board" "a message is not work"; hasnt "$(as M tasks)" "thanks, that is good" "the card is gone"
 as M give "$O" alice >/dev/null; has "$(as A2 tasks --agent alice)" "old app" give
 no "only master or lead" as A2 give "$O" bob
@@ -220,7 +220,7 @@ assert "saved note" in call("remember", "learning", "mcp", text="works")[0]
 assert call("remember", "rule", "mcp", text="no")[1]
 assert "works" in call("search", "mcp works")[0]
 assert "fix the login" in call("tasks", "--agent", "alice")[0]
-assert call("done", "1", text="x")[1] and call("inbox", "--wait", "9")[1]
+assert call("done", "999", text="x")[1] and call("inbox", "--wait", "9")[1]
 p.stdin.close(); p.wait()
 PY
 has "$(as A2 inbox)" "--from mcp" mcp-delivery

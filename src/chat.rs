@@ -506,7 +506,7 @@ fn commands() -> Vec<Cmd> {
     c("task", task, "open a task for yourself, or (master, lead) give one; --order <id> links it to the order it comes from", &[arg("agent"), TEXT, int("--order"), arg("--title")]);
     c("next", cmd_next, "your next task now: your own, else a free one that fits", &[]);
     c("keep", cmd_keep, "open tasks that each awake agent holds; the hub gives free ones by itself. master: a number or off", &[arg("number").nargs('?')]);
-    c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost; --title: the work in 8 words at most", &[TEXT, AGAIN, arg("--title")]);
+    c("order", cmd_order, "save what the user asked for, in the user's words, so that it is not lost; --title: the work in 8 words at most; --card <id>: the words belong to that card, no new one", &[TEXT, AGAIN, arg("--title"), int("--card")]);
     c("rule", rule, "master, lead: an order that is a rule, with no work; it leaves the board", &[ID]);
     c("talk", talk, "master, lead: a card that is only a message of the person, with no work; it leaves the board and stays in the chat", &[ID]);
     c("double", double, "master, lead: <id> <into>, a card that says the same as another; it leaves the board", &[ID, arg("into")]);
@@ -539,15 +539,15 @@ fn commands() -> Vec<Cmd> {
     }
     c("usage", cmd_usage, "tokens each agent wrote and read here", &[]);
     c("tasks", tasks, "work that is not accepted yet, with its log", &[arg("--agent"), flag("--all", "also accepted work")]);
-    c("progress", progress, "note what is done and what is next, so that another can go on", &[ID, TEXT]);
-    c("done", done, "say your task is done, with proof", &[ID, TEXT]);
+    c("progress", progress, "note on any card what is done and what is next, so that another can go on", &[ID, TEXT]);
+    c("done", done, "say a task is done, with proof; also the task of another agent that you tested", &[ID, TEXT]);
     const STAGES: &[&str] = &["backlog", "todo", "mocking", "approval", "questions", "progress", "check", "needtest", "testing", "blocked"];
     let link = arg("--link").help("a pull request or a ticket, https://...");
     c(
         "card",
         card,
-        "how your task looks on the board: its column, a short title, product, link, percent",
-        &[ID, arg("--stage").choices(STAGES), arg("--title"), arg("--product"), link, int("--percent"), arg("--urgent").choices(&["yes", "no"])],
+        "how a task looks on the board: its column, a short title, product, link, percent; on a card of another agent only --stage with --note",
+        &[ID, arg("--stage").choices(STAGES), arg("--note").help("what you did; the log and the chat show it"), arg("--title"), arg("--product"), link, int("--percent"), arg("--urgent").choices(&["yes", "no"])],
     );
     c("accept", cmd_accept, "master, lead: the work is good; say what you checked", &[ID, TEXT]);
     c("back", back, "master, lead: send work back and say why", &[ID, TEXT, flag("--false-proof", "the proof was not true")]);
@@ -967,14 +967,20 @@ fn grant(a: &Args) -> Res<()> {
 
 // --- messages ---
 
+const STATE: [&str; 7] = ["done", "started", "starting", "blocked", "testing", "tested", "finished"];
+const FILL: [&str; 14] = ["i", "am", "is", "it", "now", "all", "this", "that", "with", "in", "progress", "task", "card", "the"];
+
 /// A short line that only says how far a task or pull request is.
 fn only_state(text: &str) -> bool {
     let t = text.to_lowercase();
     let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
     let numbered = words.windows(2).any(|w| matches!(w[0], "task" | "pr") && w[1].chars().all(|c| c.is_ascii_digit()))
         || words.iter().any(|w| w.strip_prefix('t').is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit())));
-    let state = words.iter().take(6).any(|w| matches!(*w, "done" | "started" | "starting" | "blocked")) || t.contains("in progress");
-    t.len() <= 90 && words.len() <= 12 && state && numbered && !t.contains('?')
+    let near = |of: &[&str]| words.iter().take(6).any(|w| of.contains(w)) || t.contains("in progress");
+    // "done", "fittaa-web: testing now": no card is named, and nothing else is said.
+    let tag = t.split_once(':').filter(|(name, _)| !name.trim().contains(' ')).map_or(0, |(name, _)| name.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).count());
+    let bare = words.len() - tag <= 6 && words[tag..].iter().all(|w| STATE.contains(w) || FILL.contains(w) || w.chars().all(|c| c.is_ascii_digit()));
+    t.len() <= 90 && words.len() <= 12 && (near(&STATE[..4]) && numbered || near(&STATE) && bare) && !t.contains('?')
 }
 
 fn send(a: &Args, ask: bool) -> Res<()> {
@@ -1432,6 +1438,14 @@ fn cmd_order(a: &Args) -> Res<()> {
     out(&write(&db, |db| {
         let who = me(db, &[])?;
         if who.own { return refused("you joined without a code and are not confirmed yet, so you cannot save an order of the person. Write it to the master: cowtree chat send master \"...\"") }
+        if let Some(id) = a.number("card") {
+            get_task(db, id)?;
+            log_task(db, id, &who.name, "the user said", &text)?;
+            return Ok(format!("saved on card {id}; no new card"));
+        }
+        if only_talk(&text) && !a.flag("again") {
+            return refused("that is a message of the person, no work, so it makes no card. Words that belong to a card: cowtree chat order --card <id> \"...\"; work after all: --again");
+        }
         let said = order(db, &who.name, &text, "", a.flag("again"))?;
         retitle(db, one(db, "select max(id) from tasks", [], |r| r.get::<_, i64>(0))?.unwrap_or(0), a.text("title"))?;
         Ok(said)
@@ -1689,19 +1703,26 @@ fn start(a: &Args) -> Res<()> {
     blocks(&parts, "")
 }
 
+/// An agent that neither holds nor gave this card. The master and the leads write on every card.
+fn not_mine(who: &Agent, t: &Task) -> bool {
+    who.name != t.agent && who.name != t.giver && who.role == "agent"
+}
+
 fn progress(a: &Args) -> Res<()> {
     let text = body(&a.words("text"))?;
     let (db, id) = (connect(false)?, a.id());
     write(&db, |db| {
         let (who, t) = (worker(db)?, get_task(db, id)?);
-        if who.name != t.agent && who.name != t.giver && who.role == "agent" {
-            return refused(format!("task {id} is not yours"));
+        let other = not_mine(&who, &t);
+        if other && who.own {
+            return refused(format!("task {id} is not yours, and you are not confirmed yet"));
         }
         if t.status == "accepted" {
             return refused(format!("task {id} is accepted already"));
         }
-        log_task(db, id, &who.name, "progress", &text)?;
-        db.execute("update tasks set stage='' where id=? and stage in ('backlog','todo')", [id])?;
+        // A note of somebody else does not mean that the owner started.
+        log_task(db, id, &who.name, if other { "note" } else { "progress" }, &text)?;
+        if !other { db.execute("update tasks set stage='' where id=? and stage in ('backlog','todo')", [id])?; }
         Ok(())
     })?;
     out(&format!("noted on task {id}"))
@@ -1715,16 +1736,20 @@ fn done(a: &Args) -> Res<()> {
         if t.agent.is_empty() && t.giver != "user" {
             return refused(format!("nobody has task {id}; take it first: cowtree chat claim {id}"));
         }
-        if !t.agent.is_empty() && who.name != t.agent {
-            return refused(format!("only {} says that task {id} is done", t.agent));
+        let other = !t.agent.is_empty() && who.name != t.agent;
+        if other && who.own {
+            return refused(format!("task {id} is not yours, and you are not confirmed yet"));
         }
         if t.status != "open" && t.status != "back" {
             return refused(format!("task {id} is {} already", t.status));
         }
-        db.execute("update tasks set agent=?, status='done', stage='' where id=?", params![who.name, id])?;
+        db.execute("update tasks set agent=?, status='done', stage='' where id=?", params![if other { &t.agent } else { &who.name }, id])?;
         log_task(db, id, &who.name, "done, proof", &proof)?;
-        let sql = "select name from agents where status='active' and role<>'agent' and name<>? order by name<>?, role<>'master'";
-        let checker = one(db, sql, [&who.name, &t.giver], |r| r.get::<_, String>(0))?;
+        let sql = "select name from agents where status='active' and role<>'agent' and name<>?1 and name<>?3 order by name<>?2, role<>'master'";
+        let checker = one(db, sql, [&who.name, &t.giver, &t.agent], |r| r.get::<_, String>(0))?;
+        if other {
+            tell(db, &who.name, &t.agent, &format!("Your task {id} is reported done by {}. Proof: {proof}", who.name))?;
+        }
         if let Some(g) = &checker {
             tell(db, &who.name, g, &format!("Task {id} is done, please check it. Proof: {proof}"))?;
         }
@@ -1741,8 +1766,17 @@ fn card(a: &Args) -> Res<()> {
         // Any agent may take finished work to test it.
         let tester = t.status == "done" && board::TEST.contains(&stage);
         let only_stage = !["title", "product", "link", "percent", "urgent"].iter().any(|k| a.flag(k));
-        if who.name != t.agent && who.name != t.giver && who.role == "agent" && !(tester && only_stage) {
-            return refused(format!("task {id} is not yours"));
+        let other = not_mine(&who, &t);
+        if other && !only_stage {
+            return refused(format!("task {id} is not yours; you may move it: cowtree chat card {id} --stage <column> --note \"what you did\""));
+        }
+        let note = a.maybe("note").map(body).transpose()?.unwrap_or_default();
+        if !note.is_empty() && stage.is_empty() {
+            return refused(format!("--note goes with --stage; a note alone: cowtree chat progress {id} \"...\""));
+        }
+        if other && !tester {
+            if who.own { return refused(format!("task {id} is not yours, and you are not confirmed yet")) }
+            if note.is_empty() { return refused(format!("task {id} is not yours; say what you did: --note \"...\"")) }
         }
         let mut new: Vec<(&str, String)> = vec![];
         for (k, n) in [("title", 90), ("product", 30)] {
@@ -1768,7 +1802,7 @@ fn card(a: &Args) -> Res<()> {
                 return refused(format!("task {id} is {}; its column follows from that", t.status));
             }
             new.push(("stage", stage.into()));
-            log_task(db, id, &who.name, &format!("moved to {label}"), "on the board")?;
+            log_task(db, id, &who.name, &format!("moved to {label}"), if note.is_empty() { "on the board" } else { &note })?;
         }
         if new.is_empty() {
             return refused("nothing to change; see cowtree chat card --help");
@@ -1784,7 +1818,8 @@ fn card(a: &Args) -> Res<()> {
 
 fn reviewer(db: &Connection, t: &Task) -> Res<Agent> {
     let who = me(db, &["master", "lead"])?;
-    if who.name == t.agent { refused("nobody checks their own work; ask the master or a lead") } else { Ok(who) }
+    let last = one(db, "select actor from task_log where task=? and what='done, proof' order by id desc limit 1", [t.id], |r| r.get::<_, String>(0))?;
+    if who.name == t.agent || t.status == "done" && last.as_ref() == Some(&who.name) { refused("nobody checks their own work; ask the master or a lead") } else { Ok(who) }
 }
 
 fn cmd_accept(a: &Args) -> Res<()> {

@@ -915,14 +915,15 @@ pub fn log_task(db: &Connection, id: i64, actor: &str, what: &str, text: &str) -
 pub const CARD: &str = "[\"card\"]";
 
 fn moves(what: &str) -> bool {
-    ["claimed", "progress", "done, proof", "accepted", "accepted, checked", "sent back", "sent back, false proof"].contains(&what) || what.starts_with("moved to ") || what.starts_with("given to ")
+    ["claimed", "progress", "note", "done, proof", "accepted", "accepted, checked", "sent back", "sent back, false proof"].contains(&what) || what.starts_with("moved to ") || what.starts_with("given to ")
 }
 
 /// Work tells the chat by itself, so that no seat has to.
 fn post_card(db: &Connection, id: i64, actor: &str, what: &str, text: &str) -> Res<()> {
     let Some((title, words)) = one(db, "select title, text from tasks where id=?", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? else { return Ok(()) };
     let title = if title.is_empty() { title_of(&words) } else { title };
-    let said = if ["progress", "done, proof", "sent back", "sent back, false proof"].contains(&what) { format!(": {}", short(&clean(text), 160)) } else { String::new() };
+    let note = what.starts_with("moved to ") && actor != "user" && actor != "system" && text != "on the board";
+    let said = if note || ["progress", "note", "done, proof", "sent back", "sent back, false proof"].contains(&what) { format!(": {}", short(&clean(text), 160)) } else { String::new() };
     let what = if what == "done, proof" { "done" } else { what };
     let line = format!("T{id} {title} · {what} by {actor}{said}\n#work/{id}");
     db.execute("insert into messages(sender,recipient,text,at,options) values('system','all',?,?,?)", params![line, now(), CARD])?;
@@ -964,6 +965,16 @@ pub fn close_order(db: &Connection, task: i64) -> Res<()> {
 pub fn undo_points(db: &Connection, t: &Task, text: &str, by: &str) -> Res<()> {
     let had: i64 = db.query_row("select coalesce(sum(points),0) from points where task=? and why in ('first','later','undo')", [t.id], |r| r.get(0))?;
     if had > 0 { award(db, &t.agent, -had, "undo", text, by, Some(t.id)) } else { Ok(()) }
+}
+/// A yes, a no or a thank you: an answer, no work.
+pub fn only_talk(text: &str) -> bool {
+    const CORE: [&str; 18] = ["yes", "yep", "yeah", "no", "nope", "ok", "okay", "thanks", "thank", "great", "good", "nice", "perfect", "cool", "fine", "sure", "hello", "hi"];
+    const FILL: [&str; 20] = ["you", "that", "is", "it", "this", "so", "very", "much", "please", "do", "go", "ahead", "on", "merge", "right", "all", "well", "for", "a", "lot"];
+    let t = text.trim().to_lowercase();
+    // "2 Jan, by voice: 'yes'" has where it was said in front.
+    let t = match t.split_once(": ") { Some((from, rest)) if from.len() < 90 && ["typed", "voice", "chat", "answer"].iter().any(|w| from.contains(w)) => rest, _ => &t };
+    let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    words.len() <= 8 && words.iter().any(|w| CORE.contains(w)) && words.iter().all(|w| CORE.contains(w) || FILL.contains(w))
 }
 /// `by` is an agent that heard it, or 'user' when the person typed it.
 pub fn order(db: &Connection, by: &str, text: &str, to: &str, again: bool) -> Res<String> {

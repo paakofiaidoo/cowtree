@@ -160,7 +160,7 @@ The queue merges one pull request per repository at a time, waits (with `--site`
 
 | Who | May do |
 |---|---|
-| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`, `queue` (master also `queue on|off|never`); `order`, `tasks`, `claim`, `progress`, `card`, `done`, `task` for itself; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
+| everyone | `start`, `alias`, `mock`, `mocks`, `send`, `ask`, `reply`, `close`, `inbox [--wait <seconds>]`, `open`, `log`, `search`, `memory`, `agents`, `score`, `usage`, `whoami`, `watch`, `queue` (master also `queue on|off|never`); `order`, `tasks`, `claim`, `task` for itself; `progress`, `done` and `card --stage … --note …` on every card; `lock`, `unlock`, `locks`; `request`, `requests`; `remember learning` and `remember state` |
 | lead | also `remember rule`, `remember decision`; `task <agent>`, `give`, `accept`, `back`, `credit` |
 | master (one) | also `deputies`, `switch on/off`, `idle <hours>/off`, `filebox`, `invite`, `remove`, `role`, `confirm`, `grant`, `revoke`, `handover`, `import`, `events`; reads every message |
 | master, lead | `send all`; `page [--port <n>] [--stop]` |
@@ -184,6 +184,9 @@ The queue merges one pull request per repository at a time, waits (with `--site`
 - **Orders are not lost.** `order "<the user's words>"` saves what the user asked any agent for. It stays on the page and
   in the master's `start` until somebody did it and the proof was accepted.
 - **Work can be taken over.** `claim` gives a free task to one agent only, `progress` notes what is done and what is next,
+  on every card, also of another agent. A tester moves it with `card <id> --stage testing --note "what you did"` or reports it with `done`; the
+  owner keeps the work and its points, and who reported it cannot accept it. Each of these is one line in the chat, so a message that
+  only says "done" is refused. `order --card <id>` puts words of the person on a card; a yes or a thank you makes no card.
   `done` needs a proof. `lock <path>` holds a file or folder for an hour.
 - **A quiet agent is seen without pings.** Every command an agent runs anyway notes the time. An agent with open work and
   no command for an hour shows up in the master's `start`; a question open for 30 minutes shows up in the inbox of the

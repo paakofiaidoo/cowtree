@@ -603,7 +603,10 @@ fn act(db: &Connection, what: &str, d: &Map<String, Value>) -> Answer<String> {
             }
             said
         }
-        "order" => hub::order(db, "user", &body()?, &maybe("to"), false)?,
+        "order" => {
+            let (text, to) = (body()?, maybe("to"));
+            if hub::only_talk(&text) { hub::say_to(db, if to.is_empty() { "master" } else { &to }, &text, None)? } else { hub::order(db, "user", &text, &to, false)? }
+        }
         "invite" => {
             let name = need("name")?.trim().to_lowercase();
             let role = if d.get("lead") == Some(&Value::Bool(true)) { "lead" } else { "" };
