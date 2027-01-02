@@ -186,6 +186,11 @@ sed -i.b 's/}$/,"clash":true}/' "$T/gh/20"; again; follows progress "a clash goe
 [ "$(as Sbob inbox | grep -c "TASK $F: the pull request clashes")" = 1 ] || fail "the owner hears of the clash once"
 sed -i.b 's/OPEN/MERGED/' "$T/gh/20"; again; follows needtest "a merged one needs a test"
 
+# a branch named after an order that nobody builds moves nothing
+O=$(as Sbob order "build the red roof on the shed by the road" | grep -oE '[0-9]+' | head -1)
+echo "{\"state\":\"OPEN\",\"head\":\"9999992\",\"check\":\"SUCCESS\",\"behind\":0,\"branch\":\"T$O-roof\"}" >"$T/gh/21"; again; sleep 2
+has "$(get /api/state | python3 -c "import json,sys; t=[t for t in json.load(sys.stdin)['work'] if t['id']==$O][0]; print('link=' + (t.get('link') or 'none'))")" "link=none" "a free order takes no pull request"
+
 # the list stays when GitHub is away, also after a restart of the page
 get /api/pulls >/dev/null; as M page --stop >/dev/null; mv "$T/bin/gh" "$T/bin/gh.away"; printf '#!/bin/sh\nexit 1\n' >"$T/bin/gh"; chmod +x "$T/bin/gh"
 as M page --port "$PORT" >/dev/null; : >"$J"; post /api/pin '{"pin":"4321"}' >/dev/null; sleep 2

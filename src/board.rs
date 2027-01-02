@@ -431,12 +431,14 @@ pub fn follow(db: &Connection) -> Res<()> {
     if pulls.is_empty() { return Ok(()) }
     hub::write(db, |db| {
         db.execute(FOLLOWS, [])?;
-        for t in rows(db, "select id, link, status, stage from tasks where status in ('open','back') and stage<>'backlog'", [])? {
+        let boss = hub::master_name(db)?;
+        for t in rows(db, "select id, agent, link, status, stage from tasks where status in ('open','back') and stage<>'backlog'", [])? {
             let (id, link, stage) = (t["id"].as_i64().unwrap_or(0), text(&t, "link").trim_end_matches('/'), text(&t, "stage"));
             let linked = pulls.iter().find(|p| p.url == link);
             let named = || pulls.iter().find(|p| !p.old && task_of(&p.branch) == Some(id));
             // The next pull request of the same task takes the place of a merged one.
-            let Some(p) = (match linked { Some(l) if l.state != "merged" => Some(l), Some(l) => named().or(Some(l)), None if link.is_empty() => named(), None => None }) else { continue };
+            let Some(p) = (match linked { Some(l) if l.state != "merged" => Some(l), Some(l) => named().or(Some(l)), // A branch can carry the number of an order that no builder holds: that card gets no link from it.
+                None if link.is_empty() && ![boss.as_str(), ""].contains(&text(&t, "agent")) => named(), None => None }) else { continue };
             if p.url != link { db.execute("update tasks set link=? where id=?", params![p.url, id])?; }
             let seen = hub::one(db, "select state, head, told from task_pulls where task=? and url=?", params![id, p.url], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?)))?;
             if seen.as_ref().is_some_and(|s| s.0 == p.state && s.1 == p.head) { continue }

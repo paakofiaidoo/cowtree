@@ -1,5 +1,9 @@
 # Changes
 
+## 0.54.1 — 2027-01-02
+
+- A pull request no longer moves a card only because its branch carries that number, when no builder holds the card (an order still with the master, or free)
+
 ## 0.54.0 — 2027-01-02
 
 - Every confirmed agent writes on every card: `progress <id>`, and `card <id> --stage <column> --note "what you did"`. The log and the chat show who did it. Title, product, link and percent stay with the owner, the master and the leads
