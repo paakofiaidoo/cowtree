@@ -1,5 +1,12 @@
 # Changes
 
+## 0.54.0 — 2027-01-02
+
+- Every confirmed agent writes on every card: `progress <id>`, and `card <id> --stage <column> --note "what you did"`. The log and the chat show who did it. Title, product, link and percent stay with the owner, the master and the leads
+- A tester reports the card of another agent done with `done <id> "<proof>"`. The owner and the checker get a message, the owner keeps the work and the points, and who reported it cannot accept it
+- A message that only says "done", "started" or "testing" is refused, also without a card number
+- A yes, an ok or a thank you of the person makes no card. On the page it goes to the chat. `order --card <id> "..."` puts words of the person on the card they belong to
+
 ## 0.53.5 — 2026-12-30
 
 - Pull requests page: a switch per repository turns its merge queue on or off. The person does it there, no seat and no command is needed. It also shows when a queue waits for a red branch

@@ -29,7 +29,7 @@ N=$(as M task alice "Draw the fleet page" | grep -oE '[0-9]+' | head -1)
 as A progress "$N" "half is drawn" >/dev/null; [ "$(stage "$N")" = progress ] || fail "started work: $(stage "$N")"
 has "$(as A card "$N" --stage mocking --title "Fleet page" --product Fittaa --link https://github.com/x/y/pull/7 --percent 40 --urgent yes)" "stage mocking" card
 [ "$(stage "$N")" = mocking ] || fail "card: $(stage "$N")"; has "$(get /api/state)" '"title": "Fleet page"' "card title"
-no "is not yours" as K card "$N" --stage testing; no "starts with https" as A card "$N" --link "javascript:alert(1)"; no "invalid choice" as A card "$N" --stage done; no "0 to 100" as A card "$N" --percent 101
+no "say what you did" as K card "$N" --stage testing; no "starts with https" as A card "$N" --link "javascript:alert(1)"; no "invalid choice" as A card "$N" --stage done; no "0 to 100" as A card "$N" --percent 101
 has "$(post /api/move '{"id":'"$N"',"stage":"blocked"}')" "is in Blocked" move; [ "$(stage "$N")" = blocked ] || fail "move"
 has "$(as A inbox)" "The person moved task $N to Blocked (before: Mocking)" "the agent hears of the move"
 has "$(post /api/move '{"id":'"$N"',"stage":"nowhere"}')" "no column" "unknown column"
@@ -47,6 +47,31 @@ post /api/add '{"text":"Second thing","stage":"todo"}' >/dev/null; B=$(field "[t
 post /api/move '{"id":'"$B"',"stage":"todo","before":'"$C"'}' >/dev/null; [ "$(ids)" = "['Seco', 'Do t']" ] || fail "order: $(ids)"
 post /api/move '{"id":'"$C"',"stage":"todo","before":'"$B"'}' >/dev/null; [ "$(ids)" = "['Do t', 'Seco']" ] || fail "order back: $(ids)"
 curl -s -m 10 -o /dev/null -w '%{http_code}' -H "Origin: $U" -H 'Content-Type: application/json' -d '{"id":1,"stage":"done"}' "$U/api/move" | grep -q 401 || fail "move without a PIN"
+
+# every confirmed agent writes on every card; the owner keeps the work and its points
+sql() { python3 -c "import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute(sys.argv[2]).fetchone()[0])" "$(ls "$T"/hub/*.db | head -1)" "$1"; }
+W=$(as M task alice "Fix the map" | grep -oE '[0-9]+' | head -1); as M invite lea --role lead >"$T/lea"; as L join "$(grep -oE 'cti_[0-9a-f]+' "$T/lea")" >/dev/null; as L start >/dev/null
+as K progress "$W" "looked at it on a phone" >/dev/null; [ "$(stage "$W")" = todo ] || fail "a note of another agent starts the work: $(stage "$W")"
+has "$(as M show "$W")" "kiro · note" "the log names who wrote"
+no "say what you did" as K card "$W" --stage blocked; no "you may move it" as K card "$W" --stage blocked --note x --percent 5; no "goes with --stage" as K card "$W" --note x
+as K card "$W" --stage blocked --note "the test site is down" >/dev/null; [ "$(stage "$W")" = blocked ] || fail "moved by another agent: $(stage "$W")"
+has "$(sql "select text from messages where sender='system' order by id desc limit 1")" "moved to Blocked by kiro: the test site is down" "the move is one line in the chat"
+as A inbox >/dev/null; was=$(pts); as L done "$W" "run 7 is green" >/dev/null; [ "$(stage "$W")" = check ] || fail "done by a tester: $(stage "$W")"
+has "$(as A inbox)" "reported done by lea" "the owner hears of it"; has "$(as M inbox)" "run 7 is green" "the master hears of it"
+[ "$(sql "select agent from tasks where id=$W")" = alice ] || fail "the tester took the task"
+no "nobody checks their own work" as L accept "$W" ok; no "only master or lead" as K accept "$W" ok
+as M accept "$W" "looked at run 7" >/dev/null; [ "$(pts)" = "$((was + 3))" ] || fail "the points go to the owner: $(pts)"; no "accepted already" as K progress "$W" x
+V=$(as M task alice "Fix the list" | grep -oE '[0-9]+' | head -1)
+as Z join --name zed --tool x >/dev/null; as Z start >/dev/null; no "not confirmed" as Z progress "$V" x; no "not confirmed" as Z done "$V" x; no "not confirmed" as Z card "$V" --stage blocked --note x
+
+# state goes on the card, and a yes of the person is no work
+for t in done "Started." "testing now" "T12 done" "kiro: done"; do no "state of your work" as K send alice "$t"; done
+as K send alice "done with the map, but the list still fails on the phone" >/dev/null; as K send alice "T12 tested on a phone, the button is dead" >/dev/null
+count() { sql "select count(*) from tasks"; }; n=$(count)
+for t in yes "thanks, that is good" "2 Jan, voice in the chat: 'Okay, go ahead'"; do no "makes no card" as K order "$t"; done
+post /api/order '{"text":"ok thanks"}' >/dev/null; [ "$(count)" = "$n" ] || fail "talk made a card"; has "$(as M inbox)" "ok thanks" "talk of the person reaches the master"
+has "$(as K order --card "$V" "the list must be longer")" "no new card" "words for a card"; [ "$(count)" = "$n" ] || fail "order --card made a card"; has "$(as M show "$V")" "the list must be longer" "the words are on the card"
+as K order "turn it off" >/dev/null; post /api/order '{"text":"that is not good, make it blue"}' >/dev/null; [ "$(count)" = "$((n + 2))" ] || fail "real work makes a card"
 
 # progress of the to-do files and the test runs; pull requests through the gh tool of the person
 mkdir -p "$T/todo/shop" "$T/runs/web" "$T/bin"; printf -- '- [x] one\n- [ ] two\n- [~] `three`\n- [t] four\n- [!] five\n' >"$T/todo/shop/TODO.md"; echo '- [x] old' >"$T/todo/shop/done.md"
