@@ -180,7 +180,10 @@ F=$(as Sbob task bob "the blue gate" | grep -oE '[0-9]+' | head -1)
 stage() { get /api/state | python3 -c "import json,sys; print([t['stage'] for t in json.load(sys.stdin)['work'] if t['id']==$F][0])"; }
 follows() { for _ in $(seq 30); do post /api/pull '{"repo":"y","number":99,"what":"close","head":""}' >/dev/null; s=$(stage); [ "$s" = "$1" ] && return; sleep 0.5; done; fail "$2: $s"; }
 again() { rm -f "$T"/gh/*.b; as M page --stop >/dev/null; as M page --port "$PORT" >/dev/null; : >"$J"; post /api/pin '{"pin":"4321"}' >/dev/null; }
-echo "{\"state\":\"OPEN\",\"head\":\"9999991\",\"check\":\"SUCCESS\",\"behind\":0,\"branch\":\"T$F-gate\"}" >"$T/gh/20"; again; follows check "an open one waits for a check"
+echo "{\"state\":\"OPEN\",\"head\":\"9999991\",\"check\":\"SUCCESS\",\"behind\":0,\"branch\":\"T$F-gate\"}" >"$T/gh/20"; O=$(as Sbob order "paint the old fence red" | grep -oE 'order [0-9]+' | tr -dc 0-9)
+echo "{\"state\":\"OPEN\",\"head\":\"9999992\",\"check\":\"SUCCESS\",\"behind\":0,\"branch\":\"T$O-refill\"}" >"$T/gh/21"
+again; follows check "an open one waits for a check"
+if grep -q "pull request" <<<"$(as Sbob show "$O")"; then fail "a wrong number in a branch moves a card that nobody holds"; fi
 has "$(as Sbob show "$F")" "pull/20" "the link comes by itself"; has "$(as Sbob state)" "pull request: open" "state shows it"
 sed -i.b 's/}$/,"clash":true}/' "$T/gh/20"; again; follows progress "a clash goes back to work"; again; sleep 2
 [ "$(as Sbob inbox | grep -c "TASK $F: the pull request clashes")" = 1 ] || fail "the owner hears of the clash once"

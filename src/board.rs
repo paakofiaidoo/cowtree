@@ -431,10 +431,12 @@ pub fn follow(db: &Connection) -> Res<()> {
     if pulls.is_empty() { return Ok(()) }
     hub::write(db, |db| {
         db.execute(FOLLOWS, [])?;
-        for t in rows(db, "select id, link, status, stage from tasks where status in ('open','back') and stage<>'backlog'", [])? {
+        for t in rows(db, "select id, link, status, stage, agent from tasks where status in ('open','back') and stage<>'backlog'", [])? {
             let (id, link, stage) = (t["id"].as_i64().unwrap_or(0), text(&t, "link").trim_end_matches('/'), text(&t, "stage"));
             let linked = pulls.iter().find(|p| p.url == link);
-            let named = || pulls.iter().find(|p| !p.old && task_of(&p.branch) == Some(id));
+            // A card that nobody holds is not this work: a branch can carry a wrong number.
+            let held = !text(&t, "agent").is_empty();
+            let named = || pulls.iter().find(|p| held && !p.old && task_of(&p.branch) == Some(id));
             // The next pull request of the same task takes the place of a merged one.
             let Some(p) = (match linked { Some(l) if l.state != "merged" => Some(l), Some(l) => named().or(Some(l)), None if link.is_empty() => named(), None => None }) else { continue };
             if p.url != link { db.execute("update tasks set link=? where id=?", params![p.url, id])?; }

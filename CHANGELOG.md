@@ -1,5 +1,9 @@
 # Changes
 
+## 0.54.1 — 2027-01-02
+
+- A pull request found by its branch name (`T12-topic`) moves card 12 only when somebody holds that card. Before, a wrong number in a branch moved a free order of the person. A link on the card works as before
+
 ## 0.54.0 — 2027-01-02
 
 - Every confirmed agent writes on every card: `progress <id>`, and `card <id> --stage <column> --note "what you did"`. The log and the chat show who did it. Title, product, link and percent stay with the owner, the master and the leads
